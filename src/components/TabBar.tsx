@@ -43,6 +43,7 @@ import { toast } from "@/hooks/use-toast";
 import { APP_VERSION } from "@/lib/appVersion";
 import lunoLogo from "@/assets/luno-logo.png";
 import { copyToClipboard } from "@/lib/clipboardUtils";
+import { getNoteDisplayName } from "@/lib/fileIconUtils";
 
 interface TabBarProps {
   tabs: Note[];
@@ -533,7 +534,7 @@ function TabBarComponent({
                 ? (t("sidebar.tags"))
                 : isWebViewer
                 ? (note.title || note.fileName || t("webViewer.title") || "Web Viewer")
-                : (note.fileName || note.title?.trim() || t("editor.untitled"));
+                : getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"));
               const isDragging = draggedIndex === index;
 
               return (

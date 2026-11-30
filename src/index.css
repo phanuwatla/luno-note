@@ -3155,6 +3155,7 @@ ul[data-type="taskList"] li label input[type="checkbox"]:checked {
   word-break: normal;
   overflow-wrap: break-word;
   min-height: 120px;
+  overflow-anchor: none;
 }
 
 .ProseMirror:not(.luno-reading-view),
@@ -3432,7 +3433,7 @@ ul[data-type="taskList"] li label input[type="checkbox"]:checked {
 
 
 
-/* Identical Editor Markdown Typography for Luno AI Output */
+/* Identical Editor Markdown Typography for AI Output */
 .editor-markdown-content {
   width: 100%;
   max-width: 100%;
@@ -3440,6 +3441,11 @@ ul[data-type="taskList"] li label input[type="checkbox"]:checked {
   word-break: normal;
   overflow-wrap: break-word;
   font-family: var(--editor-font-family, var(--app-font-family, inherit));
+}
+
+/* Luno AI chat/sidebar responses follow the app interface font rather than the note editor font */
+[data-luno-ai-view="true"] .editor-markdown-content {
+  font-family: var(--app-font-family, inherit);
 }
 
 /* Universal Tooltip for dynamic HTML elements matching Radix TooltipContent 1:1 */

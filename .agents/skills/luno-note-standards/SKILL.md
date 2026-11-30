@@ -104,8 +104,9 @@ Always check and reuse these canonical shared modules first:
   - `ShortcutsSection` & `AboutUpdateCard` — shared Settings/Help cards
   - `NoteCollectionPrimitives` — shared sort/filter/badge/view-mode hooks & helpers
   - `EditorCheckbox` — accessible task-style checkbox
+  - `StatusZoomControl` — unified PDF/Canvas-style `ZoomOut | % Dropdown | ZoomIn` control across views
 - **Editor Shared Modules** (`src/components/editor/`): `WorkspaceMediaPickerShell`, `TableInteractiveOverlay`, `slashItems.tsx`, `turndownService.ts`, `extensions/editorExtensions.ts`.
-- **Shared Utilities** (`src/lib/`): `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
+- **Shared Utilities** (`src/lib/`): `storageUtils.ts` (`safeSetLocalStorageItem`, `pruneEvictableLocalStorage`, `saveNoteRecoveryBackup`, `clearNoteRecoveryBackup`, `trimSnapshotListForLocalStorage`), `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
 
 ---
 

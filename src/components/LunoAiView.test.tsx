@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
+import fs from "fs";
+import path from "path";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import LunoAiView, {
   WorkspaceFolderTree,
@@ -9,6 +11,7 @@ import LunoAiView, {
   getSessionLastModified,
   type ChatSession,
 } from "./LunoAiView";
+import AiAssistantPanel from "./AiAssistantPanel";
 import { AppSettingsProvider } from "@/hooks/useAppSettings";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Note } from "@/hooks/useNotes";
@@ -823,6 +826,89 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("uses app interface font for Luno AI chat/sidebar responses while preserving editor font in AiAssistantPanel and monospace code blocks", () => {
+    const sessionId = "session-font-scope";
+    storageMap.set(
+      "luno-ai-chat-sessions-v2",
+      JSON.stringify([
+        {
+          id: sessionId,
+          title: "Font Scope Chat",
+          createdAt: Date.now(),
+          messages: [
+            {
+              id: "msg-ai-font-1",
+              role: "assistant",
+              content: "Normal response text\n\n```ts\nconst x = 1;\n```",
+              timestamp: Date.now(),
+            },
+          ],
+        },
+      ])
+    );
+    storageMap.set("luno-ai-last-active-session-id", sessionId);
+
+    const { container, rerender } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    expect(container.querySelector('[data-luno-ai-view="true"] .editor-markdown-content')).not.toBeNull();
+
+    rerender(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={true} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    expect(container.querySelector('[data-luno-ai-view="true"] .editor-markdown-content')).not.toBeNull();
+
+    const { container: panelContainer } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <AiAssistantPanel
+            isOpen={true}
+            onClose={vi.fn()}
+            diffState={{
+              from: 0,
+              to: 5,
+              originalText: "Hello",
+              proposedText: "Hello world",
+              action: "improve",
+            }}
+            onAccept={vi.fn()}
+            onReject={vi.fn()}
+            onInsertBelow={vi.fn()}
+          />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    expect(panelContainer.querySelector('[data-ai-panel="true"] .editor-markdown-content')).not.toBeNull();
+    expect(panelContainer.querySelector('[data-luno-ai-view="true"]')).toBeNull();
+
+    const cssPath = path.resolve(process.cwd(), "src/index.css");
+    const cssContent = fs.readFileSync(cssPath, "utf8");
+
+    const editorMarkdownRuleIdx = cssContent.indexOf(
+      "font-family: var(--editor-font-family, var(--app-font-family, inherit));"
+    );
+    const lunoAiRuleMatch = cssContent.match(
+      /\[data-luno-ai-view="true"\]\s+\.editor-markdown-content\s*\{\s*font-family:\s*var\(--app-font-family,\s*inherit\);/
+    );
+
+    expect(editorMarkdownRuleIdx).toBeGreaterThan(-1);
+    expect(lunoAiRuleMatch).not.toBeNull();
+    expect(lunoAiRuleMatch!.index!).toBeGreaterThan(editorMarkdownRuleIdx);
+    expect(cssContent).toContain(".editor-markdown-content code:not(pre code)");
+    expect(cssContent).toContain(".code-block-wrapper pre code");
   });
 });
 

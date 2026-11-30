@@ -2,13 +2,63 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
-const { swapKeyboardLayout, buildWebViewFixLanguageScript } = require("./thaiKeyboardMapper");
+const { swapKeyboardLayout, detectSwappedTargetLanguage, buildWebViewFixLanguageScript } = require("./thaiKeyboardMapper");
 
 const GLOBAL_FIX_LANGUAGE_SHORTCUT = "CommandOrControl+Shift+L";
+const WM_INPUTLANGCHANGE = 0x0051;
 const WM_LUNO_FIX_LANGUAGE = 0x804c; // WM_APP + 'L'
+const WM_LUNO_KEYBOARD_LANG_CHANGED = 0x804d; // WM_APP + 'M'
 const HELPER_EXE_NAME = "LunoFixLang.exe";
 const HELPER_CONFIG_FILE = "fix-language-helper.json";
 const HELPER_STATUS_FILE = "fix-language-helper-status.json";
+
+function decodeWin32PointerBuffer(buf) {
+  if (!buf || !Buffer.isBuffer(buf)) return 0;
+  if (buf.length >= 8 && typeof buf.readBigUInt64LE === "function") {
+    return Number(buf.readBigUInt64LE(0) & 0xffffffffn);
+  }
+  if (buf.length >= 4) {
+    return buf.readUInt32LE(0);
+  }
+  return 0;
+}
+
+function decodeHklLanguage(lParamBuf) {
+  const raw = decodeWin32PointerBuffer(lParamBuf);
+  if (!raw) return null;
+  const primaryLang = (raw & 0xffff) & 0x3ff;
+  return primaryLang === 0x1e ? "th" : "en";
+}
+
+function decodeLangFlagParam(wParamBuf) {
+  if (!wParamBuf || !Buffer.isBuffer(wParamBuf) || wParamBuf.length === 0) return null;
+  return decodeWin32PointerBuffer(wParamBuf) === 1 ? "th" : "en";
+}
+
+function isPotentialLayoutSwitchInput(input) {
+  if (!input) return false;
+  const code = typeof input.code === "string" ? input.code : "";
+  const key = typeof input.key === "string" ? input.key : "";
+  const isMetaKey =
+    key === "Meta" ||
+    key === "OS" ||
+    code === "MetaLeft" ||
+    code === "MetaRight" ||
+    code === "OSLeft" ||
+    code === "OSRight";
+  if (isMetaKey || (input.meta && (code === "Space" || key === " "))) {
+    return true;
+  }
+  if (code === "Backquote" || key === "`" || key === "~") {
+    return !input.control && !input.alt && !input.meta;
+  }
+  const isShift = key === "Shift" || code === "ShiftLeft" || code === "ShiftRight";
+  const isAlt = key === "Alt" || code === "AltLeft" || code === "AltRight";
+  const isCtrl = key === "Control" || code === "ControlLeft" || code === "ControlRight";
+  if ((input.alt && isShift) || (input.shift && isAlt)) return true;
+  if ((input.control && isShift) || (input.shift && isCtrl)) return true;
+  return false;
+}
 
 const WIN32_WORKER_SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -30,6 +80,48 @@ public static class LunoWin32Input {
 
   [DllImport("user32.dll", SetLastError = true)]
   public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+  [DllImport("user32.dll")]
+  public static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
+
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindow(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT {
+    public int left;
+    public int top;
+    public int right;
+    public int bottom;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct GUITHREADINFO {
+    public int cbSize;
+    public uint flags;
+    public IntPtr hwndActive;
+    public IntPtr hwndFocus;
+    public IntPtr hwndCapture;
+    public IntPtr hwndMenuOwner;
+    public IntPtr hwndMoveSize;
+    public IntPtr hwndCaret;
+    public RECT rcCaret;
+  }
 
   [StructLayout(LayoutKind.Sequential)]
   public struct INPUT {
@@ -172,6 +264,82 @@ public static class LunoWin32Input {
     SendCtrlKey(VK_V);
     return "PASTED";
   }
+
+  private static IntPtr FindBestKeyboardLayout(ushort targetPrimaryLang) {
+    int count = GetKeyboardLayoutList(0, null);
+    if (count <= 0) return IntPtr.Zero;
+    IntPtr[] layouts = new IntPtr[count];
+    int actual = GetKeyboardLayoutList(count, layouts);
+    IntPtr fallbackLang = IntPtr.Zero;
+    IntPtr preferredLang = IntPtr.Zero;
+    ulong exactTarget = targetPrimaryLang == 0x1E ? 0x041E041EUL : 0x04090409UL;
+    ushort preferredLangId = (ushort)(targetPrimaryLang == 0x1E ? 0x041E : 0x0409);
+
+    for (int i = 0; i < actual; i++) {
+      IntPtr hkl = layouts[i];
+      ulong raw = (ulong)hkl.ToInt64() & 0xFFFFFFFFUL;
+      ushort langId = (ushort)(raw & 0xFFFF);
+      ushort primary = (ushort)(langId & 0x3FF);
+      if (raw == exactTarget) return hkl;
+      if (langId == preferredLangId && preferredLang == IntPtr.Zero) preferredLang = hkl;
+      if (primary == targetPrimaryLang && fallbackLang == IntPtr.Zero) fallbackLang = hkl;
+    }
+
+    if (preferredLang != IntPtr.Zero) return preferredLang;
+    return fallbackLang;
+  }
+
+  public static string SwitchKeyboardLayout(string targetLang, string hwndStr) {
+    ushort targetPrimary;
+    if (targetLang == "th") targetPrimary = 0x1E;
+    else if (targetLang == "en") targetPrimary = 0x09;
+    else return "UNSUPPORTED";
+
+    IntPtr targetHkl = FindBestKeyboardLayout(targetPrimary);
+    if (targetHkl == IntPtr.Zero) return "UNAVAILABLE";
+
+    IntPtr explicitHwnd = IntPtr.Zero;
+    if (!string.IsNullOrEmpty(hwndStr)) {
+      long parsed;
+      if (long.TryParse(hwndStr, out parsed) && parsed > 0) {
+        IntPtr candidate = new IntPtr(parsed);
+        if (IsWindow(candidate)) explicitHwnd = candidate;
+      }
+    }
+
+    IntPtr fgHwnd = GetForegroundWindow();
+    IntPtr topHwnd = explicitHwnd != IntPtr.Zero ? explicitHwnd : fgHwnd;
+    uint dummyPid = 0;
+    uint topTid = topHwnd != IntPtr.Zero ? GetWindowThreadProcessId(topHwnd, out dummyPid) : 0;
+
+    GUITHREADINFO gti = new GUITHREADINFO();
+    gti.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    IntPtr focusHwnd = IntPtr.Zero;
+    if ((explicitHwnd == IntPtr.Zero || topHwnd == fgHwnd) && GetGUIThreadInfo(0, ref gti) && gti.hwndFocus != IntPtr.Zero && IsWindow(gti.hwndFocus)) {
+      focusHwnd = gti.hwndFocus;
+    } else if (topTid != 0 && GetGUIThreadInfo(topTid, ref gti) && gti.hwndFocus != IntPtr.Zero && IsWindow(gti.hwndFocus)) {
+      focusHwnd = gti.hwndFocus;
+    }
+
+    uint focusTid = focusHwnd != IntPtr.Zero ? GetWindowThreadProcessId(focusHwnd, out dummyPid) : 0;
+    uint checkTid = focusTid != 0 ? focusTid : topTid;
+    if (checkTid != 0) {
+      IntPtr currentHkl = GetKeyboardLayout(checkTid);
+      if (currentHkl != IntPtr.Zero) {
+        ushort currentPrimary = (ushort)(((ulong)currentHkl.ToInt64() & 0xFFFF) & 0x3FF);
+        if (currentPrimary == targetPrimary) return "ALREADY";
+      }
+    }
+
+    bool posted = false;
+    if (focusHwnd != IntPtr.Zero) {
+      posted |= PostMessage(focusHwnd, 0x0050, IntPtr.Zero, targetHkl);
+    }
+    if (topHwnd != IntPtr.Zero && topHwnd != focusHwnd) {
+      posted |= PostMessage(topHwnd, 0x0050, IntPtr.Zero, targetHkl);
+    }
+    return posted ? "SWITCHED" : "FAILED";
+  }
 }
 '@
 [Console]::Out.WriteLine("READY")
@@ -188,6 +356,14 @@ while ($true) {
   }
   elseif ($cmd -eq "PASTE") {
     $res = [LunoWin32Input]::PasteClipboard()
+    [Console]::Out.WriteLine($res)
+    [Console]::Out.Flush()
+  }
+  elseif ($cmd.StartsWith("SWITCH_LANG ")) {
+    $parts = $cmd.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)
+    $langArg = if ($parts.Length -ge 2) { $parts[1] } else { "" }
+    $hwndArg = if ($parts.Length -ge 3) { $parts[2] } else { "" }
+    $res = [LunoWin32Input]::SwitchKeyboardLayout($langArg, $hwndArg)
     [Console]::Out.WriteLine($res)
     [Console]::Out.Flush()
   }
@@ -395,6 +571,11 @@ function createWin32InputWorker(spawnImpl = spawn) {
     },
     copySelection: () => sendCommand("COPY", 2000),
     pasteClipboard: () => sendCommand("PASTE", 1500),
+    switchKeyboardLayout: (targetLang, hwndStr = "") => {
+      if (targetLang !== "th" && targetLang !== "en") return Promise.resolve("UNSUPPORTED");
+      const cmd = hwndStr ? `SWITCH_LANG ${targetLang} ${hwndStr}` : `SWITCH_LANG ${targetLang}`;
+      return sendCommand(cmd, 1500);
+    },
     dispose: () => {
       disposed = true;
       cleanupChild();
@@ -514,7 +695,13 @@ function createNativeHelperController({
     return res.ok && res.code === 0;
   };
 
-  const startOrSync = async ({ enabled, language, labels, installAutoStart = true }) => {
+  const startOrSync = async ({
+    enabled,
+    switchKeyboardLayout = true,
+    language,
+    labels,
+    installAutoStart = true,
+  }) => {
     const exePath = await ensureDeployedBinary();
     if (!exePath) {
       return { running: false, registered: false, autoStart: false };
@@ -522,6 +709,7 @@ function createNativeHelperController({
 
     writeConfigFile({
       enabled: Boolean(enabled),
+      switchKeyboardLayout: switchKeyboardLayout !== false,
       language: language || "en",
       lunoPid,
       lunoAppPath: lunoAppPath || "",
@@ -582,10 +770,11 @@ function createNativeHelperController({
     return { running: false, registered: false, autoStart: false };
   };
 
-  const detachFromLunoOnQuit = ({ enabled, language, labels }) => {
+  const detachFromLunoOnQuit = ({ enabled, switchKeyboardLayout = true, language, labels }) => {
     if (!configPath) return;
     writeConfigFile({
       enabled: Boolean(enabled),
+      switchKeyboardLayout: switchKeyboardLayout !== false,
       language: language || "en",
       lunoPid: 0,
       lunoAppPath: lunoAppPath || "",
@@ -606,6 +795,34 @@ function createNativeHelperController({
         /* ignore reload error during app quit */
       }
     }
+  };
+
+  const resolveHelperCommandExe = () =>
+    sourceExePath && fs.existsSync(sourceExePath)
+      ? sourceExePath
+      : resolveActiveExePath();
+
+  const switchKeyboardLayout = async (targetLang, hwndStr = "") => {
+    if (platform !== "win32") return false;
+    if (targetLang !== "th" && targetLang !== "en") return false;
+    const exePath = resolveHelperCommandExe();
+    if (!exePath) return false;
+    const args = ["--switch-lang", targetLang];
+    if (hwndStr) args.push(String(hwndStr));
+    const res = await execHelperImpl(exePath, args, 2000);
+    return Boolean(res.ok && res.code === 0);
+  };
+
+  const getKeyboardLanguage = async (hwndStr = "") => {
+    if (platform !== "win32") return null;
+    const exePath = resolveHelperCommandExe();
+    if (!exePath) return null;
+    const args = ["--get-lang"];
+    if (hwndStr) args.push(String(hwndStr));
+    const res = await execHelperImpl(exePath, args, 1500);
+    if (!res.ok || res.code !== 0) return null;
+    const out = (res.stdout || "").trim().toLowerCase();
+    return out === "th" || out === "en" ? out : null;
   };
 
   const queryLiveStatus = async () => {
@@ -635,6 +852,8 @@ function createNativeHelperController({
     startOrSync,
     stopAndUninstall,
     detachFromLunoOnQuit,
+    switchKeyboardLayout,
+    getKeyboardLanguage,
     queryLiveStatus,
   };
 }
@@ -646,6 +865,7 @@ function createSystemFixLanguageManager({
   clipboard,
   Notification,
   getAppIcon,
+  onKeyboardLanguageChanged = null,
   platform = process.platform,
   userDataPath = null,
   sourceExePath = null,
@@ -657,6 +877,7 @@ function createSystemFixLanguageManager({
 } = {}) {
   let enabled = false;
   let backgroundHelperEnabled = false;
+  let switchKeyboardOnFix = true;
   let language = "en";
   let electronRegistered = false;
   let helperRunning = false;
@@ -665,6 +886,11 @@ function createSystemFixLanguageManager({
   let isProcessing = false;
   let lastCompletedAt = 0;
   let configureQueue = Promise.resolve();
+  const lastNotifiedLangByWin = new WeakMap();
+  const lastNativeLangEventSeqByWin = new WeakMap();
+  const pendingRefreshTimersByWin = new WeakMap();
+  const inflightGetLangByHwnd = new Map();
+  let nativeLangEventSeq = 0;
   let labels = {
     title: "Fix language",
     selectTextFirst: "Select text before fixing language.",
@@ -780,14 +1006,160 @@ function createSystemFixLanguageManager({
     }
   };
 
+  const extractNativeHwndStr = (targetWin) => {
+    try {
+      if (!targetWin || targetWin.isDestroyed?.() || typeof targetWin.getNativeWindowHandle !== "function") {
+        return "";
+      }
+      const handleBuf = targetWin.getNativeWindowHandle();
+      if (!Buffer.isBuffer(handleBuf)) return "";
+      if (handleBuf.length >= 8 && typeof handleBuf.readBigUInt64LE === "function") {
+        return handleBuf.readBigUInt64LE(0).toString();
+      }
+      if (handleBuf.length >= 4) {
+        return String(handleBuf.readUInt32LE(0));
+      }
+    } catch {
+      /* ignore native window handle extraction errors */
+    }
+    return "";
+  };
+
+  const emitWindowKeyboardLanguage = (lang, targetWin, { force = false } = {}) => {
+    if (lang !== "th" && lang !== "en") return;
+    if (targetWin && typeof targetWin === "object") {
+      if (!force && lastNotifiedLangByWin.get(targetWin) === lang) {
+        return;
+      }
+      lastNotifiedLangByWin.set(targetWin, lang);
+    }
+    if (typeof onKeyboardLanguageChanged === "function") {
+      onKeyboardLanguageChanged(lang, targetWin || null);
+    }
+  };
+
+  const getKeyboardLanguage = async (targetWin = null) => {
+    const hwndStr = extractNativeHwndStr(targetWin);
+
+    if (inputDriver && typeof inputDriver.getKeyboardLanguage === "function") {
+      try {
+        const lang = await inputDriver.getKeyboardLanguage(hwndStr);
+        return lang === "th" || lang === "en" ? lang : null;
+      } catch {
+        return null;
+      }
+    }
+
+    if (platform !== "win32") return null;
+
+    if (typeof nativeHelper.getKeyboardLanguage === "function") {
+      const cacheKey = hwndStr || "__foreground__";
+      const existing = inflightGetLangByHwnd.get(cacheKey);
+      if (existing) {
+        return await existing;
+      }
+      const pending = (async () => {
+        try {
+          const lang = await nativeHelper.getKeyboardLanguage(hwndStr);
+          return lang === "th" || lang === "en" ? lang : null;
+        } catch {
+          return null;
+        } finally {
+          inflightGetLangByHwnd.delete(cacheKey);
+        }
+      })();
+      inflightGetLangByHwnd.set(cacheKey, pending);
+      return await pending;
+    }
+
+    return null;
+  };
+
+  const refreshWindowKeyboardLanguage = async (win) => {
+    if (!win || win.isDestroyed?.()) return null;
+    const lang = await getKeyboardLanguage(win);
+    if ((lang === "th" || lang === "en") && !win.isDestroyed?.()) {
+      emitWindowKeyboardLanguage(lang, win);
+    }
+    return lang;
+  };
+
+  const clearPendingRefreshTimer = (win) => {
+    if (!win || typeof win !== "object") return;
+    const timer = pendingRefreshTimersByWin.get(win);
+    if (timer) {
+      clearTimeout(timer);
+      pendingRefreshTimersByWin.delete(win);
+    }
+  };
+
+  const scheduleFallbackKeyboardRefresh = (win) => {
+    if (!win || win.isDestroyed?.() || platform !== "win32") return;
+    clearPendingRefreshTimer(win);
+    const seqAtTrigger = lastNativeLangEventSeqByWin.get(win) || 0;
+    const timer = setTimeout(() => {
+      pendingRefreshTimersByWin.delete(win);
+      if (win.isDestroyed?.()) return;
+      if ((lastNativeLangEventSeqByWin.get(win) || 0) > seqAtTrigger) {
+        return;
+      }
+      void refreshWindowKeyboardLanguage(win);
+    }, 75);
+    pendingRefreshTimersByWin.set(win, timer);
+  };
+
+  const switchKeyboardLayout = async (targetLang, targetWin = null) => {
+    if (targetLang !== "th" && targetLang !== "en") return false;
+    const hwndStr = extractNativeHwndStr(targetWin);
+
+    if (inputDriver && typeof inputDriver.switchKeyboardLayout === "function") {
+      try {
+        return Boolean(await inputDriver.switchKeyboardLayout(targetLang, hwndStr));
+      } catch {
+        return false;
+      }
+    }
+
+    if (platform !== "win32") return false;
+
+    if (typeof nativeHelper.switchKeyboardLayout === "function") {
+      try {
+        const helperOk = await nativeHelper.switchKeyboardLayout(targetLang, hwndStr);
+        if (helperOk) return true;
+      } catch {
+        /* fall back to Win32 PowerShell worker if helper command failed */
+      }
+    }
+
+    if (win32Worker && typeof win32Worker.switchKeyboardLayout === "function") {
+      try {
+        const res = await win32Worker.switchKeyboardLayout(targetLang, hwndStr);
+        return res === "SWITCHED" || res === "ALREADY";
+      } catch {
+        return false;
+      }
+    }
+
+    return false;
+  };
+
   const fixLanguageInWebContents = async (targetWc, hostWin) => {
     if (!targetWc || targetWc.isDestroyed?.()) return "error";
     try {
       const result = await targetWc.executeJavaScript(buildWebViewFixLanguageScript(), true);
-      if (result === "empty-selection" && hostWin && !hostWin.isDestroyed?.()) {
+      const status = typeof result === "string" ? result : result?.status || "error";
+      const targetLang = typeof result === "object" && result ? result.targetLang : null;
+
+      if (status === "empty-selection" && hostWin && !hostWin.isDestroyed?.()) {
         hostWin.webContents.send("fix-language-feedback", { status: "empty-selection" });
       }
-      return result;
+      if (status === "converted" && switchKeyboardOnFix && (targetLang === "th" || targetLang === "en")) {
+        const switched = await switchKeyboardLayout(targetLang, hostWin);
+        if (switched) {
+          emitWindowKeyboardLanguage(targetLang, hostWin, { force: true });
+        }
+      }
+      return status;
     } catch (err) {
       console.warn("Failed fixing language inside webview:", err?.message || err);
       return "error";
@@ -854,6 +1226,17 @@ function createSystemFixLanguageManager({
       clipboard.writeText(convertedText);
       await delay(20);
       await driver.pasteClipboard();
+
+      if (switchKeyboardOnFix) {
+        const targetLang = detectSwappedTargetLanguage(selectedText, convertedText);
+        if (targetLang) {
+          await delay(25);
+          const switched = await switchKeyboardLayout(targetLang, null);
+          if (switched) {
+            emitWindowKeyboardLanguage(targetLang, null, { force: true });
+          }
+        }
+      }
 
       if (restoreDelayMs > 0) {
         setTimeout(() => {
@@ -932,6 +1315,7 @@ function createSystemFixLanguageManager({
       backgroundHelperEnabled: backgroundHelperSupported && backgroundHelperEnabled,
       backgroundHelperRunning: helperRunning,
       backgroundHelperAutoStart: helperAutoStart,
+      switchKeyboardLayout: switchKeyboardOnFix,
       mode: !enabled ? "disabled" : useHelper ? "helper" : "electron",
     };
   };
@@ -954,6 +1338,9 @@ function createSystemFixLanguageManager({
       }
       if (typeof config.backgroundHelper === "boolean") {
         backgroundHelperEnabled = config.backgroundHelper;
+      }
+      if (typeof config.switchKeyboardLayout === "boolean") {
+        switchKeyboardOnFix = config.switchKeyboardLayout;
       }
     }
 
@@ -978,6 +1365,7 @@ function createSystemFixLanguageManager({
 
       const res = await nativeHelper.startOrSync({
         enabled: true,
+        switchKeyboardLayout: switchKeyboardOnFix,
         language,
         labels,
         installAutoStart: true,
@@ -1012,6 +1400,7 @@ function createSystemFixLanguageManager({
     return configure({
       enabled: true,
       backgroundHelper: true,
+      switchKeyboardLayout: switchKeyboardOnFix,
       language,
       labels,
     });
@@ -1029,20 +1418,76 @@ function createSystemFixLanguageManager({
 
   const attachWindowMessageHook = (win) => {
     if (!win || win.isDestroyed?.() || platform !== "win32") return;
-    if (typeof win.hookWindowMessage !== "function") return;
-    try {
-      win.hookWindowMessage(WM_LUNO_FIX_LANGUAGE, () => {
-        void triggerInFocusedWindow(win);
+    if (typeof win.hookWindowMessage === "function") {
+      try {
+        win.hookWindowMessage(WM_LUNO_FIX_LANGUAGE, () => {
+          void triggerInFocusedWindow(win);
+        });
+      } catch (err) {
+        console.warn("Failed hooking WM_LUNO_FIX_LANGUAGE on BrowserWindow:", err?.message || err);
+      }
+
+      try {
+        win.hookWindowMessage(WM_INPUTLANGCHANGE, (_wParam, lParam) => {
+          const lang = decodeHklLanguage(lParam);
+          if (lang) {
+            lastNativeLangEventSeqByWin.set(win, ++nativeLangEventSeq);
+            emitWindowKeyboardLanguage(lang, win);
+          }
+        });
+      } catch (err) {
+        console.warn("Failed hooking WM_INPUTLANGCHANGE on BrowserWindow:", err?.message || err);
+      }
+
+      try {
+        win.hookWindowMessage(WM_LUNO_KEYBOARD_LANG_CHANGED, (wParam) => {
+          const lang = decodeLangFlagParam(wParam);
+          if (lang) {
+            lastNativeLangEventSeqByWin.set(win, ++nativeLangEventSeq);
+            emitWindowKeyboardLanguage(lang, win);
+          }
+        });
+      } catch (err) {
+        console.warn("Failed hooking WM_LUNO_KEYBOARD_LANG_CHANGED on BrowserWindow:", err?.message || err);
+      }
+    }
+
+    if (typeof win.on === "function") {
+      win.on("focus", () => {
+        void refreshWindowKeyboardLanguage(win);
       });
-    } catch (err) {
-      console.warn("Failed hooking WM_LUNO_FIX_LANGUAGE on BrowserWindow:", err?.message || err);
+      win.on("closed", () => {
+        clearPendingRefreshTimer(win);
+        lastNotifiedLangByWin.delete(win);
+        lastNativeLangEventSeqByWin.delete(win);
+      });
+    }
+
+    if (win.webContents && typeof win.webContents.on === "function") {
+      win.webContents.on("before-input-event", (_event, input) => {
+        if (!helperRunning && isPotentialLayoutSwitchInput(input)) {
+          scheduleFallbackKeyboardRefresh(win);
+        }
+      });
     }
   };
 
   const attachWebViewShortcut = (contents) => {
     if (!contents || typeof contents.on !== "function") return;
     contents.on("before-input-event", (event, input) => {
-      if (!input || input.type !== "keyDown") return;
+      if (!input) return;
+
+      if (platform === "win32" && !helperRunning && isPotentialLayoutSwitchInput(input)) {
+        const hostWin =
+          BrowserWindow && typeof BrowserWindow.getFocusedWindow === "function"
+            ? BrowserWindow.getFocusedWindow()
+            : null;
+        if (hostWin && !hostWin.isDestroyed?.()) {
+          scheduleFallbackKeyboardRefresh(hostWin);
+        }
+      }
+
+      if (input.type !== "keyDown") return;
       const ctrlOrCmd = Boolean(input.control || input.meta);
       if (!ctrlOrCmd || !input.shift || input.alt) return;
       const keyLower = typeof input.key === "string" ? input.key.toLowerCase() : "";
@@ -1064,7 +1509,12 @@ function createSystemFixLanguageManager({
     // If background helper is enabled, keep it alive in the System Tray after Luno Note exits!
     // Clear lunoPid so the helper won't accidentally match a recycled OS PID later.
     if (enabled && backgroundHelperEnabled && nativeHelper.isSupported?.()) {
-      nativeHelper.detachFromLunoOnQuit({ enabled: true, language, labels });
+      nativeHelper.detachFromLunoOnQuit({
+        enabled: true,
+        switchKeyboardLayout: switchKeyboardOnFix,
+        language,
+        labels,
+      });
     }
   };
 
@@ -1072,6 +1522,8 @@ function createSystemFixLanguageManager({
     configure,
     getStatus,
     restartBackgroundHelper,
+    switchKeyboardLayout,
+    getKeyboardLanguage,
     handleShortcutTrigger,
     triggerInFocusedWindow,
     attachWindowMessageHook,
@@ -1082,7 +1534,12 @@ function createSystemFixLanguageManager({
 
 module.exports = {
   GLOBAL_FIX_LANGUAGE_SHORTCUT,
+  WM_INPUTLANGCHANGE,
   WM_LUNO_FIX_LANGUAGE,
+  WM_LUNO_KEYBOARD_LANG_CHANGED,
+  decodeHklLanguage,
+  decodeLangFlagParam,
+  isPotentialLayoutSwitchInput,
   createNativeHelperController,
   createSystemFixLanguageManager,
 };

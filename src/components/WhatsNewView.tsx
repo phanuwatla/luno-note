@@ -37,7 +37,6 @@ import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import lunoLogo from "@/assets/luno-logo.png";
 import {
   APP_VERSION,
   APP_AUTHOR,
@@ -73,9 +72,129 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
-    version: "1.5.0",
+    version: "1.6.0",
     releaseDate: "2026",
     isLatest: true,
+    tagline: {
+      en: "Infinite Canvas Boards (.canvas), Unified Status Zoom Control, File Extension Visibility Toggle, Auto Keyboard Layout Switch & Editor/Media Stability",
+      th: "บอร์ดแคนวาสไร้ขอบเขต (.canvas), แถบซูมรวมศูนย์ใน Status Bar, สวิตช์แสดงนามสกุลไฟล์ทั่วแอป, สลับคีย์บอร์ดอัตโนมัติใน Fix Language และปรับปรุงความเสถียร",
+    },
+    highlights: [
+      {
+        title: {
+          en: "Luno Infinite Canvas (.canvas) with Live Document Previews & Freehand Ink",
+          th: "Luno Infinite Canvas (.canvas) รองรับพรีวิวไฟล์สดและวาดเส้นอิสระ",
+        },
+        description: {
+          en: "Build visual workspaces, flowcharts, and mind maps on an infinite pan-and-zoom board. Create Text notes, Sticky notes, 12 Basic/Flowchart shapes, colored Group frames, live Workspace File embeds (Markdown, Code, PDF, DOCX, Audio, Video), live Web preview cards, freehand Pen/Highlighter strokes, and directional connectors—complete with Minimap, Outline/Backlinks inspector, 4 built-in templates, SVG/PNG export, and full Search, Tags, Relations Graph & Trash support.",
+          th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด (Group) การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (Markdown, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
+        },
+        icon: Layers,
+        badge: { en: "Major Feature", th: "ฟีเจอร์ใหญ่ใหม่", variant: "default" },
+      },
+      {
+        title: {
+          en: "Global Show File Extensions Toggle Across the Workspace",
+          th: "สวิตช์เปิด-ปิดการแสดงนามสกุลไฟล์ (.md, .txt, .canvas) ทั่วทั้งแอป",
+        },
+        description: {
+          en: "Control whether file extensions appear in the Sidebar tree, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Note viewer, Media Pickers, and AI citations—switching cleanly between minimal note titles and explicit filenames without renaming files on disk.",
+          th: "เลือกแสดงหรือซ่อนนามสกุลไฟล์ได้ทั้งในแถบไฟล์ด้านซ้าย แถบแท็บ แถบ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ โน้ตที่ล็อก และรายการอ้างอิงของ Luno AI โดยไม่เปลี่ยนชื่อไฟล์จริงบนดิสก์",
+        },
+        icon: FileText,
+        badge: { en: "Workspace UX", th: "จัดการไฟล์", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Auto-Switch System Keyboard Layout in Fix Language + Live Sync",
+          th: "Fix Language สลับภาษาคีย์บอร์ดอัตโนมัติทั้งระบบและซิงก์สถานะภาษาแบบเรียลไทม์",
+        },
+        description: {
+          en: "Built-in LunoFixLang Win32 helper converts mistyped Thai/English text in any Windows app AND automatically switches your active Windows keyboard layout so you can keep typing seamlessly—with live tray/status layout synchronization.",
+          th: "ตัวช่วยระบบ LunoFixLang (Win32) แปลงข้อความพิมพ์ผิดภาษาไทย/อังกฤษได้ในทุกโปรแกรมบน Windows พร้อมสลับภาษาแป้นพิมพ์ของระบบให้อัตโนมัติทันทีเพื่อพิมพ์ต่อได้ไม่สะดุด และซิงก์สถานะภาษาที่ใช้งานอยู่แบบเรียลไทม์",
+        },
+        icon: Languages,
+        badge: { en: "System Tool", th: "เครื่องมือระบบ", variant: "default" },
+      },
+      {
+        title: {
+          en: "Unified Status Bar Zoom Control Across Editor, Graph & Web Viewer",
+          th: "แถบควบคุมการซูมมาตรฐานเดียวกันทั้งเอดิเตอร์ กราฟ และเว็บเบราว์เซอร์",
+        },
+        description: {
+          en: "Shared accessible ZoomOut / % preset dropdown / ZoomIn control unified across the Rich-Text Editor, Relations Graph, and Web Viewer right panel for consistent precision and keyboard accessibility.",
+          th: "ปรับปรุงปุ่มซูมใน Status Bar ให้ใช้คอมโพเนนต์กลางเดียวกันทั้งในเอดิเตอร์ กราฟความสัมพันธ์ และแผงเว็บเบราว์เซอร์ เพื่อความแม่นยำ สม่ำเสมอ และรองรับการใช้งานด้วยคีย์บอร์ด",
+        },
+        icon: Zap,
+        badge: { en: "UI/UX Polish", th: "ยกระดับ UI", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Scroll-Stable Undo/Redo, Media Byte-Range Streaming & Resilient Storage",
+          th: "แก้ปัญหาหน้าจอกระตุกตอน Undo/Redo สตรีมวิดีโอ/เสียงลื่นไหล และจัดการความจำทนทานขึ้น",
+        },
+        description: {
+          en: "Restores focus and scroll position cleanly during Task Item clicks, Undo/Redo, and tab switches; adds HTTP 206 Byte-Range seeking for workspace video/audio via luno-asset://; adds one-click note Share Link copying; and prevents localStorage quota crashes with tiered automatic eviction.",
+          th: "รักษาตำแหน่งสโครลและโฟกัสขณะติ๊กรายการงาน กด Undo/Redo หรือสลับแท็บ, รองรับการกรอข้ามช่วงวิดีโอ/เสียงด้วย HTTP 206 Byte-Range ผ่านโปรโตคอล luno-asset://, เพิ่มฟังก์ชันคัดลอกลิงก์แชร์โน้ต และป้องกันแอปค้างเมื่อพื้นที่ localStorage เต็มด้วยระบบจัดการแคชหลายระดับ",
+        },
+        icon: CheckCircle2,
+        badge: { en: "Stability", th: "ความเสถียร", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "Luno Infinite Canvas (.canvas)", th: "ระบบกระดานแคนวาส (.canvas)" },
+        items: [
+          {
+            en: "Full JSON Canvas 1.0 compatible file format (.canvas) extended cleanly under `luno` metadata for custom shapes, freehand strokes, grid style, and snap-to-grid.",
+            th: "ใช้รูปแบบไฟล์มาตรฐานเปิด JSON Canvas 1.0 (.canvas) ที่ขยายฟิลด์ `luno` อย่างเป็นระเบียบสำหรับรูปทรงเรขาคณิต เส้นวาด ปรับรูปแบบตาราง และการจัดแนวอัตโนมัติ (Snap to Grid)",
+          },
+          {
+            en: "Supports Text & Sticky cards, 12 Basic/Flowchart SVG shapes, Group frames, directional edges with labels, freehand Pen/Highlighter/Eraser, and live previews for PDF, DOCX, Markdown, Code, Images, Audio, Video, and Web links.",
+            th: "รองรับการ์ดข้อความและ Sticky Note, รูปทรง 12 แบบ, กลุ่มการ์ด, เส้นเชื่อมพร้อมป้ายชื่อ, ปากกา/ไฮไลต์/ยางลบ, พรีวิว PDF/DOCX/Markdown/โค้ด/สื่อ/เว็บลิงก์แบบโต้ตอบได้จริง รวมถึง Lightbox และตัวเลือกไฟล์ใน Workspace",
+          },
+          {
+            en: "Integrated with Search, Quick Switcher, Favorites, Tags, Trash filter, Relations Graph backlinks, Minimap, RightPanel Outline/Properties, 4 starter Templates, and SVG / 2x PNG export.",
+            th: "เชื่อมต่อสมบูรณ์กับระบบค้นหา Quick Switcher รายการโปรด แท็ก ตัวกรองถังขยะ กราฟความสัมพันธ์ Minimap แผงด้านขวา เทมเพลตเริ่มต้น 4 แบบ และการส่งออก SVG / PNG 2x",
+          },
+        ],
+      },
+      {
+        category: { en: "Workspace Extensions, Zoom & System Integration", th: "นามสกุลไฟล์ การซูม และเครื่องมือระบบ" },
+        items: [
+          {
+            en: "Added Show File Extensions setting (Settings → General) respected uniformly across Sidebar, Tabs, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Search, Media Pickers, and AI context.",
+            th: "เพิ่มการตั้งค่า แสดงนามสกุลไฟล์ (Settings → General) ที่ทำงานสอดคล้องกันทั้งในแถบข้าง แท็บ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ และ AI",
+          },
+          {
+            en: "Added Auto-Switch Keyboard Layout option to System Fix Language powered by compiled Win32 helper LunoFixLang.exe with live layout monitoring.",
+            th: "เพิ่มตัวเลือกสลับภาษาคีย์บอร์ดอัตโนมัติใน System Fix Language ผ่านตัวช่วย Win32 LunoFixLang.exe พร้อมตรวจจับภาษาที่ใช้อยู่แบบสด",
+          },
+          {
+            en: "Introduced reusable StatusZoomControl across Editor, Relations Graph, and Web Viewer right panel.",
+            th: "นำ StatusZoomControl กลางมาใช้ร่วมกันในเอดิเตอร์ กราฟความสัมพันธ์ และแผงเว็บเบราว์เซอร์",
+          },
+        ],
+      },
+      {
+        category: { en: "Performance, Media & Reliability", th: "ประสิทธิภาพ สื่อ และความเสถียร" },
+        items: [
+          {
+            en: "Added HTTP 206 Partial Content Byte-Range support in luno-asset:// protocol for instant MP4/WebM/MP3 seeking and large media playback.",
+            th: "เพิ่มการรองรับ HTTP 206 Byte-Range ในโปรโตคอล luno-asset:// เพื่อให้เล่นและกรอไฟล์วิดีโอ/เสียงขนาดใหญ่ได้ทันที",
+          },
+          {
+            en: "Implemented 4-tier localStorage quota eviction and safe persistence helpers, lazy PDF.js initialization, plus Editor Undo/Redo scroll stability and task-item caret fixes.",
+            th: "เพิ่มระบบจัดการพื้นที่ localStorage 4 ระดับเมื่อความจำใกล้เต็ม โหลด PDF.js แบบ Lazy และแก้ปัญหาสโครลกระโดดในเอดิเตอร์ขณะ Undo/Redo หรือคลิก Task Item",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    version: "1.5.0",
+    releaseDate: "2026",
+    isLatest: false,
     tagline: {
       en: "Dual AI Engine with Local Ollama Support, Live Token Streaming, Auto-Fallback, System-Wide Motion Design & Typing Stability",
       th: "รองรับ AI บนเครื่องด้วย Ollama 100% ออฟไลน์, สตรีมข้อความสดพร้อมปุ่มหยุด, สลับสำรองอัตโนมัติ, ระบบ Motion ทั่วทั้งแอป และปรับปรุงความเสถียรการพิมพ์",
@@ -1995,7 +2114,6 @@ export default function WhatsNewView({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">
-                <img src={lunoLogo} alt="Luno" className="h-6 w-6 object-contain select-none shrink-0 luno-app-logo" />
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">
                   Luno Note v{APP_VERSION}
                 </h1>

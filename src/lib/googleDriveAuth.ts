@@ -1,3 +1,5 @@
+import { safeSetLocalStorageItem } from "./storageUtils";
+
 export interface GoogleUserProfile {
   email: string;
   name?: string;
@@ -63,20 +65,20 @@ export async function hydrateGoogleDriveAuthFromElectron(): Promise<void> {
       if (auth.tokenInfo) {
         cachedTokenInfo = auth.tokenInfo;
         try {
-          localStorage.setItem(TOKEN_KEY, JSON.stringify(auth.tokenInfo));
-          localStorage.setItem(CONNECTED_KEY, "true");
+          safeSetLocalStorageItem(TOKEN_KEY, JSON.stringify(auth.tokenInfo), { critical: true });
+          safeSetLocalStorageItem(CONNECTED_KEY, "true", { critical: true });
         } catch { /* ignore */ }
       }
       if (auth.profile) {
         cachedProfile = auth.profile;
         try {
-          localStorage.setItem(PROFILE_KEY, JSON.stringify(auth.profile));
+          safeSetLocalStorageItem(PROFILE_KEY, JSON.stringify(auth.profile), { critical: true });
         } catch { /* ignore */ }
         notifyAuthProfileChanged(auth.profile);
       }
       if (auth.clientId) {
         try {
-          localStorage.setItem(CLIENT_ID_KEY, auth.clientId);
+          safeSetLocalStorageItem(CLIENT_ID_KEY, auth.clientId, { critical: true });
         } catch { /* ignore */ }
       }
     }
@@ -113,7 +115,7 @@ export function getStoredClientId(): string {
 
 export function saveStoredClientId(clientId: string): void {
   try {
-    localStorage.setItem(CLIENT_ID_KEY, clientId.trim());
+    safeSetLocalStorageItem(CLIENT_ID_KEY, clientId.trim(), { critical: true });
   } catch {
     // ignore
   }
@@ -173,8 +175,8 @@ export function saveTokenInfo(
   };
   cachedTokenInfo = info;
   try {
-    localStorage.setItem(TOKEN_KEY, JSON.stringify(info));
-    localStorage.setItem(CONNECTED_KEY, "true");
+    safeSetLocalStorageItem(TOKEN_KEY, JSON.stringify(info), { critical: true });
+    safeSetLocalStorageItem(CONNECTED_KEY, "true", { critical: true });
   } catch {
     // ignore
   }
@@ -221,7 +223,7 @@ export function getStoredUserProfile(): GoogleUserProfile | null {
 export function saveUserProfile(profile: GoogleUserProfile): void {
   cachedProfile = profile;
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    safeSetLocalStorageItem(PROFILE_KEY, JSON.stringify(profile), { critical: true });
     notifyAuthProfileChanged(profile);
   } catch {
     // ignore

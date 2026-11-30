@@ -40,10 +40,22 @@ namespace LunoFixLanguageHelper
     internal class HelperConfig
     {
         [DataMember(Name = "enabled")] public bool Enabled = true;
+        [DataMember(Name = "switchKeyboardLayout")] public bool SwitchKeyboardLayout = true;
         [DataMember(Name = "language")] public string Language = "en";
         [DataMember(Name = "lunoPid")] public int LunoPid = 0;
         [DataMember(Name = "lunoAppPath")] public string LunoAppPath = "";
         [DataMember(Name = "labels")] public HelperLabels Labels = null;
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            Enabled = true;
+            SwitchKeyboardLayout = true;
+            Language = "en";
+            LunoPid = 0;
+            LunoAppPath = "";
+            Labels = null;
+        }
     }
 
     [DataContract]
@@ -278,16 +290,60 @@ namespace LunoFixLanguageHelper
             }
             return sb.ToString();
         }
+
+        public static string DetectTargetLanguage(string originalText, string convertedText)
+        {
+            if (string.IsNullOrEmpty(originalText) || string.IsNullOrEmpty(convertedText) || string.Equals(originalText, convertedText, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            int toThCount = 0;
+            int toEnCount = 0;
+            for (int i = 0; i < originalText.Length; i++)
+            {
+                char ch = originalText[i];
+                if (ch >= 0x0E01 && ch <= 0x0E5B && ThToEn.ContainsKey(ch))
+                {
+                    toEnCount++;
+                }
+                else if (EnToTh.ContainsKey(ch))
+                {
+                    toThCount++;
+                }
+            }
+
+            if (toThCount == 0 && toEnCount == 0) return null;
+            if (toThCount > toEnCount) return "th";
+            if (toEnCount > toThCount) return "en";
+
+            int thaiChars = 0;
+            int asciiLetters = 0;
+            for (int i = 0; i < convertedText.Length; i++)
+            {
+                char ch = convertedText[i];
+                if (ch >= 0x0E01 && ch <= 0x0E5B) thaiChars++;
+                else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) asciiLetters++;
+            }
+
+            if (thaiChars > asciiLetters) return "th";
+            if (asciiLetters > thaiChars) return "en";
+            return null;
+        }
     }
 
     internal static class NativeWin32
     {
         public const int WM_HOTKEY = 0x0312;
+        public const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
         public const uint WM_LUNO_FIX_LANGUAGE = 0x804C; // WM_APP + 'L'
+        public const uint WM_LUNO_KEYBOARD_LANG_CHANGED = 0x804D; // WM_APP + 'M'
         public const uint MOD_CONTROL = 0x0002;
         public const uint MOD_SHIFT = 0x0004;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_L = 0x4C;
+        private const ushort LANG_ENGLISH = 0x09;
+        private const ushort LANG_THAI = 0x1E;
 
         private const uint INPUT_KEYBOARD = 1;
         private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -330,6 +386,41 @@ namespace LunoFixLanguageHelper
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        [DllImport("user32.dll")]
+        public static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hWnd);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct GUITHREADINFO
+        {
+            public int cbSize;
+            public uint flags;
+            public IntPtr hwndActive;
+            public IntPtr hwndFocus;
+            public IntPtr hwndCapture;
+            public IntPtr hwndMenuOwner;
+            public IntPtr hwndMoveSize;
+            public IntPtr hwndCaret;
+            public RECT rcCaret;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct INPUT
@@ -484,6 +575,144 @@ namespace LunoFixLanguageHelper
         {
             SendCtrlKey(VK_V);
         }
+
+        public static int GuiThreadInfoStructSize()
+        {
+            return Marshal.SizeOf(typeof(GUITHREADINFO));
+        }
+
+        private static IntPtr FindBestKeyboardLayout(ushort targetPrimaryLang)
+        {
+            int count = GetKeyboardLayoutList(0, null);
+            if (count <= 0) return IntPtr.Zero;
+            IntPtr[] layouts = new IntPtr[count];
+            int actual = GetKeyboardLayoutList(count, layouts);
+            IntPtr preferredLang = IntPtr.Zero;
+            IntPtr fallbackLang = IntPtr.Zero;
+            ulong exactTarget = targetPrimaryLang == LANG_THAI ? 0x041E041EUL : 0x04090409UL;
+            ushort preferredLangId = (ushort)(targetPrimaryLang == LANG_THAI ? 0x041E : 0x0409);
+
+            for (int i = 0; i < actual; i++)
+            {
+                IntPtr hkl = layouts[i];
+                ulong raw = (ulong)hkl.ToInt64() & 0xFFFFFFFFUL;
+                ushort langId = (ushort)(raw & 0xFFFF);
+                ushort primary = (ushort)(langId & 0x3FF);
+                if (raw == exactTarget) return hkl;
+                if (langId == preferredLangId && preferredLang == IntPtr.Zero) preferredLang = hkl;
+                if (primary == targetPrimaryLang && fallbackLang == IntPtr.Zero) fallbackLang = hkl;
+            }
+
+            if (preferredLang != IntPtr.Zero) return preferredLang;
+            return fallbackLang;
+        }
+
+        private static bool ResolveTargetThread(IntPtr explicitHwnd, out uint targetTid, out IntPtr topHwnd, out IntPtr focusHwnd)
+        {
+            IntPtr validExplicit = (explicitHwnd != IntPtr.Zero && IsWindow(explicitHwnd)) ? explicitHwnd : IntPtr.Zero;
+            IntPtr fgHwnd = GetForegroundWindow();
+            topHwnd = validExplicit != IntPtr.Zero ? validExplicit : fgHwnd;
+            uint dummyPid = 0;
+            uint topTid = topHwnd != IntPtr.Zero ? GetWindowThreadProcessId(topHwnd, out dummyPid) : 0;
+
+            GUITHREADINFO gti = new GUITHREADINFO();
+            gti.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+            focusHwnd = IntPtr.Zero;
+            if ((validExplicit == IntPtr.Zero || topHwnd == fgHwnd) && GetGUIThreadInfo(0, ref gti) && gti.hwndFocus != IntPtr.Zero && IsWindow(gti.hwndFocus))
+            {
+                focusHwnd = gti.hwndFocus;
+            }
+            else if (topTid != 0 && GetGUIThreadInfo(topTid, ref gti) && gti.hwndFocus != IntPtr.Zero && IsWindow(gti.hwndFocus))
+            {
+                focusHwnd = gti.hwndFocus;
+            }
+
+            uint focusTid = focusHwnd != IntPtr.Zero ? GetWindowThreadProcessId(focusHwnd, out dummyPid) : 0;
+            targetTid = focusTid != 0 ? focusTid : topTid;
+            return targetTid != 0;
+        }
+
+        public static string GetCurrentKeyboardLanguage(IntPtr explicitHwnd)
+        {
+            uint checkTid;
+            IntPtr topHwnd;
+            IntPtr focusHwnd;
+            IntPtr currentHkl = IntPtr.Zero;
+
+            if (ResolveTargetThread(explicitHwnd, out checkTid, out topHwnd, out focusHwnd))
+            {
+                currentHkl = GetKeyboardLayout(checkTid);
+                if (currentHkl == IntPtr.Zero && topHwnd != IntPtr.Zero)
+                {
+                    uint dummyPid = 0;
+                    uint topTid = GetWindowThreadProcessId(topHwnd, out dummyPid);
+                    if (topTid != 0 && topTid != checkTid)
+                    {
+                        currentHkl = GetKeyboardLayout(topTid);
+                    }
+                }
+            }
+
+            if (currentHkl == IntPtr.Zero)
+            {
+                currentHkl = GetKeyboardLayout(0);
+            }
+
+            if (currentHkl == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            ushort currentPrimary = (ushort)(((ulong)currentHkl.ToInt64() & 0xFFFFUL) & 0x3FF);
+            return currentPrimary == LANG_THAI ? "th" : "en";
+        }
+
+        public static bool SwitchKeyboardLayout(string targetLang, IntPtr explicitHwnd)
+        {
+            ushort targetPrimary;
+            if (string.Equals(targetLang, "th", StringComparison.OrdinalIgnoreCase))
+            {
+                targetPrimary = LANG_THAI;
+            }
+            else if (string.Equals(targetLang, "en", StringComparison.OrdinalIgnoreCase))
+            {
+                targetPrimary = LANG_ENGLISH;
+            }
+            else
+            {
+                return false;
+            }
+
+            IntPtr targetHkl = FindBestKeyboardLayout(targetPrimary);
+            if (targetHkl == IntPtr.Zero) return false;
+
+            uint checkTid;
+            IntPtr topHwnd;
+            IntPtr focusHwnd;
+            if (ResolveTargetThread(explicitHwnd, out checkTid, out topHwnd, out focusHwnd))
+            {
+                IntPtr currentHkl = GetKeyboardLayout(checkTid);
+                if (currentHkl != IntPtr.Zero)
+                {
+                    ushort currentPrimary = (ushort)(((ulong)currentHkl.ToInt64() & 0xFFFFUL) & 0x3FF);
+                    if (currentPrimary == targetPrimary)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            bool posted = false;
+            if (focusHwnd != IntPtr.Zero)
+            {
+                posted |= PostMessage(focusHwnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, targetHkl);
+            }
+            if (topHwnd != IntPtr.Zero && topHwnd != focusHwnd)
+            {
+                posted |= PostMessage(topHwnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, targetHkl);
+            }
+            return posted;
+        }
     }
 
     internal class ClipboardSnapshot
@@ -557,6 +786,12 @@ namespace LunoFixLanguageHelper
         private FileSystemWatcher _watcher;
         private System.Windows.Forms.Timer _reloadDebounceTimer;
         private System.Windows.Forms.Timer _clipboardRestoreTimer;
+        private System.Windows.Forms.Timer _kbWatchTimer;
+        private IntPtr _lastNotifiedHwnd = IntPtr.Zero;
+        private string _lastNotifiedLang = null;
+        private uint _cachedFgPid = 0;
+        private bool _cachedFgIsLuno = false;
+        private long _cachedFgPidTicks = 0;
         private ClipboardSnapshot _pendingRestoreSnapshot;
         private string _pendingRestoreExpectedText;
 
@@ -619,6 +854,7 @@ namespace LunoFixLanguageHelper
 
             LoadConfigAndApply();
             StartConfigWatcher();
+            StartKeyboardLanguageWatcher();
 
             _signalThread = new Thread(SignalWatchLoop);
             _signalThread.IsBackground = true;
@@ -909,6 +1145,41 @@ namespace LunoFixLanguageHelper
             }
         }
 
+        private void StartKeyboardLanguageWatcher()
+        {
+            if (_kbWatchTimer != null) return;
+            _kbWatchTimer = new System.Windows.Forms.Timer();
+            _kbWatchTimer.Interval = 80;
+            _kbWatchTimer.Tick += delegate
+            {
+                PollForegroundKeyboardLanguage();
+            };
+            _kbWatchTimer.Start();
+        }
+
+        private void PollForegroundKeyboardLanguage()
+        {
+            if (_exiting) return;
+            IntPtr fgHwnd = NativeWin32.GetForegroundWindow();
+            if (fgHwnd == IntPtr.Zero || !IsLunoNoteForegroundWindow(fgHwnd))
+            {
+                _lastNotifiedHwnd = IntPtr.Zero;
+                _lastNotifiedLang = null;
+                return;
+            }
+
+            string lang = NativeWin32.GetCurrentKeyboardLanguage(fgHwnd);
+            if (string.IsNullOrEmpty(lang)) return;
+
+            if (fgHwnd != _lastNotifiedHwnd || !string.Equals(lang, _lastNotifiedLang, StringComparison.Ordinal))
+            {
+                _lastNotifiedHwnd = fgHwnd;
+                _lastNotifiedLang = lang;
+                IntPtr langFlag = new IntPtr(string.Equals(lang, "th", StringComparison.Ordinal) ? 1 : 0);
+                NativeWin32.PostMessage(fgHwnd, NativeWin32.WM_LUNO_KEYBOARD_LANG_CHANGED, langFlag, IntPtr.Zero);
+            }
+        }
+
         private bool IsLunoNoteForegroundWindow(IntPtr fgHwnd)
         {
             uint fgPid = 0;
@@ -920,13 +1191,20 @@ namespace LunoFixLanguageHelper
                 return true;
             }
 
+            long nowTicks = Stopwatch.GetTimestamp();
+            if (fgPid == _cachedFgPid && _cachedFgPidTicks > 0 && (nowTicks - _cachedFgPidTicks) < (Stopwatch.Frequency * 2))
+            {
+                return _cachedFgIsLuno;
+            }
+
+            bool isLuno = false;
             try
             {
                 using (Process proc = Process.GetProcessById((int)fgPid))
                 {
                     if (string.Equals(proc.ProcessName, "Luno Note", StringComparison.OrdinalIgnoreCase))
                     {
-                        return true;
+                        isLuno = true;
                     }
                 }
             }
@@ -935,7 +1213,10 @@ namespace LunoFixLanguageHelper
                 // Ignore access denied / exited process
             }
 
-            return false;
+            _cachedFgPid = fgPid;
+            _cachedFgIsLuno = isLuno;
+            _cachedFgPidTicks = nowTicks;
+            return isLuno;
         }
 
         private void RunExternalFixLanguage()
@@ -978,6 +1259,16 @@ namespace LunoFixLanguageHelper
 
             Thread.Sleep(20);
             NativeWin32.PasteClipboard();
+
+            if (_config != null && _config.SwitchKeyboardLayout)
+            {
+                string targetLang = ThaiKeyboardMapper.DetectTargetLanguage(selectedText, convertedText);
+                if (!string.IsNullOrEmpty(targetLang))
+                {
+                    Thread.Sleep(30);
+                    NativeWin32.SwitchKeyboardLayout(targetLang, IntPtr.Zero);
+                }
+            }
 
             ScheduleClipboardRestore(snapshot, convertedText);
         }
@@ -1211,6 +1502,12 @@ namespace LunoFixLanguageHelper
                 _clipboardRestoreTimer.Dispose();
                 _clipboardRestoreTimer = null;
             }
+            if (_kbWatchTimer != null)
+            {
+                _kbWatchTimer.Stop();
+                _kbWatchTimer.Dispose();
+                _kbWatchTimer = null;
+            }
             if (_watcher != null)
             {
                 _watcher.EnableRaisingEvents = false;
@@ -1251,6 +1548,9 @@ namespace LunoFixLanguageHelper
             string configPath = GetDefaultConfigPath();
             string command = null;
             string swapBase64Arg = null;
+            string switchLangArg = null;
+            string switchHwndArg = null;
+            string getLangHwndArg = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -1263,6 +1563,23 @@ namespace LunoFixLanguageHelper
                 {
                     command = "--swap-base64";
                     swapBase64Arg = args[++i];
+                }
+                else if (string.Equals(arg, "--switch-lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    command = "--switch-lang";
+                    switchLangArg = args[++i];
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        switchHwndArg = args[++i];
+                    }
+                }
+                else if (string.Equals(arg, "--get-lang", StringComparison.OrdinalIgnoreCase))
+                {
+                    command = "--get-lang";
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        getLangHwndArg = args[++i];
+                    }
                 }
                 else if (arg.StartsWith("--", StringComparison.Ordinal))
                 {
@@ -1277,6 +1594,19 @@ namespace LunoFixLanguageHelper
             if (command == "--swap-base64")
             {
                 return RunSwapBase64(swapBase64Arg);
+            }
+            if (command == "--switch-lang")
+            {
+                IntPtr hwnd = ParseHwndArg(switchHwndArg);
+                return NativeWin32.SwitchKeyboardLayout(switchLangArg, hwnd) ? 0 : 1;
+            }
+            if (command == "--get-lang")
+            {
+                IntPtr hwnd = ParseHwndArg(getLangHwndArg);
+                string detected = NativeWin32.GetCurrentKeyboardLanguage(hwnd);
+                if (string.IsNullOrEmpty(detected)) return 1;
+                Console.Out.WriteLine(detected);
+                return 0;
             }
             if (command == "--status")
             {
@@ -1322,6 +1652,17 @@ namespace LunoFixLanguageHelper
             }
         }
 
+        private static IntPtr ParseHwndArg(string rawHwnd)
+        {
+            if (string.IsNullOrEmpty(rawHwnd)) return IntPtr.Zero;
+            long parsedHwnd;
+            if (long.TryParse(rawHwnd, out parsedHwnd) && parsedHwnd > 0)
+            {
+                return new IntPtr(parsedHwnd);
+            }
+            return IntPtr.Zero;
+        }
+
         private static string GetDefaultConfigPath()
         {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -1338,6 +1679,14 @@ namespace LunoFixLanguageHelper
                 return 1;
             }
 
+            int expectedGtiSize = IntPtr.Size == 8 ? 72 : 48;
+            int actualGtiSize = NativeWin32.GuiThreadInfoStructSize();
+            if (actualGtiSize != expectedGtiSize)
+            {
+                Console.Error.WriteLine("GUITHREADINFO struct size mismatch: expected " + expectedGtiSize + ", got " + actualGtiSize);
+                return 1;
+            }
+
             string sample = "l;ylfumujouj \u0E18\u0E49\u0E1F\u0E23\u0E2A\u0E1F\u0E37\u0E01";
             string expected = "\u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35\u0E17\u0E35\u0E48\u0E19\u0E35\u0E48 Thailand";
             string swapped = ThaiKeyboardMapper.SwapKeyboardLayout(sample);
@@ -1351,6 +1700,14 @@ namespace LunoFixLanguageHelper
             if (!string.Equals(roundTrip, sample, StringComparison.Ordinal))
             {
                 Console.Error.WriteLine("Round-trip mismatch");
+                return 1;
+            }
+
+            if (!string.Equals(ThaiKeyboardMapper.DetectTargetLanguage("l;ylfu", "\u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35"), "th", StringComparison.Ordinal) ||
+                !string.Equals(ThaiKeyboardMapper.DetectTargetLanguage("\u0E49\u0E33\u0E2A\u0E2A\u0E19", "hello"), "en", StringComparison.Ordinal) ||
+                ThaiKeyboardMapper.DetectTargetLanguage("😊", "😊") != null)
+            {
+                Console.Error.WriteLine("DetectTargetLanguage mismatch");
                 return 1;
             }
 

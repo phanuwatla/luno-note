@@ -7,28 +7,45 @@ import path from "path";
 import { execFileSync } from "child_process";
 import {
   FIX_LANGUAGE_EVENT,
+  KEYBOARD_LANGUAGE_SYNC_EVENT,
+  applyKeyboardSwitchAfterFix,
   fixLanguageInActiveElement,
   isFixLanguageShortcutEvent,
+  setFixLanguageSwitchKeyboardEnabled,
   triggerInAppFixLanguage,
   type FixLanguageEventDetail,
 } from "./fixLanguageSystem";
-import { EN_TO_TH_MAP, TH_TO_EN_MAP, swapKeyboardLayout } from "./thaiKeyboardMapper";
+import {
+  EN_TO_TH_MAP,
+  TH_TO_EN_MAP,
+  detectSwappedTargetLanguage,
+  swapKeyboardLayout,
+} from "./thaiKeyboardMapper";
 import * as toastModule from "@/hooks/use-toast";
+import SettingsTabView from "@/components/SettingsTabView";
+import { AppSettingsProvider, useKeyboardLanguage } from "@/hooks/useAppSettings";
 
 const nodeRequire = createRequire(import.meta.url);
 const electronMapper = nodeRequire("../../electron/thaiKeyboardMapper.js") as {
   EN_TO_TH_MAP: Record<string, string>;
   TH_TO_EN_MAP: Record<string, string>;
   swapKeyboardLayout: (text: string) => string;
+  detectSwappedTargetLanguage: (originalText: string, convertedText?: string) => "th" | "en" | null;
   buildWebViewFixLanguageScript: () => string;
 };
 const electronSystemFix = nodeRequire("../../electron/systemFixLanguage.js") as {
   GLOBAL_FIX_LANGUAGE_SHORTCUT: string;
+  WM_INPUTLANGCHANGE: number;
   WM_LUNO_FIX_LANGUAGE: number;
+  WM_LUNO_KEYBOARD_LANG_CHANGED: number;
+  decodeHklLanguage: (buf: Buffer) => "th" | "en" | null;
+  decodeLangFlagParam: (buf: Buffer) => "th" | "en" | null;
+  isPotentialLayoutSwitchInput: (input: Record<string, unknown>) => boolean;
   createSystemFixLanguageManager: (opts: Record<string, unknown>) => {
     configure: (config?: {
       enabled?: boolean;
       backgroundHelper?: boolean;
+      switchKeyboardLayout?: boolean;
       language?: "en" | "th";
       labels?: Record<string, string>;
     }) => Promise<{
@@ -40,6 +57,7 @@ const electronSystemFix = nodeRequire("../../electron/systemFixLanguage.js") as 
       backgroundHelperEnabled: boolean;
       backgroundHelperRunning: boolean;
       backgroundHelperAutoStart: boolean;
+      switchKeyboardLayout?: boolean;
       mode: "helper" | "electron" | "disabled";
     }>;
     getStatus: () => Promise<{
@@ -51,8 +69,11 @@ const electronSystemFix = nodeRequire("../../electron/systemFixLanguage.js") as 
       backgroundHelperEnabled: boolean;
       backgroundHelperRunning: boolean;
       backgroundHelperAutoStart: boolean;
+      switchKeyboardLayout?: boolean;
       mode: "helper" | "electron" | "disabled";
     }>;
+    switchKeyboardLayout: (targetLang: "th" | "en", targetWin?: Record<string, unknown>) => Promise<boolean>;
+    getKeyboardLanguage: (targetWin?: Record<string, unknown>) => Promise<"th" | "en" | null>;
     handleShortcutTrigger: () => Promise<unknown>;
     attachWindowMessageHook: (win: Record<string, unknown>) => void;
     attachWebViewShortcut: (contents: Record<string, unknown>) => void;
@@ -73,6 +94,9 @@ describe("fixLanguageSystem", () => {
 
   afterEach(() => {
     toastSpy.mockRestore();
+    setFixLanguageSwitchKeyboardEnabled(true);
+    delete window.electronAPI;
+    window.localStorage.clear();
     document.body.innerHTML = "";
   });
 
@@ -293,6 +317,56 @@ describe("fixLanguageSystem", () => {
       ];
       for (const sample of samples) {
         expect(electronMapper.swapKeyboardLayout(sample)).toBe(swapKeyboardLayout(sample));
+        expect(electronMapper.detectSwappedTargetLanguage(sample)).toBe(
+          detectSwappedTargetLanguage(sample)
+        );
+      }
+    });
+
+    it("switches OS keyboard layout and syncs indicator on in-app Fix Language when enabled (default)", async () => {
+      const switchSpy = vi.fn().mockResolvedValue(true);
+      const syncEvents: string[] = [];
+      const onSync = (e: Event) => {
+        const lang = (e as CustomEvent<{ lang?: string }>).detail?.lang;
+        if (lang) syncEvents.push(lang);
+      };
+      window.addEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, onSync);
+      window.electronAPI = { switchKeyboardLayout: switchSpy };
+
+      try {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = "l;ylfu";
+        document.body.appendChild(input);
+        input.focus();
+        input.setSelectionRange(0, 6);
+
+        const outcome = triggerInAppFixLanguage();
+        expect(outcome).toEqual({
+          status: "converted",
+          originalText: "l;ylfu",
+          convertedText: "สวัสดี",
+        });
+
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(switchSpy).toHaveBeenCalledWith("th");
+        expect(syncEvents).toEqual(["th"]);
+
+        // Reversing converts Thai back to English and switches layout to "en"
+        triggerInAppFixLanguage();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(switchSpy).toHaveBeenLastCalledWith("en");
+        expect(syncEvents).toEqual(["th", "en"]);
+
+        // When setting is disabled, keyboard layout must NOT be switched
+        setFixLanguageSwitchKeyboardEnabled(false);
+        const disabledResult = await applyKeyboardSwitchAfterFix("l;ylfu", "สวัสดี");
+        expect(disabledResult).toBeNull();
+        expect(switchSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        window.removeEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, onSync);
       }
     });
 
@@ -653,6 +727,326 @@ describe("fixLanguageSystem", () => {
       const decodedOut = Buffer.from(encodedOut, "base64").toString("utf8");
 
       expect(decodedOut).toBe(swapKeyboardLayout(allKeysSample));
+    });
+
+    it("switches keyboard layout for external apps and <webview> when switchKeyboardLayout is enabled, and skips when disabled", async () => {
+      let clipText = "initial";
+      const switchSpy = vi.fn(async () => true);
+      const onKbChanged = vi.fn();
+
+      const manager = electronSystemFix.createSystemFixLanguageManager({
+        platform: "win32",
+        BrowserWindow: { getFocusedWindow: () => null },
+        webContents: { getFocusedWebContents: () => null },
+        globalShortcut: { register: () => true, unregister: vi.fn() },
+        clipboard: {
+          availableFormats: () => ["text/plain"],
+          readText: () => clipText,
+          writeText: (val: string) => {
+            clipText = val;
+          },
+          write: (data: { text?: string }) => {
+            clipText = data.text || "";
+          },
+        },
+        Notification: { isSupported: () => false },
+        onKeyboardLanguageChanged: onKbChanged,
+        inputDriver: {
+          warmUp: vi.fn(),
+          stop: vi.fn(),
+          dispose: vi.fn(),
+          copySelection: async () => {
+            clipText = "l;ylfu";
+            return "COPIED";
+          },
+          pasteClipboard: vi.fn(async () => "PASTED"),
+          switchKeyboardLayout: switchSpy,
+        },
+        restoreDelayMs: 0,
+      });
+
+      const defaultStatus = await manager.getStatus();
+      expect(defaultStatus.switchKeyboardLayout).toBe(true);
+
+      await manager.handleShortcutTrigger();
+      expect(switchSpy).toHaveBeenCalledWith("th", "");
+      expect(onKbChanged).toHaveBeenCalledWith("th", null);
+
+      const disabledStatus = await manager.configure({
+        enabled: true,
+        backgroundHelper: false,
+        switchKeyboardLayout: false,
+      });
+      expect(disabledStatus.switchKeyboardLayout).toBe(false);
+
+      await manager.handleShortcutTrigger();
+      expect(switchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("switches host window keyboard layout when <webview> converts text", async () => {
+      const switchSpy = vi.fn(async () => true);
+      const onKbChanged = vi.fn();
+      const hostWin = {
+        isDestroyed: () => false,
+        webContents: { send: vi.fn() },
+        getNativeWindowHandle: () => {
+          const buf = Buffer.alloc(8);
+          buf.writeBigUInt64LE(BigInt(98765), 0);
+          return buf;
+        },
+      };
+
+      const manager = electronSystemFix.createSystemFixLanguageManager({
+        platform: "win32",
+        BrowserWindow: { getFocusedWindow: () => hostWin },
+        webContents: {
+          getFocusedWebContents: () => ({
+            isDestroyed: () => false,
+            getType: () => "webview",
+            executeJavaScript: vi.fn().mockResolvedValue({ status: "converted", targetLang: "th" }),
+          }),
+        },
+        globalShortcut: { register: () => true, unregister: vi.fn() },
+        clipboard: { availableFormats: () => [], readText: () => "" },
+        Notification: { isSupported: () => false },
+        onKeyboardLanguageChanged: onKbChanged,
+        inputDriver: {
+          warmUp: vi.fn(),
+          stop: vi.fn(),
+          dispose: vi.fn(),
+          copySelection: vi.fn(),
+          pasteClipboard: vi.fn(),
+          switchKeyboardLayout: switchSpy,
+        },
+      });
+
+      await manager.handleShortcutTrigger();
+      expect(switchSpy).toHaveBeenCalledWith("th", "98765");
+      expect(onKbChanged).toHaveBeenCalledWith("th", hostWin);
+    });
+
+    it("tracks Windows keyboard layout in real time via WM_INPUTLANGCHANGE, WM_LUNO_KEYBOARD_LANG_CHANGED, focus, and switch-key fallback", async () => {
+      vi.useFakeTimers();
+      try {
+        let currentOsLang: "th" | "en" = "en";
+        const getLangSpy = vi.fn(async () => currentOsLang);
+        const onKbChanged = vi.fn();
+
+        const manager = electronSystemFix.createSystemFixLanguageManager({
+          platform: "win32",
+          BrowserWindow: { getFocusedWindow: () => null },
+          webContents: { getFocusedWebContents: () => null },
+          globalShortcut: { register: () => true, unregister: vi.fn() },
+          clipboard: { availableFormats: () => [], readText: () => "" },
+          Notification: { isSupported: () => false },
+          onKeyboardLanguageChanged: onKbChanged,
+          inputDriver: {
+            warmUp: vi.fn(),
+            stop: vi.fn(),
+            dispose: vi.fn(),
+            copySelection: vi.fn(),
+            pasteClipboard: vi.fn(),
+            getKeyboardLanguage: getLangSpy,
+          },
+        });
+
+        const msgHooks = new Map<number, (wParam: Buffer, lParam: Buffer) => void>();
+        const winListeners = new Map<string, () => void>();
+        let beforeInputCb: ((event: unknown, input: Record<string, unknown>) => void) | null = null;
+        const winMock = {
+          isDestroyed: () => false,
+          webContents: {
+            send: vi.fn(),
+            on: (eventName: string, cb: (event: unknown, input: Record<string, unknown>) => void) => {
+              if (eventName === "before-input-event") beforeInputCb = cb;
+            },
+          },
+          getNativeWindowHandle: () => {
+            const buf = Buffer.alloc(8);
+            buf.writeBigUInt64LE(BigInt(12345), 0);
+            return buf;
+          },
+          hookWindowMessage: (msg: number, cb: (wParam: Buffer, lParam: Buffer) => void) => {
+            msgHooks.set(msg, cb);
+          },
+          on: (eventName: string, cb: () => void) => {
+            winListeners.set(eventName, cb);
+          },
+        };
+
+        manager.attachWindowMessageHook(winMock);
+
+        // 1. WM_INPUTLANGCHANGE (0x0051) immediately reports Thai (0x041E041E) and English (0x04090409)
+        const thHkl = Buffer.alloc(8);
+        thHkl.writeBigUInt64LE(BigInt(0x041e041e), 0);
+        const enHkl = Buffer.alloc(8);
+        enHkl.writeBigUInt64LE(BigInt(0x04090409), 0);
+
+        msgHooks.get(electronSystemFix.WM_INPUTLANGCHANGE)?.(Buffer.alloc(8), thHkl);
+        expect(onKbChanged).toHaveBeenLastCalledWith("th", winMock);
+
+        // Duplicate notification with same language is deduplicated
+        const countAfterTh = onKbChanged.mock.calls.length;
+        const thFlag = Buffer.alloc(8);
+        thFlag.writeBigUInt64LE(BigInt(1), 0);
+        msgHooks.get(electronSystemFix.WM_LUNO_KEYBOARD_LANG_CHANGED)?.(thFlag, Buffer.alloc(8));
+        expect(onKbChanged).toHaveBeenCalledTimes(countAfterTh);
+
+        // Helper WM_LUNO_KEYBOARD_LANG_CHANGED (0x804D) with 0 switches to English
+        const enFlag = Buffer.alloc(8);
+        enFlag.writeBigUInt64LE(BigInt(0), 0);
+        msgHooks.get(electronSystemFix.WM_LUNO_KEYBOARD_LANG_CHANGED)?.(enFlag, Buffer.alloc(8));
+        expect(onKbChanged).toHaveBeenLastCalledWith("en", winMock);
+
+        // 2. Focus gain refreshes live OS layout
+        currentOsLang = "th";
+        winListeners.get("focus")?.();
+        await vi.runAllTimersAsync();
+        expect(getLangSpy).toHaveBeenCalledWith("12345");
+        expect(onKbChanged).toHaveBeenLastCalledWith("th", winMock);
+
+        // 3. Switch-key fallback queries OS layout when no native WM_INPUTLANGCHANGE fired
+        currentOsLang = "en";
+        const prevGetCount = getLangSpy.mock.calls.length;
+        beforeInputCb?.({}, { type: "keyUp", code: "Space", key: " ", meta: true });
+        await vi.advanceTimersByTimeAsync(90);
+        expect(getLangSpy.mock.calls.length).toBe(prevGetCount + 1);
+        expect(onKbChanged).toHaveBeenLastCalledWith("en", winMock);
+
+        // 4. Native WM_INPUTLANGCHANGE suppresses redundant fallback polling on switch key
+        const countBeforeSuppressed = getLangSpy.mock.calls.length;
+        beforeInputCb?.({}, { type: "keyDown", code: "Backquote", key: "`" });
+        msgHooks.get(electronSystemFix.WM_INPUTLANGCHANGE)?.(Buffer.alloc(8), thHkl);
+        await vi.advanceTimersByTimeAsync(90);
+        expect(getLangSpy.mock.calls.length).toBe(countBeforeSuppressed);
+        expect(onKbChanged).toHaveBeenLastCalledWith("th", winMock);
+
+        // 5. Compiled LunoFixLang.exe --get-lang returns a valid layout on Windows
+        const exePath = path.resolve(__dirname, "../../electron/bin/LunoFixLang.exe");
+        if (process.platform === "win32" && fs.existsSync(exePath)) {
+          const out = execFileSync(exePath, ["--get-lang"], {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 5000,
+          }).trim();
+          expect(["th", "en"]).toContain(out);
+        }
+
+        winListeners.get("closed")?.();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("KeyboardLanguageProvider - native sync & false-toggle prevention", () => {
+    it("syncs with native OS events on mount, push, and focus without false-toggling on Backquote or paste", async () => {
+      let nativeListener: ((lang: string) => void) | null = null;
+      let currentNativeLang: "th" | "en" = "en";
+
+      window.electronAPI = {
+        getNativeKeyboardLanguage: vi.fn(async () => currentNativeLang),
+        onNativeKeyboardLanguageChanged: vi.fn((cb: (lang: string) => void) => {
+          nativeListener = cb;
+          return () => {
+            nativeListener = null;
+          };
+        }),
+      };
+
+      const Probe = () => {
+        const { keyboardLanguage } = useKeyboardLanguage();
+        return <span data-testid="kb-lang">{keyboardLanguage}</span>;
+      };
+
+      const { getByTestId } = render(
+        <AppSettingsProvider>
+          <Probe />
+        </AppSettingsProvider>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(getByTestId("kb-lang").textContent).toBe("en");
+
+      // Native push updates indicator immediately
+      act(() => {
+        nativeListener?.("th");
+      });
+      expect(getByTestId("kb-lang").textContent).toBe("th");
+
+      // Pressing Backquote (e.g. Markdown ` or Thai _) must NOT blindly toggle when native tracking is active
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { code: "Backquote", key: "`", bubbles: true }));
+      });
+      expect(getByTestId("kb-lang").textContent).toBe("th");
+
+      // Pasting English text must NOT falsely flip Thai indicator
+      act(() => {
+        const pasteEvt = new Event("input", { bubbles: true }) as InputEvent;
+        Object.defineProperty(pasteEvt, "inputType", { value: "insertFromPaste" });
+        Object.defineProperty(pasteEvt, "data", { value: "hello" });
+        window.dispatchEvent(pasteEvt);
+      });
+      expect(getByTestId("kb-lang").textContent).toBe("th");
+
+      // Window focus re-queries OS keyboard language
+      currentNativeLang = "en";
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+      expect(getByTestId("kb-lang").textContent).toBe("en");
+    });
+  });
+
+  describe("SettingsTabView - fixLanguageSwitchKeyboard setting", () => {
+    it("defaults to enabled (ON) in Editor settings, omits background helper status pill, and persists toggle changes", async () => {
+      window.electronAPI = {
+        configureGlobalFixLanguage: vi.fn().mockResolvedValue({
+          enabled: true,
+          registered: true,
+          shortcut: "CommandOrControl+Shift+L",
+          platform: "win32",
+          backgroundHelperSupported: true,
+          backgroundHelperEnabled: true,
+          backgroundHelperRunning: true,
+          backgroundHelperAutoStart: true,
+          switchKeyboardLayout: true,
+          mode: "helper",
+        }),
+        getGlobalFixLanguageStatus: vi.fn().mockResolvedValue({
+          enabled: true,
+          registered: true,
+          shortcut: "CommandOrControl+Shift+L",
+          platform: "win32",
+          backgroundHelperSupported: true,
+          backgroundHelperEnabled: true,
+          backgroundHelperRunning: true,
+          backgroundHelperAutoStart: true,
+          switchKeyboardLayout: true,
+          mode: "helper",
+        }),
+      };
+
+      const { getByTestId, findByTestId, queryByText } = render(
+        <AppSettingsProvider>
+          <SettingsTabView initialCategory="editor" />
+        </AppSettingsProvider>
+      );
+
+      await findByTestId("background-fix-language-helper-switch");
+      expect(queryByText(/Background helper is (running|currently stopped)/i)).not.toBeInTheDocument();
+
+      const toggle = getByTestId("fix-language-switch-keyboard-switch");
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+
+      const saved = JSON.parse(window.localStorage.getItem("notes-app-settings") || "{}");
+      expect(saved.fixLanguageSwitchKeyboard).toBe(false);
     });
   });
 

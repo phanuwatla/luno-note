@@ -334,7 +334,6 @@ export default function SettingsTabView({
   const [osUsername, setOsUsername] = useState<string>("");
   const [userNameValue, setUserNameValue] = useState<string>(() => settings.userName || "");
   const [globalFixLanguageStatus, setGlobalFixLanguageStatus] = useState<GlobalFixLanguageStatus | null>(null);
-  const [isRestartingFixHelper, setIsRestartingFixHelper] = useState(false);
 
   const isElectronDesktop = Boolean(window.electronAPI?.configureGlobalFixLanguage);
   const globalFixLanguageConflict = Boolean(
@@ -373,20 +372,6 @@ export default function SettingsTabView({
       window.removeEventListener("luno:fix-language-status", onStatusEvent);
     };
   }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, activeCategory]);
-
-  const handleRestartFixLanguageHelper = async () => {
-    const restart = window.electronAPI?.restartGlobalFixLanguageHelper;
-    if (!restart) return;
-    setIsRestartingFixHelper(true);
-    try {
-      const status = await restart();
-      setGlobalFixLanguageStatus(status);
-    } catch (err) {
-      console.warn("Failed restarting Fix Language background helper:", err);
-    } finally {
-      setIsRestartingFixHelper(false);
-    }
-  };
 
   useEffect(() => {
     const electronAPI = (window as unknown as { electronAPI?: { getOsUserInfo?: () => Promise<{ username?: string }> } }).electronAPI;
@@ -1878,44 +1863,13 @@ export default function SettingsTabView({
                         {settings.globalFixLanguage !== false &&
                           globalFixLanguageStatus?.backgroundHelperSupported && (
                             <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
-                              <div className="space-y-1.5">
-                                <div>
-                                  <label className="text-xs font-semibold text-foreground">
-                                    {t("settings.backgroundFixLanguageHelper")}
-                                  </label>
-                                  <p className="text-xs text-muted-foreground mt-0.5">
-                                    {t("settings.backgroundFixLanguageHelperDesc")}
-                                  </p>
-                                </div>
-                                {settings.backgroundFixLanguageHelper !== false && (
-                                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                      <span
-                                        className={cn(
-                                          "h-1.5 w-1.5 rounded-full",
-                                          globalFixLanguageStatus.backgroundHelperRunning
-                                            ? "bg-emerald-500"
-                                            : "bg-amber-500"
-                                        )}
-                                      />
-                                      {globalFixLanguageStatus.backgroundHelperRunning
-                                        ? t("settings.backgroundFixLanguageRunning")
-                                        : t("settings.backgroundFixLanguageStopped")}
-                                    </span>
-                                    {!globalFixLanguageStatus.backgroundHelperRunning && (
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={isRestartingFixHelper}
-                                        onClick={() => void handleRestartFixLanguageHelper()}
-                                        className="h-6 rounded-xl px-2.5 text-[11px]"
-                                      >
-                                        {t("settings.backgroundFixLanguageRestart")}
-                                      </Button>
-                                    )}
-                                  </div>
-                                )}
+                              <div>
+                                <label className="text-xs font-semibold text-foreground">
+                                  {t("settings.backgroundFixLanguageHelper")}
+                                </label>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  {t("settings.backgroundFixLanguageHelperDesc")}
+                                </p>
                               </div>
                               <Switch
                                 data-testid="background-fix-language-helper-switch"
@@ -1925,6 +1879,19 @@ export default function SettingsTabView({
                               />
                             </div>
                           )}
+
+                        <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                          <div>
+                            <label className="text-xs font-semibold text-foreground">{t("settings.fixLanguageSwitchKeyboard")}</label>
+                            <p className="text-xs text-muted-foreground mt-0.5">{t("settings.fixLanguageSwitchKeyboardDesc")}</p>
+                          </div>
+                          <Switch
+                            data-testid="fix-language-switch-keyboard-switch"
+                            checked={settings.fixLanguageSwitchKeyboard !== false}
+                            onCheckedChange={(v) => updateSetting("fixLanguageSwitchKeyboard", v)}
+                            className="scale-85 origin-right"
+                          />
+                        </div>
                       </>
                     )}
                   </div>
@@ -2291,6 +2258,24 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.autoFolderIcons !== false}
                         onCheckedChange={(checked) => updateSetting("autoFolderIcons", checked)}
+                        className="scale-85 origin-right"
+                      />
+                    </div>
+                  </div>
+
+                  {/* File Display Settings */}
+                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.fileDisplayGroup")}</h3>
+
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.showFileExtensions")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showFileExtensionsDesc")}</p>
+                      </div>
+                      <Switch
+                        data-testid="show-file-extensions-switch"
+                        checked={settings.showFileExtensions !== false}
+                        onCheckedChange={(checked) => updateSetting("showFileExtensions", checked)}
                         className="scale-85 origin-right"
                       />
                     </div>

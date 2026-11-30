@@ -16,8 +16,8 @@ export const LUNO_SECURITY_AND_IP_GUARDRAIL = [
  * Contains zero internal architecture, secrets, or proprietary implementation details.
  */
 export const LUNO_COMPACT_PRODUCT_IDENTITY = [
-  `App: Luno Note v${APP_VERSION} (by ${APP_AUTHOR}, ${APP_REPOSITORY_URL}) — a fast, local-first, offline-capable notes, writing, and knowledge workspace (Desktop & Web) storing real files (.md, .txt, .html, .css, .js, .pdf, media) in your chosen folder.`,
-  `Core capabilities: Rich Markdown + Live Preview, / Slash Commands, Interactive Tables, Collapsible Headings, KaTeX Math, [[wikilinks]] & Relations Graph, #tags & Favorites (List/Card views), Version History compare/restore, Templates, Split View, CodeMirror 6 code editor (with indent guides & color picker), Custom Themes & Layouts, PDF Vector Annotations/Highlights/Bookmarks, Web Viewer tabs, Trash recovery, 6-digit PIN AES-256 note locking, Google Drive Sync, ZIP Backup, System Fix Language (Ctrl+Shift+L Thai/English converter), and 4 Floating Tools (Calculator, Clock, Translator, Audio Recorder).`,
+  `App: Luno Note v${APP_VERSION} (by ${APP_AUTHOR}, ${APP_REPOSITORY_URL}) — a fast, local-first, offline-capable notes, writing, and knowledge workspace (Desktop & Web) storing real files (.md, .txt, .html, .css, .js, .canvas, .pdf, media) in your chosen folder.`,
+  `Core capabilities: Rich Markdown + Live Preview, Infinite Canvas (.canvas visual whiteboard with cards, sticky notes, groups, connectors, freehand pen/highlighter, minimap & PNG/SVG export), / Slash Commands, Interactive Tables, Collapsible Headings, KaTeX Math, [[wikilinks]] & Relations Graph, #tags & Favorites (List/Card views), Version History compare/restore, Templates, Split View, CodeMirror 6 code editor (with indent guides & color picker), Custom Themes & Layouts, PDF Vector Annotations/Highlights/Bookmarks, Web Viewer tabs, Trash recovery, 6-digit PIN AES-256 note locking, Google Drive Sync, ZIP Backup, System Fix Language (Ctrl+Shift+L Thai/English converter), and 4 Floating Tools (Calculator, Clock, Translator, Audio Recorder).`,
   `AI inside Luno Note: Luno AI (Ctrl+Shift+A) & Inline Editor AI Diff tools support Google Gemini (Cloud API key, including Vision, Image Generation, and Voice Input) and Ollama (100% local/offline AI with live streaming, one-click setup, and automatic fallback), configurable in Settings -> AI Assistant.`,
 ].join(" ");
 
@@ -45,7 +45,7 @@ const LUNO_KNOWLEDGE_TOPICS: LunoKnowledgeTopic[] = [
       `Luno Note Product Tour (v${APP_VERSION}, by ${APP_AUTHOR}):`,
       `- Philosophy: Local-first, 100% offline-capable workspace keeping real files on your computer without lock-in.`,
       `- System Tabs: Home, Luno AI (Ctrl+Shift+A), Templates, Relations (Graph view), Favorites, Tags, Trash, Settings (Ctrl+,), Help, What's New, plus built-in Web Viewer tabs.`,
-      `- Supported Documents: Markdown (.md with Live Preview & WYSIWYG), Plain Text (.txt), HTML (.html with live preview), CSS & JavaScript (.css, .js/.mjs/.cjs with CodeMirror 6 indent guides & color picker), PDF (.pdf with vector drawing/shapes, highlights & bookmarks), Images/Audio/Video (embedded players & lightbox zoom), and Split View (right-click any tab).`,
+      `- Supported Documents: Markdown (.md with Live Preview & WYSIWYG), Plain Text (.txt), Infinite Canvas (.canvas visual boards with cards, sticky notes, groups, connectors, freehand drawing, minimap & PNG/SVG export), HTML (.html with live preview), CSS & JavaScript (.css, .js/.mjs/.cjs with CodeMirror 6 indent guides & color picker), PDF (.pdf with vector drawing/shapes, highlights & bookmarks), Images/Audio/Video (embedded players & lightbox zoom), and Split View (right-click any tab).`,
       `- Note Inspector (Right Panel): Outline headings, File Info/Word Count/Reading Time, #Tags manager, and Backlinks.`,
     ].join("\n"),
   },

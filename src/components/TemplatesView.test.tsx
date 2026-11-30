@@ -50,4 +50,21 @@ describe("TemplatesView Component", () => {
     const editorView = container.querySelector(".luno-reading-view");
     expect(editorView).toBeInTheDocument();
   });
+
+  it("renders catalog and template preview page headings without inline icons", () => {
+    render(
+      <AppSettingsProvider>
+        <TemplatesView onCreateWithTemplate={vi.fn()} notes={[]} />
+      </AppSettingsProvider>
+    );
+
+    const catalogHeading = screen.getByRole("heading", { level: 1 });
+    expect(catalogHeading.parentElement?.querySelector("svg")).toBeNull();
+
+    const meetingCard = screen.getAllByText(/Meeting Notes|บันทึกการประชุม/i)[0];
+    fireEvent.click(meetingCard);
+
+    const previewHeading = screen.getByRole("heading", { level: 1, name: /Meeting Notes|บันทึกการประชุม/i });
+    expect(previewHeading.parentElement?.querySelector("svg")).toBeNull();
+  });
 });

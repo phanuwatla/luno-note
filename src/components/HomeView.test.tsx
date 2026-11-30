@@ -58,6 +58,7 @@ describe("HomeView Component", () => {
 
     expect(screen.getAllByText(/Welcome to Luno|ยินดีต้อนรับสู่ Luno/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Daily Note|บันทึกประจำวัน/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole("button", { name: /New Canvas|สร้างแคนวาสใหม่/i })).toBeNull();
     expect(screen.getAllByText(/To-Do List|รายการสิ่งที่ต้องทำ/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Meeting Notes|บันทึกการประชุม/i).length).toBeGreaterThanOrEqual(1);
   });
@@ -152,7 +153,10 @@ describe("HomeView Component", () => {
   });
 
   it("displays OS user account username in greeting when available", async () => {
-    (window as any).electronAPI = {
+    const winWithElectron = window as unknown as {
+      electronAPI?: { getOsUserInfo?: () => Promise<{ username: string }> };
+    };
+    winWithElectron.electronAPI = {
       getOsUserInfo: vi.fn().mockResolvedValue({ username: "LENOVO" }),
     };
 
@@ -166,7 +170,7 @@ describe("HomeView Component", () => {
     );
 
     expect(await screen.findByText(/LENOVO/)).toBeInTheDocument();
-    delete (window as any).electronAPI;
+    delete winWithElectron.electronAPI;
   });
 
   it("prioritizes custom userName from settings over OS username", async () => {
@@ -175,7 +179,10 @@ describe("HomeView Component", () => {
       JSON.stringify({ userName: "MyCustomName" })
     );
 
-    (window as any).electronAPI = {
+    const winWithElectron = window as unknown as {
+      electronAPI?: { getOsUserInfo?: () => Promise<{ username: string }> };
+    };
+    winWithElectron.electronAPI = {
       getOsUserInfo: vi.fn().mockResolvedValue({ username: "LENOVO" }),
     };
 
@@ -192,6 +199,6 @@ describe("HomeView Component", () => {
     expect(screen.queryByText(/LENOVO/)).not.toBeInTheDocument();
 
     localStorage.removeItem("notes-app-settings");
-    delete (window as any).electronAPI;
+    delete winWithElectron.electronAPI;
   });
 });

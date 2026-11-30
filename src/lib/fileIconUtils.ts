@@ -48,6 +48,11 @@ export function getDefaultFileIconKey(fileName?: string, fileType?: string, cont
     return "file";
   }
 
+  // 6b. Canvas
+  if (ext === "canvas" || contentFormat === "canvas") {
+    return "canvas";
+  }
+
   // 7. Code / Markup / Styles / Scripts
   if (
     [
@@ -87,7 +92,7 @@ export function getNoteDefaultIconKey(note: Pick<Note, "fileName" | "fileType" |
   return getDefaultFileIconKey(note.fileName, note.fileType, note.contentFormat);
 }
 
-export type FileCategory = "markdown" | "text" | "code" | "image" | "audio" | "video" | "binary";
+export type FileCategory = "markdown" | "text" | "code" | "canvas" | "image" | "audio" | "video" | "binary";
 
 export function getFileCategory(
   note?: { fileName?: string; fileType?: string; contentFormat?: string; content?: string; title?: string } | null
@@ -134,6 +139,11 @@ export function getFileCategory(
     return "binary";
   }
 
+  // 4b. Canvas
+  if (ext === "canvas" || note.contentFormat === "canvas") {
+    return "canvas";
+  }
+
   // 5. Code
   if (
     [
@@ -167,6 +177,64 @@ export function formatFileSize(bytes: number | null | undefined): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+/**
+ * Formats a file name for UI display, hiding the trailing extension when
+ * `showFileExtensions` is false while preserving dotfiles (e.g. `.gitignore`).
+ */
+export function formatDisplayFileName(
+  rawName: string | null | undefined,
+  showFileExtensions: boolean = true
+): string {
+  const trimmed = (rawName || "").trim();
+  if (!trimmed) return "";
+  if (showFileExtensions) return trimmed;
+  const lastDot = trimmed.lastIndexOf(".");
+  if (lastDot > 0 && lastDot < trimmed.length - 1) {
+    return trimmed.slice(0, lastDot);
+  }
+  return trimmed;
+}
+
+/**
+ * Resolves a note's file display name (`fileName` first, then `title`, then `fallback`),
+ * applying the `showFileExtensions` preference consistently across file lists and tabs.
+ */
+export function getNoteDisplayName(
+  note: { fileName?: string | null; title?: string | null } | null | undefined,
+  showFileExtensions: boolean = true,
+  fallback: string = ""
+): string {
+  if (!note) return fallback;
+  const raw = note.fileName?.trim() || note.title?.trim() || "";
+  if (!raw) return fallback;
+  return formatDisplayFileName(raw, showFileExtensions);
+}
+
+/**
+ * Resolves a title-first display name (`title` when distinct from `fileName`, otherwise `fileName`),
+ * formatting `fileName` (or `title` when equal to `fileName`) according to `showFileExtensions`.
+ * Avoids stripping dots from extensionless titles such as "v1.2".
+ */
+export function getTitleOrFileDisplayName(
+  note: { fileName?: string | null; title?: string | null } | null | undefined,
+  showFileExtensions: boolean = true,
+  fallback: string = ""
+): string {
+  if (!note) return fallback;
+  const trimmedTitle = note.title?.trim() || "";
+  const trimmedFile = note.fileName?.trim() || "";
+  if (trimmedTitle) {
+    if (trimmedFile && trimmedTitle.toLowerCase() === trimmedFile.toLowerCase()) {
+      return formatDisplayFileName(trimmedTitle, showFileExtensions);
+    }
+    return trimmedTitle;
+  }
+  if (trimmedFile) {
+    return formatDisplayFileName(trimmedFile, showFileExtensions);
+  }
+  return fallback;
 }
 
 export function getFileFormatLabel(
@@ -204,6 +272,7 @@ export function getFileFormatLabel(
   if (name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".avi") || name.endsWith(".mkv")) return translate(isTh ? "th" : "en", "fileFormats.videoFile");
   if (note.fileType === "binary") return translate(isTh ? "th" : "en", "editor.binaryFile");
 
+  if (note.contentFormat === "canvas" || name.endsWith(".canvas")) return translate(isTh ? "th" : "en", "fileFormats.canvas");
   if (note.contentFormat === "html" || name.endsWith(".html") || name.endsWith(".htm")) return "HTML";
   if (note.contentFormat === "css" || name.endsWith(".css")) return "CSS";
   if (note.contentFormat === "javascript" || note.contentFormat === "js" || name.endsWith(".js") || name.endsWith(".mjs") || name.endsWith(".cjs")) return "JavaScript";

@@ -61,6 +61,20 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { labelKey: "settings.kbSlashCommands", keys: "/" },
     ],
   },
+  {
+    titleKey: "settings.kbGroupCanvas",
+    items: [
+      { labelKey: "canvas.toolSelect", keys: "V" },
+      { labelKey: "canvas.toolHand", keys: "H" },
+      { labelKey: "canvas.toolTextCard", keys: "T" },
+      { labelKey: "canvas.toolSticky", keys: "S" },
+      { labelKey: "canvas.toolGroup", keys: "G" },
+      { labelKey: "canvas.toolPen", keys: "P" },
+      { labelKey: "canvas.toolEraser", keys: "E" },
+      { labelKey: "canvas.fitToScreen", keys: "Ctrl + 0" },
+      { labelKey: "canvas.duplicate", keys: "Ctrl + D" },
+    ],
+  },
 ];
 
 /**

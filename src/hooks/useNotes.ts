@@ -11,6 +11,7 @@ import {
   isMarkdownNote,
 } from "@/lib/frontmatter";
 import { isEncryptedNote } from "@/lib/noteCrypto";
+import { MAX_LOCAL_NOTES_CHARS, safeSetLocalStorageItem } from "@/lib/storageUtils";
 
 export interface Note {
   id: string;
@@ -20,7 +21,7 @@ export interface Note {
   updatedAt: number;
   fileName?: string;
   isLinkedFile?: boolean;
-  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js";
+  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas";
   folderPath?: string;
   fileType?: "image" | "video" | "audio" | "binary" | "settings" | "luno-ai" | "web-viewer" | "whats-new" | "help" | "home" | "trash" | "templates" | "relations" | "favorites" | "tags" | "other";
   url?: string;
@@ -39,13 +40,19 @@ export interface Note {
 
 const STORAGE_KEY = "notes-app-data";
 
-function sanitizeNotesForStorage(notes: Note[]): Note[] {
+function sanitizeNotesForStorage(notes: Note[], compactLinkedContent = false): Note[] {
   return notes.map((n) => {
     if (n.isLocked) {
       return {
         ...n,
         content: n.encryptedContent || (isEncryptedNote(n.content) ? n.content : ""),
         isDecrypted: false,
+      };
+    }
+    if (compactLinkedContent && n.isLinkedFile && n.content) {
+      return {
+        ...n,
+        content: "",
       };
     }
     return n;
@@ -96,10 +103,27 @@ function saveNotes(notes: Note[], immediate = false) {
   const doSave = () => {
     try {
       const sanitized = sanitizeNotesForStorage(notes);
-      const json = JSON.stringify(sanitized);
+      let json = JSON.stringify(sanitized);
+      let compacted = false;
+      if (json.length > MAX_LOCAL_NOTES_CHARS) {
+        const compactJson = JSON.stringify(sanitizeNotesForStorage(notes, true));
+        if (compactJson.length < json.length) {
+          json = compactJson;
+          compacted = true;
+        }
+      }
       if (json === lastSavedSignature) return;
-      lastSavedSignature = json;
-      localStorage.setItem(STORAGE_KEY, json);
+      let saved = safeSetLocalStorageItem(STORAGE_KEY, json, { critical: true });
+      if (!saved && !compacted) {
+        const compactJson = JSON.stringify(sanitizeNotesForStorage(notes, true));
+        if (compactJson.length < json.length) {
+          json = compactJson;
+          saved = safeSetLocalStorageItem(STORAGE_KEY, json, { critical: true });
+        }
+      }
+      if (saved) {
+        lastSavedSignature = json;
+      }
     } catch (err) {
       console.warn("Failed to save notes to LocalStorage (QuotaExceededError or disabled):", err);
     }
@@ -173,7 +197,7 @@ export function useNotes() {
     return note;
   }, []);
 
-  const bulkCreateNotes = useCallback(async (items: Array<{ id?: string; title?: string; content: string; fileName?: string; isLinkedFile?: boolean; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js"; folderPath?: string; fileType?: Note["fileType"]; tags?: string[] }>) => {
+  const bulkCreateNotes = useCallback(async (items: Array<{ id?: string; title?: string; content: string; fileName?: string; isLinkedFile?: boolean; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas"; folderPath?: string; fileType?: Note["fileType"]; tags?: string[] }>) => {
     const now = Date.now();
     const newNotes: Note[] = [];
     for (const item of items) {
@@ -224,7 +248,7 @@ export function useNotes() {
     return newNotes;
   }, []);
 
-  const replaceNotes = useCallback((items: Array<{ id?: string; title?: string; content: string; fileName?: string; isLinkedFile?: boolean; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js"; folderPath?: string; fileType?: Note["fileType"]; tags?: string[]; createdAt?: number; updatedAt?: number; }>, isNewWorkspace: boolean = false) => {
+  const replaceNotes = useCallback((items: Array<{ id?: string; title?: string; content: string; fileName?: string; isLinkedFile?: boolean; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas"; folderPath?: string; fileType?: Note["fileType"]; tags?: string[]; createdAt?: number; updatedAt?: number; }>, isNewWorkspace: boolean = false) => {
     const now = Date.now();
 
     const prevNotesMap = new Map<string, Note>();

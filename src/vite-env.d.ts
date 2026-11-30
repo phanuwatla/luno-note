@@ -34,7 +34,7 @@ export interface WorkspaceTreeEntry {
   relativePath?: string;
   fullPath: string;
   content?: string;
-  contentFormat?: "markdown" | "plain" | "html" | "css" | "javascript" | string;
+  contentFormat?: "markdown" | "plain" | "html" | "css" | "javascript" | "canvas" | string;
   fileType?: "markdown" | "image" | "binary" | "zip" | string;
   fileSize?: number;
   size?: number;
@@ -64,12 +64,14 @@ export interface GlobalFixLanguageStatus {
   backgroundHelperEnabled: boolean;
   backgroundHelperRunning: boolean;
   backgroundHelperAutoStart: boolean;
+  switchKeyboardLayout?: boolean;
   mode: "helper" | "electron" | "disabled";
 }
 
 export interface GlobalFixLanguageConfig {
   enabled?: boolean;
   backgroundHelper?: boolean;
+  switchKeyboardLayout?: boolean;
   language?: "en" | "th";
   labels?: {
     title?: string;
@@ -229,6 +231,7 @@ export interface ElectronAPI {
   onWorkspaceChanged?: (callback: (data: unknown) => void) => () => void;
   onNativeSpellSuggestions?: (callback: (data: unknown) => void) => () => void;
   getNativeKeyboardLanguage?: () => Promise<string>;
+  switchKeyboardLayout?: (targetLang: "th" | "en") => Promise<boolean>;
   onNativeKeyboardLanguageChanged?: (callback: (lang: string) => void) => () => void;
   configureGlobalFixLanguage?: (config: GlobalFixLanguageConfig) => Promise<GlobalFixLanguageStatus>;
   getGlobalFixLanguageStatus?: () => Promise<GlobalFixLanguageStatus>;

@@ -25,6 +25,7 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { QrCodeDialog, type QrCodeData } from "@/components/QrCodeDialog";
 import { detectQrCodeText, generateQrCodeDataUrl } from "@/lib/qrCode";
+import { extractLunoAssetPath } from "@/lib/urlUtils";
 
 // Global in-memory cache for resolved local image Data URLs to avoid repetitive disk reads and IPC calls
 export const imageLocalCache = new Map<string, string>();
@@ -571,11 +572,9 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
                   onError={() => {
                     const rel = dataRelativeSrc || (!/^(https?:|data:)/i.test(src) ? src : null);
                     if (rel) {
-                      let cleanRel = decodeURIComponent(rel);
-                      if (cleanRel.startsWith("luno-asset://")) {
-                        cleanRel = decodeURIComponent(cleanRel.replace(/^luno-asset:\/\//, ""));
-                        if (/^\/[a-zA-Z]:[\\/]/.test(cleanRel)) cleanRel = cleanRel.slice(1);
-                      }
+                      let cleanRel = rel.startsWith("luno-asset://")
+                        ? extractLunoAssetPath(rel)
+                        : decodeURIComponent(rel);
                       while (cleanRel.startsWith("../") || cleanRel.startsWith("./")) {
                         cleanRel = cleanRel.replace(/^(\.\.\/|\.\/)/, "");
                       }

@@ -1,5 +1,7 @@
 import HtmlCodeEditor, { HtmlCodeEditorHandle } from "@/components/HtmlCodeEditor";
 import { PdfEditorView, PdfEditorViewHandle, clearPdfEditorDraft, pdfDraftBookmarksMap, pdfSessionCleanBase64Map } from "@/components/PdfEditorView";
+import { loadPersistedCanvasMinimapOpen, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
+import type { CanvasEditorViewHandle, CanvasViewerLiveState } from "@/components/canvas/CanvasEditorView";
 import {
   getElectronCleanBasePdfPath,
   type InkoOutlineItem,
@@ -11,6 +13,7 @@ import RightPanel from "@/components/RightPanel";
 import VersionHistoryPanel from "@/components/VersionHistoryPanel";
 import VersionHistorySplitDiffView from "@/components/VersionHistorySplitDiffView";
 import { saveVersionSnapshot, type NoteVersionSnapshot } from "@/lib/versionHistoryStorage";
+import { clearNoteRecoveryBackup, saveNoteRecoveryBackup } from "@/lib/storageUtils";
 import { AnimatePresence } from "framer-motion";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import { Note, extractBaseTitleFromFileName, isSystemGeneratedUntitledName } from "@/hooks/useNotes";
@@ -31,9 +34,9 @@ import {
   FileText,
   FileImage,
   FolderArchive,
+  Grid3x3,
   Images,
   ImagePlus,
-  LayoutGrid,
   Mic,
   MousePointer2,
   Italic,
@@ -109,8 +112,8 @@ import {
   Globe,
   Search,
   GlobeOff,
-  ZoomIn,
-  ZoomOut,
+  Magnet,
+  Map as MapIcon,
   Image as ImageIcon,
   Lock,
   Unlock,
@@ -136,6 +139,8 @@ import { WandSparklesIcon } from "@/components/icons/WandSparklesIcon";
 import { SpellCheckIcon } from "@/components/icons/SpellCheckIcon";
 import { BriefcaseBusinessIcon } from "@/components/icons/BriefcaseBusinessIcon";
 import { PenLineIcon } from "@/components/icons/PenLineIcon";
+import { LayoutGridCirclesIcon } from "@/components/icons/LayoutGridCirclesIcon";
+import { Grid3x3OffIcon } from "@/components/icons/Grid3x3OffIcon";
 import AiAssistantPanel from "@/components/AiAssistantPanel";
 import QrCodeDialog from "@/components/QrCodeDialog";
 import AudioExtension from "@/components/editor/AudioExtension";
@@ -146,7 +151,9 @@ import VideoPlayer from "@/components/editor/VideoPlayer";
 import { PageLoader } from "@/components/shared/PageLoader";
 import { isAudioMedia, isVideoMedia, probeWebmMediaKind } from "@/lib/webmClassifier";
 import { createPortal } from "react-dom";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const CanvasEditorView = lazy(() => import("@/components/canvas/CanvasEditorView"));
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
@@ -175,7 +182,8 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { APP_THEMES, useAppSettings, useKeyboardLanguage, FONT_OPTIONS, FONT_FAMILY_CSS, type AppTheme, useCustomFonts, saveCustomFont, renameCustomFont, deleteCustomFont, type CustomFont } from "@/hooks/useAppSettings";
 import { getToolbarIcon, renderCustomIcon } from "@/lib/iconPacks";
-import { getNoteDefaultIconKey, formatFileSize } from "@/lib/fileIconUtils";
+import { formatDisplayFileName, getNoteDefaultIconKey, getNoteDisplayName, formatFileSize } from "@/lib/fileIconUtils";
+import { copyToClipboard } from "@/lib/clipboardUtils";
 import { escapeHtml } from "@/lib/htmlUtils";
 export { escapeHtml };
 import { docxToHtml } from "@/lib/docxUtils";
@@ -187,14 +195,18 @@ import { getTagColorClass } from "@/lib/tagColors";
 import { generatePdfHtml, inlineImagesForPdf } from "@/lib/pdfExportGenerator";
 import { generateDocHtml } from "@/lib/docExportGenerator";
 import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
-import { FIX_LANGUAGE_EVENT, type FixLanguageEventDetail } from "@/lib/fixLanguageSystem";
+import {
+  FIX_LANGUAGE_EVENT,
+  applyKeyboardSwitchAfterFix,
+  type FixLanguageEventDetail,
+} from "@/lib/fixLanguageSystem";
 import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
 import { type AiActionType } from "@/lib/geminiApi";
 import { executeAiAction, isAiProviderConfigured } from "@/lib/aiProvider";
 export type { AiActionType };
 import { EditorContent, ReactNodeViewRenderer, useEditor, Editor as TiptapEditor } from "@tiptap/react";
 import { Extension, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
-import { EditorState, TextSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import { EditorState, Selection, TextSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
 import { DOMSerializer } from "@tiptap/pm/model";
@@ -209,7 +221,6 @@ import { lowlight } from "@/lib/syntaxHighlighter";
 export { lowlight };
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
@@ -243,6 +254,8 @@ import {
   unwrapToggleAtPos,
   subscribeToggleFocusChange,
   Toggle,
+  CustomTaskItem,
+  isAttributeOnlyTransaction,
   CustomParagraph,
   LivePreview,
   livePreviewPluginKey,
@@ -262,6 +275,7 @@ import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePi
 import { WorkspaceVideoPickerDialog } from "@/components/editor/WorkspaceVideoPickerDialog";
 import { videoLocalCache } from "@/components/editor/VideoNodeView";
 import { LockedNoteViewer } from "@/components/LockedNoteViewer";
+import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
 import { encryptNoteContent, isEncryptedNote } from "@/lib/noteCrypto";
 import { canUseNativeFileSystem, getStoredFileHandle, removeStoredFileHandle, setStoredFileHandle, requestPermissionIfAvailable, isNoteDeleted, isRelativePathDeleted, type CreateNoteOptions, type OpenFolderPending } from "@/lib/fileHandles";
 import { rewriteHtmlForPreview } from "@/lib/htmlPreview";
@@ -316,6 +330,8 @@ export {
   unwrapToggleAtPos,
   subscribeToggleFocusChange,
   Toggle,
+  CustomTaskItem,
+  isAttributeOnlyTransaction,
   CustomParagraph,
   LivePreview,
   livePreviewPluginKey,
@@ -412,7 +428,7 @@ export function clearNoteEditorHistory(noteId: string) {
   clearPdfEditorDraft(noteId);
   try {
     sessionStorage.removeItem(`luno_scroll_${noteId}`);
-    localStorage.removeItem(`luno_backup_${noteId}`);
+    clearNoteRecoveryBackup(noteId);
   } catch {
     /* ignore */
   }
@@ -1701,6 +1717,7 @@ export interface EditorProps {
   rightPanelOpen?: boolean;
   onCloseRightPanel?: () => void;
   onSelectNote?: (id: string) => void;
+  onOpenNoteSplit?: (id: string) => void;
   onOpenWebTab?: (url: string, initialTitle?: string, customDisplayUrl?: string, filePath?: string) => void;
   onOpenSettings?: (category?: string) => void;
   onUnlockNote?: (noteId: string, pin: string) => Promise<boolean>;
@@ -1710,7 +1727,7 @@ export interface EditorProps {
 }
 
 interface SaveSnapshot {
-  ext: "md" | "txt" | "html" | "css" | "js";
+  ext: "md" | "txt" | "html" | "css" | "js" | "canvas";
   content: string;
 }
 
@@ -1791,17 +1808,18 @@ export function navigateFootnoteOrAnchor(clickedEl: HTMLElement, container: HTML
 }
 
 export default function Editor(props: EditorProps & { notes?: Note[] }) {
-  const { note, isVisible = true, onUpdate, onDelete, onDeleteFile, onCreate, onCreateFolder, onOpenFolder, onRenameFile, onDuplicateFile, openedFolderName, onOpenSidebar, isSidebarOpen = false, editorFontSize = 15, isMobile = false, notes, rootDirHandle, onCloseSplit, settingsOpen: propSettingsOpen, onSettingsOpenChange, rightPanelOpen = false, onCloseRightPanel, onSelectNote, onOpenWebTab, onOpenSettings, onUnlockNote, onRelockNote, onGetActivePin, paneId = "main" } = props;
+  const { note, isVisible = true, onUpdate, onDelete, onDeleteFile, onCreate, onCreateFolder, onOpenFolder, onRenameFile, onDuplicateFile, openedFolderName, onOpenSidebar, isSidebarOpen = false, editorFontSize = 15, isMobile = false, notes, rootDirHandle, onCloseSplit, settingsOpen: propSettingsOpen, onSettingsOpenChange, rightPanelOpen = false, onCloseRightPanel, onSelectNote, onOpenNoteSplit, onOpenWebTab, onOpenSettings, onUnlockNote, onRelockNote, onGetActivePin, paneId = "main" } = props;
 
   const { settings, updateSetting, resetSettings } = useAppSettings();
   const { keyboardLanguage, toggleKeyboardLanguage } = useKeyboardLanguage();
+  const { t, language: lang } = useTranslation();
 
   const [createFileDialogOpen, setCreateFileDialogOpen] = useState(false);
   const [createFolderDialogOpen, setCreateFolderDialogOpen] = useState(false);
   const [newFileName, setNewFileName] = useState("");
-  const [newFileExt, setNewFileExt] = useState<"txt" | "md" | "html" | "css" | "js">("txt");
+  const [newFileExt, setNewFileExt] = useState<"txt" | "md" | "html" | "css" | "js" | "canvas">("txt");
   const [newFolderName, setNewFolderName] = useState("");
-  const [pendingCreate, setPendingCreate] = useState<null | { kind: "file" | "folder"; fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript"; folderName?: string }>(null);
+  const [pendingCreate, setPendingCreate] = useState<null | { kind: "file" | "folder"; fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "canvas"; folderName?: string }>(null);
   const [isReadingMode, setIsReadingMode] = useState(false);
   const isReadingModeRef = useRef(isReadingMode);
   isReadingModeRef.current = isReadingMode;
@@ -1948,6 +1966,68 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [shareLink, setShareLink] = useState("");
   const [isSharingLoading, setIsSharingLoading] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const copiedShareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedShareTimerRef.current) {
+        clearTimeout(copiedShareTimerRef.current);
+        copiedShareTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const markShareLinkCopied = useCallback(() => {
+    setCopiedShareLink(true);
+    if (copiedShareTimerRef.current) {
+      clearTimeout(copiedShareTimerRef.current);
+    }
+    copiedShareTimerRef.current = setTimeout(() => {
+      setCopiedShareLink(false);
+      copiedShareTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  const handleCopyShareLink = useCallback(
+    async (
+      link: string,
+      { showToast = true, notifyFailure = false }: { showToast?: boolean; notifyFailure?: boolean } = {}
+    ): Promise<boolean> => {
+      if (!link) return false;
+      const copied = await copyToClipboard(link);
+      if (copied) {
+        markShareLinkCopied();
+        if (showToast) {
+          toast({
+            title: t("shareDialog.shareViaDrive"),
+            description: t("shareDialog.copied"),
+          });
+        }
+        return true;
+      }
+      if (notifyFailure) {
+        toast({
+          title: t("shareDialog.title"),
+          description: t("common.copyFailed"),
+          variant: "destructive",
+        });
+      }
+      return false;
+    },
+    [markShareLinkCopied, t]
+  );
+
+  const presentShareSuccess = useCallback(
+    async (link: string, { closeSyncDialog = false }: { closeSyncDialog?: boolean } = {}) => {
+      setShareLink(link);
+      if (closeSyncDialog) {
+        setShareSyncDialogOpen(false);
+      }
+      setShareSuccessDialogOpen(true);
+      await handleCopyShareLink(link, { showToast: true });
+    },
+    [handleCopyShareLink]
+  );
 
   const handleShareClick = async () => {
     if (!note) return;
@@ -1959,17 +2039,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const accessToken = await getValidAccessToken();
         if (accessToken) {
           const link = await getDriveFileShareLink(accessToken, note.driveFileId);
-          setShareLink(link);
-          try {
-            await navigator.clipboard.writeText(link);
-            setCopiedShareLink(true);
-            setTimeout(() => setCopiedShareLink(false), 3000);
-          } catch { /* ignore */ }
-          setShareSuccessDialogOpen(true);
-          toast({
-            title: t("shareDialog.shareViaDrive"),
-            description: t("shareDialog.copied"),
-          });
+          await presentShareSuccess(link);
           return;
         }
       } catch (err) {
@@ -2032,18 +2102,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       // If we now have a driveFileId:
       if (targetFileId) {
         const link = await getDriveFileShareLink(accessToken, targetFileId);
-        setShareLink(link);
-        try {
-          await navigator.clipboard.writeText(link);
-          setCopiedShareLink(true);
-          setTimeout(() => setCopiedShareLink(false), 3000);
-        } catch { /* ignore */ }
-        setShareSyncDialogOpen(false);
-        setShareSuccessDialogOpen(true);
-        toast({
-          title: t("shareDialog.shareViaDrive"),
-          description: t("shareDialog.copied"),
-        });
+        await presentShareSuccess(link, { closeSyncDialog: true });
       } else {
         // Fallback: full sync and get structure
         await syncEngine.syncAllNotes(notes || [note]);
@@ -2051,14 +2110,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const finalId = updated?.driveFileId || note.driveFileId;
         if (finalId) {
           const link = await getDriveFileShareLink(accessToken, finalId);
-          setShareLink(link);
-          try {
-            await navigator.clipboard.writeText(link);
-            setCopiedShareLink(true);
-            setTimeout(() => setCopiedShareLink(false), 3000);
-          } catch { /* ignore */ }
-          setShareSyncDialogOpen(false);
-          setShareSuccessDialogOpen(true);
+          await presentShareSuccess(link, { closeSyncDialog: true });
         }
       }
     } catch (err) {
@@ -2147,12 +2199,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const dotIdx = base.lastIndexOf(".");
     if (dotIdx > 0) {
       const typedExt = base.slice(dotIdx + 1).toLowerCase();
-      if (["js", "mjs", "cjs", "css", "html", "htm", "md", "markdown", "txt"].includes(typedExt)) {
-        ext = (typedExt === "markdown" ? "md" : typedExt === "htm" ? "html" : typedExt) as "txt" | "md" | "html" | "css" | "js";
+      if (["js", "mjs", "cjs", "css", "html", "htm", "md", "markdown", "txt", "canvas"].includes(typedExt)) {
+        ext = (typedExt === "markdown" ? "md" : typedExt === "htm" ? "html" : typedExt) as "txt" | "md" | "html" | "css" | "js" | "canvas";
         base = base.slice(0, dotIdx);
       }
     }
-    const contentFormat = ext === "md" ? "markdown" : ext === "html" ? "html" : ext === "css" ? "css" : ext === "js" ? "javascript" : "plain";
+    const contentFormat = ext === "md" ? "markdown" : ext === "html" ? "html" : ext === "css" ? "css" : ext === "js" ? "javascript" : ext === "canvas" ? "canvas" : "plain";
     const dateStr = formatDateForFileName(new Date(), settings.dateFormat);
     let defaultBaseName = "Untitled";
     if (settings.newFilePattern === "date") {
@@ -2358,6 +2410,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [pdfBookmarkOpen, setPdfBookmarkOpen] = useState(false);
   const [pdfBookmarkTitleInput, setPdfBookmarkTitleInput] = useState("");
   const pdfEditorRef = useRef<PdfEditorViewHandle | null>(null);
+  const canvasEditorRef = useRef<CanvasEditorViewHandle | null>(null);
+  const [canvasViewerState, setCanvasViewerState] = useState<CanvasViewerLiveState | null>(null);
+  const [canvasGridPopoverOpen, setCanvasGridPopoverOpen] = useState(false);
+  useEffect(() => {
+    setCanvasViewerState(null);
+    setCanvasGridPopoverOpen(false);
+  }, [note?.id]);
   const pdfViewerStateRef = useRef<InkoViewerLiveState | null>(null);
   pdfViewerStateRef.current = pdfViewerState;
   const pdfActiveToolRef = useRef<InkoTool | null>(null);
@@ -2569,22 +2628,27 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       document.title = "Luno Note";
     }
   }, [note?.fileName, note?.title, note?.id]);
-  const { t, language: lang } = useTranslation();
 
   const MOBILE_FULL_TOOLBAR_MIN_WIDTH = 340;
   const assetBlobUrlMap = useRef<Map<string, string>>(new Map());
 
-  // Revoke all blob URLs created in this editor session when unmounting
+  // Revoke session-only blob URLs when unmounting, preserving URLs still held in module media caches
   useEffect(() => {
     const map = assetBlobUrlMap.current;
     return () => {
+      const isHeldInModuleCache = (url: string): boolean => {
+        for (const v of videoLocalCache.values()) if (v === url) return true;
+        for (const v of audioLocalCache.values()) if (v === url) return true;
+        for (const v of imageLocalCache.values()) if (v === url) return true;
+        return false;
+      };
       for (const [key, val] of map.entries()) {
-        if (typeof val === "string" && val.startsWith("blob:")) {
+        if (typeof val === "string" && val.startsWith("blob:") && !isHeldInModuleCache(val)) {
           try {
             URL.revokeObjectURL(val);
           } catch { /* ignore */ }
         }
-        if (typeof key === "string" && key.startsWith("blob:")) {
+        if (typeof key === "string" && key.startsWith("blob:") && !isHeldInModuleCache(key)) {
           try {
             URL.revokeObjectURL(key);
           } catch { /* ignore */ }
@@ -2601,7 +2665,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const isLikelyHtml = (text: string) => /<\/?[a-z][\s\S]*>/i.test(text);
   
   const getContentFormat = (): "plain" | "markdown" | "html" => {
-    if (note?.contentFormat && note.contentFormat !== "css" && note.contentFormat !== "javascript" && note.contentFormat !== "js") return note.contentFormat;
+    if (note?.contentFormat && note.contentFormat !== "css" && note.contentFormat !== "javascript" && note.contentFormat !== "js" && note.contentFormat !== "canvas") return note.contentFormat;
     return "markdown";
   };
 
@@ -2634,6 +2698,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const fileName = targetNote.fileName?.toLowerCase() ?? "";
     if (fileName.endsWith(".js") || fileName.endsWith(".mjs") || fileName.endsWith(".cjs")) return true;
     return false;
+  }, []);
+
+  const isCanvasFile = useCallback((targetNote: Note | null) => {
+    if (!targetNote) return false;
+    if (targetNote.contentFormat === "canvas") return true;
+    const fileName = targetNote.fileName?.toLowerCase() ?? "";
+    return fileName.endsWith(".canvas");
   }, []);
 
   const isImageFile = useCallback((targetNote: Note | null) => {
@@ -2724,6 +2795,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     if ((targetNote.fileType as string) === "video") return t("editor.video");
     if ((targetNote.fileType as string) === "binary") return t("editor.binaryFile");
 
+    if (targetNote.contentFormat === "canvas" || name.endsWith(".canvas")) return t("fileFormats.canvas");
     if (targetNote.contentFormat === "html" || name.endsWith(".html") || name.endsWith(".htm")) return "HTML";
     if (targetNote.contentFormat === "css" || name.endsWith(".css")) return "CSS";
     if (name.endsWith(".js") || name.endsWith(".mjs") || name.endsWith(".cjs")) return "JavaScript";
@@ -3335,18 +3407,37 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   const isRestoringScrollRef = useRef(false);
   const restoreScrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const restoreScrollRafRef = useRef<number | null>(null);
+  const restoreScrollTimersRef = useRef<NodeJS.Timeout[]>([]);
+
+  const cancelRestoreScroll = useCallback(() => {
+    isRestoringScrollRef.current = false;
+    if (restoreScrollTimeoutRef.current) {
+      clearTimeout(restoreScrollTimeoutRef.current);
+      restoreScrollTimeoutRef.current = null;
+    }
+    if (restoreScrollRafRef.current !== null) {
+      cancelAnimationFrame(restoreScrollRafRef.current);
+      restoreScrollRafRef.current = null;
+    }
+    if (restoreScrollTimersRef.current.length > 0) {
+      restoreScrollTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+      restoreScrollTimersRef.current = [];
+    }
+  }, []);
+
+  useEffect(() => () => cancelRestoreScroll(), [cancelRestoreScroll]);
 
   const restoreScrollPosition = useCallback((noteId: string) => {
     if (!noteId) return;
     const targetTop = getNoteScrollPosition(noteId);
     if (targetTop <= 0) return;
-    
+
+    cancelRestoreScroll();
     isRestoringScrollRef.current = true;
-    if (restoreScrollTimeoutRef.current) {
-      clearTimeout(restoreScrollTimeoutRef.current);
-    }
 
     const applyScroll = () => {
+      if (!isRestoringScrollRef.current) return;
       if (editorActiveNoteIdRef.current && editorActiveNoteIdRef.current !== noteId) return;
       if (editorScrollContainerRef.current) {
         editorScrollContainerRef.current.scrollTop = targetTop;
@@ -3354,18 +3445,19 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     };
 
     applyScroll();
-    requestAnimationFrame(applyScroll);
-    setTimeout(applyScroll, 20);
-    setTimeout(applyScroll, 50);
-    setTimeout(applyScroll, 100);
-    setTimeout(applyScroll, 200);
-    setTimeout(applyScroll, 350);
-    setTimeout(applyScroll, 500);
+    restoreScrollRafRef.current = requestAnimationFrame(() => {
+      restoreScrollRafRef.current = null;
+      applyScroll();
+    });
+    const delays = [20, 50, 100, 200, 350, 500];
+    restoreScrollTimersRef.current = delays.map((ms) => setTimeout(applyScroll, ms));
 
     restoreScrollTimeoutRef.current = setTimeout(() => {
       isRestoringScrollRef.current = false;
+      restoreScrollTimersRef.current = [];
+      restoreScrollTimeoutRef.current = null;
     }, 600);
-  }, []);
+  }, [cancelRestoreScroll]);
 
   const prevIsVisibleRef = useRef(isVisible);
   useEffect(() => {
@@ -3373,18 +3465,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const wasVisible = prevIsVisibleRef.current;
     prevIsVisibleRef.current = isVisible;
 
-    if (!isVisible && wasVisible && note?.id && editorScrollContainerRef.current && !isHtmlFile(note) && !isCssFile(note) && !isJsFile(note)) {
+    if (!isVisible && wasVisible && note?.id && editorScrollContainerRef.current && !isHtmlFile(note) && !isCssFile(note) && !isJsFile(note) && !isCanvasFile(note)) {
       const container = editorScrollContainerRef.current;
       if (container.scrollTop > 0) {
         setNoteScrollPosition(note.id, container.scrollTop);
       }
-    } else if (isVisible && !wasVisible && note?.id && !isHtmlFile(note) && !isCssFile(note) && !isJsFile(note)) {
+    } else if (isVisible && !wasVisible && note?.id && !isHtmlFile(note) && !isCssFile(note) && !isJsFile(note) && !isCanvasFile(note)) {
       if (editorInstanceRef.current && (editorActiveNoteIdRef.current !== note.id || closedNoteIds.has(note.id))) {
         setEditorTick((v) => (v + 1) % 1000000);
       }
       restoreScrollPosition(note.id);
     }
-  }, [isVisible, note?.id, restoreScrollPosition, isHtmlFile, isCssFile, isJsFile]);
+  }, [isVisible, note?.id, restoreScrollPosition, isHtmlFile, isCssFile, isJsFile, isCanvasFile]);
 
   useEffect(() => {
     if (!slashMenuState.open) return;
@@ -3405,7 +3497,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
     if (!note?.id) return;
     if (isRestoringScrollRef.current) return;
-    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isImageFile(note) || isBinaryFile(note)) return;
+    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note) || isImageFile(note) || isBinaryFile(note)) return;
     const target = e.currentTarget;
     if (
       target.scrollTop === 0 &&
@@ -3415,7 +3507,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
     const top = target.scrollTop;
     setNoteScrollPosition(note.id, top);
-  }, [note?.id, isHtmlFile, isCssFile, isJsFile, isImageFile, isBinaryFile]);
+  }, [note?.id, isHtmlFile, isCssFile, isJsFile, isCanvasFile, isImageFile, isBinaryFile]);
 
   const serializeEditorContent = useCallback((targetNote: Note, instance: TiptapEditor): string => {
     if (isTxtFile(targetNote)) {
@@ -3488,33 +3580,27 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     if (userEditedRef.current && currentNote) {
       let contentToSave = pendingSaveContentRef.current?.content;
-      if ((contentToSave === undefined || contentToSave === null) && (isHtmlFile(currentNote) || isCssFile(currentNote) || isJsFile(currentNote))) {
+      const isRawBufferNote = isHtmlFile(currentNote) || isCssFile(currentNote) || isJsFile(currentNote) || isCanvasFile(currentNote);
+      if ((contentToSave === undefined || contentToSave === null) && isRawBufferNote) {
         contentToSave = codeEditorContentMap.get(currentNote.id) ?? currentNote.content;
       }
-      if ((contentToSave === undefined || contentToSave === null) && editorInstanceRef.current && !editorInstanceRef.current.isDestroyed) {
+      if ((contentToSave === undefined || contentToSave === null) && !isRawBufferNote && editorInstanceRef.current && !editorInstanceRef.current.isDestroyed) {
         try {
           contentToSave = serializeEditorContent(currentNote, editorInstanceRef.current);
         } catch {
           // fallback
         }
       }
-      if ((contentToSave === undefined || contentToSave === null) && (isHtmlFile(currentNote) || isCssFile(currentNote) || isJsFile(currentNote))) {
+      if ((contentToSave === undefined || contentToSave === null) && isRawBufferNote) {
         contentToSave = currentNote.content;
       }
       pendingSaveContentRef.current = null;
       if (contentToSave !== undefined && contentToSave !== null) {
-        if (isHtmlFile(currentNote) || isCssFile(currentNote) || isJsFile(currentNote)) {
+        if (isRawBufferNote) {
           codeEditorContentMap.set(currentNote.id, contentToSave);
         }
         if (!currentNote.isLocked) {
-          try {
-            localStorage.setItem(`luno_backup_${currentNote.id}`, contentToSave);
-            if (currentNote.fileName) {
-              localStorage.setItem(`luno_backup_fn_${currentNote.fileName}`, contentToSave);
-            }
-          } catch {
-            // ignore
-          }
+          saveNoteRecoveryBackup(currentNote, contentToSave);
         }
         onUpdate(currentNote.id, { content: contentToSave });
 
@@ -3538,9 +3624,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
   }, [onUpdate, serializeEditorContent, isHtmlFile, isCssFile, isJsFile]);
 
+  const cursorScrollRafRef = useRef<number | null>(null);
+  const cancelScheduledCursorScroll = useCallback(() => {
+    if (cursorScrollRafRef.current !== null) {
+      cancelAnimationFrame(cursorScrollRafRef.current);
+      cursorScrollRafRef.current = null;
+    }
+  }, []);
+
   const ensureCursorVisible = useCallback((ed?: TiptapEditor | null) => {
     const activeEditor = ed || editorInstanceRef.current;
     if (!activeEditor || activeEditor.isDestroyed || !editorScrollContainerRef.current) return;
+    if (syncingFromNote.current || isRestoringScrollRef.current) return;
     const container = editorScrollContainerRef.current;
     try {
       const { selection } = activeEditor.state;
@@ -3562,7 +3657,6 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
   }, []);
 
-  const cursorScrollRafRef = useRef<number | null>(null);
   const scheduleEnsureCursorVisible = useCallback((instance: TiptapEditor) => {
     if (cursorScrollRafRef.current !== null) return;
     cursorScrollRafRef.current = requestAnimationFrame(() => {
@@ -3570,6 +3664,72 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       ensureCursorVisible(instance);
     });
   }, [ensureCursorVisible]);
+
+  useEffect(() => () => cancelScheduledCursorScroll(), [cancelScheduledCursorScroll]);
+
+  /**
+   * Synchronizes parsed HTML into the TipTap editor without firing spurious scroll-to-cursor jumps,
+   * preserving `preserveWhitespace: "full"` in TipTap v3 and clamping selection safely.
+   */
+  const syncEditorContentWithoutScroll = useCallback(
+    (
+      instance: TiptapEditor,
+      parsedHtml: string,
+      options?: { preserveSelection?: boolean; addToHistory?: boolean; emitUpdate?: boolean }
+    ) => {
+      if (!instance || instance.isDestroyed) return;
+      cancelScheduledCursorScroll();
+      const prevSel = instance.state.selection;
+      const container = editorScrollContainerRef.current;
+      const prevScrollTop = container?.scrollTop ?? 0;
+
+      instance
+        .chain()
+        .command(({ tr, commands }) => {
+          if (!options?.emitUpdate) {
+            tr.setMeta("preventUpdate", true);
+          }
+          if (!options?.addToHistory) {
+            tr.setMeta("addToHistory", false);
+          }
+          tr.setMeta("isSync", true);
+          tr.setMeta("skipCursorScroll", true);
+          const applied = commands.insertContentAt(
+            { from: 0, to: tr.doc.content.size },
+            parsedHtml,
+            {
+              parseOptions: { preserveWhitespace: "full" },
+              updateSelection: false,
+            }
+          );
+          if (applied) {
+            try {
+              if (options?.preserveSelection) {
+                const maxPos = tr.doc.content.size;
+                const safeFrom = Math.max(0, Math.min(prevSel.from, maxPos));
+                const safeTo = Math.max(safeFrom, Math.min(prevSel.to, maxPos));
+                const sel =
+                  safeFrom === safeTo
+                    ? Selection.near(tr.doc.resolve(safeFrom))
+                    : TextSelection.create(tr.doc, safeFrom, safeTo);
+                tr.setSelection(sel);
+              } else {
+                tr.setSelection(Selection.atStart(tr.doc));
+              }
+            } catch {
+              tr.setSelection(Selection.atStart(tr.doc));
+            }
+          }
+          return applied;
+        })
+        .run();
+
+      if (container && container.scrollTop !== prevScrollTop) {
+        container.scrollTop = prevScrollTop;
+      }
+    },
+    [cancelScheduledCursorScroll]
+  );
 
   const navigateFootnoteOrAnchorHandler = useCallback((clickedEl: HTMLElement, container: HTMLElement | null): boolean => {
     return navigateFootnoteOrAnchor(clickedEl, container || editorScrollContainerRef.current);
@@ -3646,7 +3806,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       Kbd,
       Toggle,
       TaskList,
-      TaskItem,
+      CustomTaskItem,
       AudioExtension,
       VideoExtension,
       Table.configure({
@@ -4409,9 +4569,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (isLivePreviewCommit) {
         void resolveRelativeImagesInEditorRef.current?.(instance);
       }
+      const isHistoryOp = Boolean(
+        transaction?.getMeta("history$") || transaction?.getMeta("isLivePreviewHistory")
+      );
+      const isNonScrollingChange = Boolean(
+        syncingFromNote.current ||
+          transaction?.getMeta("isSync") ||
+          transaction?.getMeta("preventUpdate") ||
+          transaction?.getMeta("isTaskToggle") ||
+          transaction?.getMeta("skipCursorScroll") ||
+          isLiveToggleOnly ||
+          isHistoryOp ||
+          isAttributeOnlyTransaction(transaction)
+      );
       const isTyping = Boolean(transaction?.docChanged && !transaction.getMeta("isSync") && !isLiveToggleOnly);
-      if (isTyping) {
+      if (transaction?.docChanged && !isNonScrollingChange) {
         scheduleEnsureCursorVisible(instance);
+      } else if (isNonScrollingChange) {
+        cancelScheduledCursorScroll();
       }
       scheduleEditorTick(false, isTyping);
       scheduleCountUpdate();
@@ -4482,16 +4657,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           const savedContent = serializeEditorContent(currentNote, instance);
           pendingSaveContentRef.current = { id: currentNote.id, content: savedContent };
           if (!currentNote.isLocked) {
-            try {
-              if (savedContent) {
-                localStorage.setItem(`luno_backup_${currentNote.id}`, savedContent);
-                if (currentNote.fileName) {
-                  localStorage.setItem(`luno_backup_fn_${currentNote.fileName}`, savedContent);
-                }
-              }
-            } catch {
-              /* ignore localStorage quota */
-            }
+            saveNoteRecoveryBackup(currentNote, savedContent);
           }
           pendingSaveContentRef.current = null;
           setLastEditedTime(Date.now());
@@ -4774,6 +4940,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const currentFontSize = settings.editorFontSize || editorFontSize || 15;
     const zoom = Math.round((currentFontSize / 15) * 100);
 
+    if (isCanvasFile(note)) {
+      return {
+        line: 1,
+        col: 1,
+        charCount: cachedCounts.charCount,
+        wordCount: cachedCounts.wordCount,
+        readingTime: cachedCounts.readingTime,
+        syntaxLabel: "Canvas",
+        zoom,
+      };
+    }
     if (note?.contentFormat === "html" || note?.contentFormat === "css" || note?.contentFormat === "javascript" || note?.contentFormat === "js" || isCssFile(note) || isHtmlFile(note) || isJsFile(note)) {
       return {
         line: htmlCursor.line,
@@ -4854,16 +5031,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   }, [rootDirHandle]);
 
   const performSaveRef = useRef<
-    ((content: string, ext: "md" | "txt" | "html" | "css", isSilent?: boolean, targetNote?: Note) => Promise<void>) | null
+    ((content: string, ext: "md" | "txt" | "html" | "css" | "js" | "canvas", isSilent?: boolean, targetNote?: Note) => Promise<void>) | null
   >(null);
 
   const saveLinkedFileToDisk = useCallback(async (targetNote?: Note) => {
     if (isStrictReadingModeRef.current) return;
     if (!hasPendingDiskSaveRef.current) return;
     const n = targetNote || activeNoteRef.current || noteRef.current;
-    if (!n || (!editor && !isHtmlFile(n) && !isCssFile(n) && !isJsFile(n)) || !settingsRef.current?.autoSave) return;
+    if (!n || (!editor && !isHtmlFile(n) && !isCssFile(n) && !isJsFile(n) && !isCanvasFile(n)) || !settingsRef.current?.autoSave) return;
     if ((n.isLocked && !n.isDecrypted) || isEncryptedNote(n.content)) return;
-    const isCodeFile = isHtmlFile(n) || isCssFile(n) || isJsFile(n);
+    const isCodeFile = isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n);
     if (!isCodeFile && editorActiveNoteIdRef.current !== n.id) return;
     if (n.fileType === "image" || n.fileType === "binary") return;
     if (deletedNoteIdsRef.current.has(n.id) || isNoteDeleted(n.id)) return;
@@ -4882,7 +5059,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
 
     try {
-      const ext = getPreferredExtension(n) as "md" | "txt" | "html" | "css";
+      const ext = getPreferredExtension(n) as "md" | "txt" | "html" | "css" | "js" | "canvas";
       const content = getContentToSave(ext, n);
       if (performSaveRef.current) {
         await performSaveRef.current(content, ext, true, n);
@@ -4892,7 +5069,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         setSaveStatus("failed");
       }
     }
-  }, [editor, isHtmlFile, isCssFile, isJsFile]);
+  }, [editor, isHtmlFile, isCssFile, isJsFile, isCanvasFile]);
 
   const flushDebouncedContentSaveRef = useRef(flushDebouncedContentSave);
   flushDebouncedContentSaveRef.current = flushDebouncedContentSave;
@@ -5180,7 +5357,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       const target = targetId === note?.id ? note : (notes || []).find((n) => n.id === targetId);
       if (!target) return;
 
-      const isCodeTarget = isHtmlFile(target) || isCssFile(target) || isJsFile(target);
+      const isCodeTarget = isHtmlFile(target) || isCssFile(target) || isJsFile(target) || isCanvasFile(target);
       if (!isCodeTarget && editorActiveNoteIdRef.current !== targetId) {
         return;
       }
@@ -5201,7 +5378,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return () => {
       window.removeEventListener("luno:flush-note-before-close", handleFlushBeforeClose);
     };
-  }, [note, notes, isHtmlFile, isCssFile, isJsFile, flushDebouncedContentSave, saveLinkedFileToDisk, settings.autoSave]);
+  }, [note, notes, isHtmlFile, isCssFile, isJsFile, isCanvasFile, flushDebouncedContentSave, saveLinkedFileToDisk, settings.autoSave]);
 
   useEffect(() => {
     const handleInsertToActiveEditor = (e: Event) => {
@@ -5224,6 +5401,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         (isHtmlFile(note) ||
           isCssFile(note) ||
           isJsFile(note) ||
+          isCanvasFile(note) ||
           isPdfFile(note) ||
           isImageFile(note) ||
           isAudioFile(note) ||
@@ -5443,10 +5621,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         void saveLinkedFileToDiskRef.current(prevNote);
       }
       if (!closedNoteIds.has(prevId)) {
-        if (editor?.state && !isStrictReadingModeRef.current && !isHtmlFile(prevNote) && !isCssFile(prevNote) && !isJsFile(prevNote)) {
+        if (editor?.state && !isStrictReadingModeRef.current && !isHtmlFile(prevNote) && !isCssFile(prevNote) && !isJsFile(prevNote) && !isCanvasFile(prevNote)) {
           noteEditorStateMap.set(prevId, editor.state);
         }
-        if (editorScrollContainerRef.current && !isHtmlFile(prevNote) && !isCssFile(prevNote) && !isJsFile(prevNote)) {
+        if (editorScrollContainerRef.current && !isHtmlFile(prevNote) && !isCssFile(prevNote) && !isJsFile(prevNote) && !isCanvasFile(prevNote)) {
           const container = editorScrollContainerRef.current;
           if (container.scrollTop > 0) {
             setNoteScrollPosition(prevId, container.scrollTop);
@@ -5474,7 +5652,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return;
     }
 
-    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note)) {
+    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note)) {
       if (debounceRenameTimeoutRef.current) {
         clearTimeout(debounceRenameTimeoutRef.current);
         debounceRenameTimeoutRef.current = null;
@@ -5535,7 +5713,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           const rawContent = noteRef.current?.content ?? note.content ?? "";
           if (/\[\^[^\]]+\]/.test(rawContent)) {
             const parsed = parseEditorContent(rawContent, baseTitle, isTxtFile(note), isHtmlFile(note), true);
-            (editor.commands.setContent as any)(parsed as string, false, { preserveWhitespace: "full" });
+            syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
           }
         } else if (isReadingLivePreview) {
           editor.setEditable(true);
@@ -5594,7 +5772,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           })
       );
     }
-    (editor.commands.setContent as any)(parsed as string, false, { preserveWhitespace: "full" });
+    syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
     void resolveRelativeImagesInEditor(editor);
 
     if (!isTxtFile(note)) {
@@ -5690,10 +5868,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         );
       }
       if (isSameActiveNote && target && !closedNoteIds.has(target.id) && !syncingFromNote.current && loadingNoteIdRef.current !== target.id) {
-        if (editor && !editor.isDestroyed && !isStrictReadingModeRef.current && !isHtmlFile(target) && !isCssFile(target) && !isJsFile(target)) {
+        if (editor && !editor.isDestroyed && !isStrictReadingModeRef.current && !isHtmlFile(target) && !isCssFile(target) && !isJsFile(target) && !isCanvasFile(target)) {
           noteEditorStateMap.set(target.id, editor.state);
         }
-        if (editorScrollContainerRef.current && !isHtmlFile(target) && !isCssFile(target) && !isJsFile(target)) {
+        if (editorScrollContainerRef.current && !isHtmlFile(target) && !isCssFile(target) && !isJsFile(target) && !isCanvasFile(target)) {
           const container = editorScrollContainerRef.current;
           if (container.scrollTop > 0) {
             setNoteScrollPosition(target.id, container.scrollTop);
@@ -5810,7 +5988,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const isHtml = isHtmlFile(note);
         const baseTitle = getBaseTitle(note);
         const parsed = parseEditorContent(rawContent, baseTitle, isTxt, isHtml, true);
-        (editor.commands.setContent as any)(parsed as string, false, { preserveWhitespace: "full" });
+        syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
       }
 
       userEditedRef.current = false;
@@ -5855,7 +6033,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const isHtml = isHtmlFile(note);
         const baseTitle = getBaseTitle(note);
         const parsed = parseEditorContent(rawContent, baseTitle, isTxt, isHtml, false);
-        (editor.commands.setContent as any)(parsed as string, false, { preserveWhitespace: "full" });
+        syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
         const cleanState = EditorState.create({
           doc: editor.state.doc,
           plugins: editor.state.plugins,
@@ -6182,6 +6360,33 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
       }
 
+      // Canvas Editor shortcuts (Ctrl + Z / Ctrl + Y / Ctrl + Shift + Z across Latin & Thai layouts)
+      if (isCanvasFile(note)) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const targetPaneEl = target?.closest?.("[data-editor-pane]");
+        const activePaneEl = activeEl?.closest?.("[data-editor-pane]");
+        const activeInDifferentPane =
+          Boolean(targetPaneEl && targetPaneEl.getAttribute("data-editor-pane") !== paneId) ||
+          Boolean(activePaneEl && activePaneEl.getAttribute("data-editor-pane") !== paneId);
+        if (isVisible && !activeInDifferentPane && ctrl && !e.altKey && !isTyping) {
+          if (!e.shiftKey && (key === "z" || code === "KeyZ" || key === "ผ")) {
+            e.preventDefault();
+            e.stopPropagation();
+            canvasEditorRef.current?.undo();
+            return;
+          }
+          if (
+            (!e.shiftKey && (key === "y" || code === "KeyY" || key === "ั")) ||
+            (e.shiftKey && (key === "z" || code === "KeyZ" || key === "ผ"))
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            canvasEditorRef.current?.redo();
+            return;
+          }
+        }
+      }
+
       // If not Ctrl, stop here for non-PDF shortcuts
       if (!ctrl) return;
 
@@ -6326,7 +6531,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [note, editor, handleSaveFile, handleOpenPdfSearch, handleSelectPdfTool]);
+  }, [note, editor, handleSaveFile, handleOpenPdfSearch, handleSelectPdfTool, isVisible, paneId]);
   const showUiAlert = (message: string) => setAlertMessage(message);
   const rememberSelection = () => {
     if (!editor) return;
@@ -6805,6 +7010,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
     editor.view.dispatch(tr);
     editor.chain().focus().setTextSelection({ from, to: to + lengthDelta }).run();
+
+    const originalJoined = segments.map((s) => s.original).join("");
+    const convertedJoined = segments.map((s) => s.converted).join("");
+    void applyKeyboardSwitchAfterFix(originalJoined, convertedJoined, {
+      enabled: settings.fixLanguageSwitchKeyboard !== false,
+    });
   };
 
   // AI Assistant states & handlers
@@ -6911,7 +7122,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       const isHtml = isHtmlFile(note);
       const baseTitle = getBaseTitle(note);
       const parsed = parseEditorContent(proposedText, baseTitle, isTxt, isHtml);
-      editor.commands.setContent(parsed, { emitUpdate: true });
+      const container = editorScrollContainerRef.current;
+      const prevScrollTop = container?.scrollTop ?? 0;
+      editor
+        .chain()
+        .command(({ tr }) => {
+          tr.setMeta("skipCursorScroll", true);
+          return true;
+        })
+        .setContent(parsed, { emitUpdate: true, parseOptions: { preserveWhitespace: "full" } })
+        .run();
+      if (container) {
+        container.scrollTop = prevScrollTop;
+        requestAnimationFrame(() => {
+          if (editorScrollContainerRef.current) {
+            editorScrollContainerRef.current.scrollTop = prevScrollTop;
+          }
+        });
+      }
     } else {
       const isRich =
         proposedText.includes("\n") ||
@@ -8107,12 +8335,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   const canUseNativeFs = canUseNativeFileSystem;
 
-  const [selectedExtension, setSelectedExtension] = useState<"md" | "txt" | "html" | "css" | "js" | null>(null);
+  const [selectedExtension, setSelectedExtension] = useState<"md" | "txt" | "html" | "css" | "js" | "canvas" | null>(null);
 
   const getPreferredExtension = (targetNote?: Note) => {
     if (selectedExtension) return selectedExtension;
     const n = targetNote || activeNoteRef.current || note;
     const currentFileName = n?.fileName?.toLowerCase() ?? "";
+    if (currentFileName.endsWith(".canvas") || n?.contentFormat === "canvas") return "canvas";
     if (currentFileName.endsWith(".css") || n?.contentFormat === "css") return "css";
     if (currentFileName.endsWith(".js") || currentFileName.endsWith(".mjs") || currentFileName.endsWith(".cjs") || n?.contentFormat === "javascript" || n?.contentFormat === "js") return "js";
     if (currentFileName.endsWith(".txt")) return "txt";
@@ -8183,10 +8412,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return stack.join("/");
   };
 
-  const resolveAssetHandle = async (assetPath: string) => {
-    if (!rootDirHandle || !note) return null;
+  const resolveAssetHandle = useCallback(async (assetPath: string) => {
+    const currentNote = noteRef.current;
+    if (!rootDirHandle || !currentNote) return null;
 
-    const resolvedPath = resolveAssetPath(note.folderPath || "", assetPath);
+    const resolvedPath = resolveAssetPath(currentNote.folderPath || "", assetPath);
     if (!resolvedPath) return null;
 
     const segments = resolvedPath.split("/").filter(Boolean);
@@ -8218,12 +8448,20 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     if (!current || !("getFile" in current)) return null;
     return current as FileSystemFileHandle;
-  };
+  }, [rootDirHandle]);
 
-  const resolveAssetDataUrl = async (assetPath: string): Promise<string | null> => {
-    if (!note) return null;
-    const resolvedRelPath = resolveAssetPath(note.folderPath || "", assetPath);
+  const resolveAssetDataUrl = useCallback(async (assetPath: string): Promise<string | null> => {
+    const currentNote = noteRef.current;
+    if (!currentNote) return null;
+    const resolvedRelPath = resolveAssetPath(currentNote.folderPath || "", assetPath);
     if (!resolvedRelPath) return null;
+
+    const cachedRel =
+      assetBlobUrlMap.current.get(resolvedRelPath) ||
+      videoLocalCache.get(resolvedRelPath);
+    if (cachedRel && !cachedRel.startsWith("luno-asset:")) {
+      return cachedRel;
+    }
 
     // 1. Electron Desktop Native Support
     const electronAPI = (window as unknown as { electronAPI?: Record<string, any> }).electronAPI;
@@ -8232,6 +8470,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
           const fullPath = `${saved.folderPath}/${resolvedRelPath}`.replace(/\\/g, "/");
+          const cachedFull = videoLocalCache.get(fullPath);
+          if (cachedFull && !cachedFull.startsWith("luno-asset:")) {
+            return cachedFull;
+          }
           if (electronAPI.readFileBuffer) {
             try {
               let buf = await electronAPI.readFileBuffer(fullPath);
@@ -8307,7 +8549,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
 
     return null;
-  };
+  }, [rootDirHandle, resolveAssetHandle]);
 
   const resolveRelativeImagesInEditor = useCallback(async (instance: TiptapEditor | null) => {
     if (!instance || instance.isDestroyed || !note) return;
@@ -8434,23 +8676,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   const handleRestoreVersionContent = useCallback((ver: NoteVersionSnapshot) => {
     if (!note) return;
-    const currentContent = (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || !editor)
+    const currentContent = (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note) || !editor)
       ? (note.content || "")
       : serializeEditorContent(note, editor);
     saveVersionSnapshot({ ...note, content: currentContent }, "pre-restore");
 
     // 1. Update localStorage crash-recovery backups (never store plaintext for PIN-locked notes)
-    if (!note.isLocked) {
-      try {
-        if (ver.content) {
-          localStorage.setItem(`luno_backup_${note.id}`, ver.content);
-          if (note.fileName) {
-            localStorage.setItem(`luno_backup_fn_${note.fileName}`, ver.content);
-          }
-        }
-      } catch {
-        /* ignore */
-      }
+    if (!note.isLocked && ver.content) {
+      saveNoteRecoveryBackup(note, ver.content);
     }
 
     // 2. Parse restored properties if present
@@ -8490,17 +8723,27 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     onUpdate(note.id, patch);
 
     // 4. Update TipTap Editor DOM (for markdown and txt files) or CodeEditor cache (for html/css/js)
-    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note)) {
+    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note)) {
       codeEditorContentMap.set(note.id, ver.content);
     } else if (editor && !editor.isDestroyed) {
       const baseTitle = getBaseTitle(note);
       const parsed = parseEditorContent(ver.content, baseTitle, isTxtFile(note), isHtmlFile(note));
+      const container = editorScrollContainerRef.current;
+      const prevScrollTop = container?.scrollTop ?? 0;
       syncingFromNote.current = true;
       try {
-        (editor.commands.setContent as any)(parsed as string, false, { preserveWhitespace: "full" });
+        syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
         noteEditorStateMap.set(note.id, editor.state);
       } finally {
         syncingFromNote.current = false;
+      }
+      if (container) {
+        container.scrollTop = prevScrollTop;
+        requestAnimationFrame(() => {
+          if (editorScrollContainerRef.current && editorActiveNoteIdRef.current === note.id) {
+            editorScrollContainerRef.current.scrollTop = prevScrollTop;
+          }
+        });
       }
       void resolveRelativeImagesInEditor(editor);
     }
@@ -8523,11 +8766,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       title: t("versionHistoryPanel.restoreSuccess"),
       description: `${triggerLabel} • ${timeLabel}`,
     });
-  }, [note, onUpdate, editor, getBaseTitle, parseEditorContent, isTxtFile, isHtmlFile, isCssFile, serializeEditorContent, resolveRelativeImagesInEditor, t, toast, settings.dateFormat, settings.timeFormat, settings.language, lang]);
+  }, [note, onUpdate, editor, getBaseTitle, parseEditorContent, isTxtFile, isHtmlFile, isCssFile, isCanvasFile, serializeEditorContent, resolveRelativeImagesInEditor, t, toast, settings.dateFormat, settings.timeFormat, settings.language, lang]);
 
   const handleManualVersionSnapshot = useCallback((): NoteVersionSnapshot | null => {
     if (!note) return null;
-    const isCode = isHtmlFile(note) || isCssFile(note) || isJsFile(note) || !editor;
+    const isCode = isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note) || !editor;
     const currentContent = isCode ? (note.content || "") : serializeEditorContent(note, editor);
     const words = isCode
       ? (currentContent.trim() ? currentContent.trim().split(/\s+/).filter(Boolean).length : 0)
@@ -8543,7 +8786,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       chars
     );
     return snap;
-  }, [note, editor, isHtmlFile, isCssFile, isJsFile, serializeEditorContent, editorStats]);
+  }, [note, editor, isHtmlFile, isCssFile, isJsFile, isCanvasFile, serializeEditorContent, editorStats]);
 
   const handleCodeEditorChange = useCallback((val: string) => {
     if (!note) return;
@@ -8555,14 +8798,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     setSaveStatus("unsaved");
 
     if (!note.isLocked) {
-      try {
-        localStorage.setItem(`luno_backup_${note.id}`, val);
-        if (note.fileName) {
-          localStorage.setItem(`luno_backup_fn_${note.fileName}`, val);
-        }
-      } catch {
-        /* ignore localStorage quota */
-      }
+      saveNoteRecoveryBackup(note, val);
     }
 
     if (debouncedContentSaveTimeoutRef.current) {
@@ -8580,16 +8816,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       codeEditorContentMap.set(currentNote.id, latestContent);
       if (!currentNote.isLocked) {
-        try {
-          if (latestContent) {
-            localStorage.setItem(`luno_backup_${currentNote.id}`, latestContent);
-            if (currentNote.fileName) {
-              localStorage.setItem(`luno_backup_fn_${currentNote.fileName}`, latestContent);
-            }
-          }
-        } catch {
-          /* ignore localStorage quota */
-        }
+        saveNoteRecoveryBackup(currentNote, latestContent);
       }
 
       onUpdate(currentNote.id, { content: latestContent });
@@ -8621,6 +8848,67 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       scheduleAutoSaveDiskRef.current?.();
     }, 1000);
   }, [note, onUpdate, settings.autoSave, saveVersionSnapshot]);
+
+  const handleCanvasContentChange = useCallback((targetNoteId: string, val: string) => {
+    const target = (notesRef.current || []).find((item) => item.id === targetNoteId) || noteRef.current;
+    if (!target || target.id !== targetNoteId) return;
+    codeEditorContentMap.set(targetNoteId, val);
+    pendingSaveContentRef.current = { id: targetNoteId, content: val };
+    userEditedRef.current = true;
+    hasPendingDiskSaveRef.current = true;
+    setLastEditedTime(Date.now());
+    setSaveStatus("unsaved");
+
+    if (!target.isLocked) {
+      saveNoteRecoveryBackup(target, val);
+    }
+
+    if (debouncedContentSaveTimeoutRef.current) {
+      clearTimeout(debouncedContentSaveTimeoutRef.current);
+    }
+
+    debouncedContentSaveTimeoutRef.current = setTimeout(() => {
+      if (isReadingModeRef.current) return;
+      const currentNote = (notesRef.current || []).find((item) => item.id === targetNoteId) || noteRef.current;
+      if (!currentNote) return;
+
+      const latestContent = (pendingSaveContentRef.current?.id === currentNote.id
+        ? pendingSaveContentRef.current.content
+        : null) ?? codeEditorContentMap.get(currentNote.id) ?? val;
+
+      codeEditorContentMap.set(currentNote.id, latestContent);
+      if (!currentNote.isLocked) {
+        saveNoteRecoveryBackup(currentNote, latestContent);
+      }
+
+      onUpdate(currentNote.id, { content: latestContent });
+
+      if (debouncedVersionSnapshotTimeoutRef.current) {
+        clearTimeout(debouncedVersionSnapshotTimeoutRef.current);
+      }
+      const targetNote = { ...currentNote, content: latestContent };
+      debouncedVersionSnapshotTimeoutRef.current = setTimeout(() => {
+        const words = latestContent.trim() ? latestContent.trim().split(/\s+/).filter(Boolean).length : 0;
+        const chars = latestContent.length;
+        saveVersionSnapshot(
+          targetNote,
+          "auto",
+          undefined,
+          false,
+          words,
+          chars
+        );
+      }, 10000);
+
+      if (!settings.autoSave) {
+        setSaveStatus("unsaved");
+        return;
+      }
+      autoSavingStartTimeRef.current = Date.now();
+      setSaveStatus("auto_saving");
+      scheduleAutoSaveDiskRef.current?.();
+    }, 350);
+  }, [onUpdate, settings.autoSave, saveVersionSnapshot]);
 
   const fileToDataUrl = async (file: File) => {
     return await new Promise<string>((resolve, reject) => {
@@ -8794,10 +9082,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return html.replace(/^\s*<h1[^>]*>[\s\S]*?<\/h1>\s*/i, "");
   };
 
-  const getContentToSave = (targetExt?: "md" | "txt" | "html" | "css" | "js", targetNote?: Note): string => {
+  const getContentToSave = (targetExt?: "md" | "txt" | "html" | "css" | "js" | "canvas", targetNote?: Note): string => {
     const n = targetNote || activeNoteRef.current || note;
     if (!n) return "";
-    if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || targetExt === "css" || targetExt === "html" || targetExt === "js") {
+    if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n) || targetExt === "css" || targetExt === "html" || targetExt === "js" || targetExt === "canvas") {
       if (pendingSaveContentRef.current && pendingSaveContentRef.current.id === n.id) {
         return pendingSaveContentRef.current.content;
       }
@@ -8889,7 +9177,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
   };
 
-  const setSavedSnapshot = (noteId: string, ext: "md" | "txt" | "html" | "css" | "js", content: string) => {
+  const setSavedSnapshot = (noteId: string, ext: "md" | "txt" | "html" | "css" | "js" | "canvas", content: string) => {
     setSavedSnapshotByNoteId((prev) => ({
       ...prev,
       [noteId]: { ext, content },
@@ -8923,7 +9211,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     });
   };
 
-  const downloadMarkdown = (markdown: string, ext: "md" | "txt" | "html" | "css" | "js" = "txt") => {
+  const downloadMarkdown = (markdown: string, ext: "md" | "txt" | "html" | "css" | "js" | "canvas" = "txt") => {
     if (!note) return;
 
     const normalizedContent = lineEnding === "CRLF"
@@ -8939,6 +9227,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         ? "text/css;charset=utf-8"
         : ext === "js"
         ? "text/javascript;charset=utf-8"
+        : ext === "canvas"
+        ? "application/json;charset=utf-8"
         : "text/markdown;charset=utf-8";
     const blob = new Blob([normalizedContent], { type: blobType });
     const url = URL.createObjectURL(blob);
@@ -8958,7 +9248,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     setSavedSnapshot(note.id, ext, normalizedContent);
   };
 
-  const performSave = async (content: string, ext: "md" | "txt" | "html" | "css", isSilent = false, targetNote?: Note) => {
+  const performSave = async (content: string, ext: "md" | "txt" | "html" | "css" | "js" | "canvas", isSilent = false, targetNote?: Note) => {
     const latestFromRef =
       targetNote && noteRef.current && noteRef.current.id === targetNote.id
         ? noteRef.current
@@ -9026,7 +9316,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               userEditedRef.current = false;
               pendingSaveContentRef.current = null;
             }
-            if (isHtmlFile(n) || isCssFile(n) || isJsFile(n)) {
+            if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
               codeEditorContentMap.set(n.id, normalizedContent);
             }
             if (n.content !== normalizedContent && (!userEditedRef.current || !isSilent)) {
@@ -9041,7 +9331,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           if (!isSilent) {
             toast({
               title: t("editor.saveToastTitle"),
-              description: n.fileName,
+              description: getNoteDisplayName(n, settings?.showFileExtensions !== false),
             });
           }
           return;
@@ -9053,7 +9343,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     if (!existingHandle?.createWritable) {
       if (saveOpIdRef.current === currentOpId) {
         hasPendingDiskSaveRef.current = false;
-        if (isHtmlFile(n) || isCssFile(n) || isJsFile(n)) {
+        if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
         if (n.content !== normalizedContent && !userEditedRef.current) {
@@ -9065,7 +9355,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         if (!isSilent) {
           toast({
             title: t("editor.saveToastTitle"),
-            description: n.fileName || n.title || "Note",
+            description: getNoteDisplayName(n, settings?.showFileExtensions !== false, "Note"),
           });
         }
       }
@@ -9089,7 +9379,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       writable = null;
       if (saveOpIdRef.current === currentOpId) {
         hasPendingDiskSaveRef.current = false;
-        if (isHtmlFile(n) || isCssFile(n) || isJsFile(n)) {
+        if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
         if (n.content !== normalizedContent && !userEditedRef.current) {
@@ -9104,7 +9394,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (!isSilent) {
         toast({
           title: t("editor.saveToastTitle"),
-          description: t("editor.saveToastSuccess", { file: savedFile.name }),
+          description: t("editor.saveToastSuccess", {
+            file: formatDisplayFileName(savedFile.name, settings?.showFileExtensions !== false),
+          }),
         });
       }
       setSavedSnapshot(n.id, ext, normalizedContent);
@@ -9130,16 +9422,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   };
   performSaveRef.current = performSave;
 
-  const performSaveAs = async (customContent?: string, customExt?: "md" | "txt" | "html" | "css") => {
+  const performSaveAs = async (customContent?: string, customExt?: "md" | "txt" | "html" | "css" | "js" | "canvas") => {
     if (!note || isNoteDeleted(note.id)) return;
     if (note.fileType === "image" || note.fileType === "binary") return;
 
-    const preferredExt = customExt || (getPreferredExtension() as "md" | "txt" | "html" | "css" | "js");
+    const preferredExt = customExt || (getPreferredExtension() as "md" | "txt" | "html" | "css" | "js" | "canvas");
     const rawContent = customContent ?? getContentToSave(preferredExt);
     const content = lineEnding === "CRLF"
       ? rawContent.replace(/\r?\n/g, "\r\n")
       : rawContent.replace(/\r\n/g, "\n");
-    const baseName = getSuggestedFileName().replace(/\.(md|txt|html|css|js|mjs|cjs)$/i, "");
+    const baseName = getSuggestedFileName().replace(/\.(md|txt|html|css|js|mjs|cjs|canvas)$/i, "");
     const defaultFileName = `${baseName}.${preferredExt}`;
 
     const currentOpId = ++saveOpIdRef.current;
@@ -9158,6 +9450,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             { name: "HTML Document (*.html)", extensions: ["html", "htm"] },
             { name: "CSS Stylesheet (*.css)", extensions: ["css"] },
             { name: "JavaScript File (*.js)", extensions: ["js", "mjs", "cjs"] },
+            { name: "JSON Canvas (*.canvas)", extensions: ["canvas"] },
             { name: "All Files (*.*)", extensions: ["*"] },
           ],
         });
@@ -9167,8 +9460,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           return;
         }
 
-        const selectedExt = (filePath.split(".").pop() || "md").toLowerCase() as "md" | "txt" | "html" | "css" | "js";
-        const finalContent = getContentToSave(selectedExt === "html" || selectedExt === "txt" || selectedExt === "css" || selectedExt === "js" ? selectedExt : "md");
+        const selectedExt = (filePath.split(".").pop() || "md").toLowerCase() as "md" | "txt" | "html" | "css" | "js" | "canvas";
+        const finalContent = getContentToSave(selectedExt === "html" || selectedExt === "txt" || selectedExt === "css" || selectedExt === "js" || selectedExt === "canvas" ? selectedExt : "md");
         const ok = await electronAPI.writeFileContent({ fullPath: filePath, content: finalContent });
         if (ok) {
           setSavedSnapshot(note.id, selectedExt, finalContent);
@@ -9176,7 +9469,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           const justName = filePath.replace(/\\/g, "/").split("/").pop() || defaultFileName;
           toast({
             title: t("editor.saveToastTitle"),
-            description: justName,
+            description: formatDisplayFileName(justName, settings?.showFileExtensions !== false),
           });
         }
         return;
@@ -9212,12 +9505,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               description: "JavaScript File (*.js)",
               accept: { "text/javascript": [".js", ".mjs", ".cjs"] },
             },
+            {
+              description: "JSON Canvas (*.canvas)",
+              accept: { "application/json": [".canvas"] },
+            },
           ],
         });
 
         const file = await handle.getFile();
-        const chosenExt = (file.name.split(".").pop() || "md").toLowerCase() as "md" | "txt" | "html" | "css" | "js";
-        const finalContent = getContentToSave(chosenExt === "html" || chosenExt === "txt" || chosenExt === "css" || chosenExt === "js" ? chosenExt : "md");
+        const chosenExt = (file.name.split(".").pop() || "md").toLowerCase() as "md" | "txt" | "html" | "css" | "js" | "canvas";
+        const finalContent = getContentToSave(chosenExt === "html" || chosenExt === "txt" || chosenExt === "css" || chosenExt === "js" || chosenExt === "canvas" ? chosenExt : "md");
 
         const writable = await handle.createWritable();
         await writable.write(finalContent);
@@ -9231,7 +9528,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             targetNoteId = createdNote.id;
             onUpdate(targetNoteId, {
               content: chosenExt === "txt" ? finalContent : note.content,
-              contentFormat: chosenExt === "txt" ? "plain" : chosenExt === "html" ? "html" : chosenExt === "css" ? "css" : chosenExt === "js" ? "javascript" : "markdown",
+              contentFormat: chosenExt === "txt" ? "plain" : chosenExt === "html" ? "html" : chosenExt === "css" ? "css" : chosenExt === "js" ? "javascript" : chosenExt === "canvas" ? "canvas" : "markdown",
               isLinkedFile: false,
               fileName: undefined,
             });
@@ -9243,7 +9540,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         updateLinkedMetadata(targetNoteId, file.name);
         toast({
           title: t("editor.saveToastTitle"),
-          description: file.name,
+          description: formatDisplayFileName(file.name, settings?.showFileExtensions !== false),
         });
         setSavedSnapshot(targetNoteId, chosenExt, finalContent);
         if (saveOpIdRef.current === currentOpId) setSaveStatus("manually_saved");
@@ -9540,6 +9837,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   );
                   for (const cleanBasePath of candidateCleanPaths) {
                     try {
+                      if (electronAPI.fileExists && !(await electronAPI.fileExists(cleanBasePath))) {
+                        continue;
+                      }
                       const cleanB64 = await electronAPI.readFileBase64(cleanBasePath);
                       if (cleanB64 && cleanB64.length > 0) {
                         sourceB64 = cleanB64;
@@ -10350,20 +10650,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       debouncedContentSaveTimeoutRef.current = null;
     }
 
-    const ext = getPreferredExtension() as "md" | "txt" | "html" | "css";
+    const ext = getPreferredExtension() as "md" | "txt" | "html" | "css" | "js" | "canvas";
     const content = getContentToSave(ext);
 
-    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || ext === "html" || ext === "css") {
+    if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note) || ext === "html" || ext === "css" || ext === "js" || ext === "canvas") {
       codeEditorContentMap.set(note.id, content);
       if (!note.isLocked) {
-        try {
-          localStorage.setItem(`luno_backup_${note.id}`, content);
-          if (note.fileName) {
-            localStorage.setItem(`luno_backup_fn_${note.fileName}`, content);
-          }
-        } catch {
-          /* ignore */
-        }
+        saveNoteRecoveryBackup(note, content);
       }
       userEditedRef.current = false;
       hasPendingDiskSaveRef.current = false;
@@ -10388,7 +10681,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     await performSave(content, ext, false);
   }
 
-  async function handleExtensionSelected(ext: "md" | "txt" | "html" | "css") {
+  async function handleExtensionSelected(ext: "md" | "txt" | "html" | "css" | "js" | "canvas") {
     if (!note) return;
     setSelectedExtension(ext);
     const content = getContentToSave(ext);
@@ -11394,7 +11687,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 <label htmlFor="new-file-ext-editor" className="mb-2 block text-sm font-medium text-foreground">
                   {t("sidebar.fileExtensionLabel")}
                 </label>
-                <Select value={newFileExt} onValueChange={(v) => setNewFileExt(v as "txt" | "md" | "html" | "css" | "js")}>
+                <Select value={newFileExt} onValueChange={(v) => setNewFileExt(v as "txt" | "md" | "html" | "css" | "js" | "canvas")}>
                   <SelectTrigger id="new-file-ext-editor" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -11404,6 +11697,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     <SelectItem value="html">{t("sidebar.fileTypeHtml")}</SelectItem>
                     <SelectItem value="css">{t("sidebar.fileTypeCss")}</SelectItem>
                     <SelectItem value="js">{t("sidebar.fileTypeJs")}</SelectItem>
+                    <SelectItem value="canvas">{t("sidebar.fileTypeCanvas")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -11774,8 +12068,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     };
 
     const toolBtnCls = (active: boolean) =>
-      `h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full transition-colors ${
-        active ? "bg-primary/[0.12] text-primary font-medium" : "text-foreground"
+      `h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${
+        active ? "text-primary font-medium" : "text-foreground"
       }`;
 
     return (
@@ -11963,8 +12257,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 <Button
                   type="button"
                   variant="ghost"
-                  className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm transition-colors ${
-                    isShapeActive ? "bg-primary/[0.12] text-primary font-medium" : "font-normal text-foreground"
+                  className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                    isShapeActive ? "text-primary font-medium" : "font-normal text-foreground"
                   }`}
                   onMouseDown={(e) => e.preventDefault()}
                 >
@@ -12769,7 +13063,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full transition-colors text-foreground hover:bg-muted/80 disabled:opacity-40 cursor-pointer"
+              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
               disabled={!hasSelection}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -13020,7 +13314,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             className={
             (isPdfFile(note)
               ? (isReadingMode || (isPdfLoadingSource || !isPdfViewLoaded) || isNoteCurrentlyLocked || versionHistoryOpen)
-              : (settings.showToolbar === false || isReadingMode || isNoteCurrentlyLocked || versionHistoryOpen || Boolean(comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName)))) || ((note.contentFormat === "html" || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js" || isCssFile(note) || isJsFile(note) || isImageFile(note) || isVideoFile(note) || isBinaryFile(note)) && !isMobile)))
+              : (settings.showToolbar === false || isReadingMode || isNoteCurrentlyLocked || versionHistoryOpen || isCanvasFile(note) || Boolean(comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName)))) || ((note.contentFormat === "html" || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js" || isCssFile(note) || isJsFile(note) || isImageFile(note) || isVideoFile(note) || isBinaryFile(note)) && !isMobile)))
               ? "hidden"
               : "px-3 py-2 sm:px-4 md:px-6"
           }>
@@ -13163,7 +13457,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
                           disabled={!editor || !editor.can().undo()}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().undo().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()}
                         >
                           {renderToolIcon("undo")}
                           <span className="sr-only">{t("editor.undo")}</span>
@@ -13183,7 +13477,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
                           disabled={!editor || !editor.can().redo()}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().redo().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()}
                         >
                           {renderToolIcon("redo")}
                           <span className="sr-only">{t("editor.redo")}</span>
@@ -13318,7 +13612,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </Tooltip>
                       <DropdownMenuContent align="start" className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 1 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH1Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13330,7 +13624,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isH1Active && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 2 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH2Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13342,7 +13636,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isH2Active && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 3 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH3Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13354,7 +13648,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isH3Active && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 4 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 4 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH4Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13366,7 +13660,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isH4Active && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 5 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 5 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH5Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13378,7 +13672,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isH5Active && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 6 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 6 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isH6Active ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13459,7 +13753,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                       className={`cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between outline-none transition-colors select-none ${
                                         isCurrent ? "bg-primary/15 text-primary font-semibold hover:bg-primary/[0.18] focus:bg-primary/[0.18]" : "hover:bg-primary/[0.08] hover:text-primary focus:bg-primary/[0.08] focus:text-primary"
                                       }`}
-                                      onClick={() => editor?.chain().focus().setFontFamily(font.css).run()}
+                                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontFamily(font.css).run()}
                                       style={{ fontFamily: font.css }}
                                     >
                                       <span className="truncate flex-1">{font.name}</span>
@@ -13506,7 +13800,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             return (
                               <DropdownMenuItem
                                 key={font.id}
-                                onClick={() => editor?.chain().focus().setFontFamily(font.css).run()}
+                                onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontFamily(font.css).run()}
                                 style={{ fontFamily: font.css }}
                                 className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                                   isCurrent ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
@@ -13598,7 +13892,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           return (
                             <DropdownMenuItem
                               key={size}
-                              onClick={() => editor?.chain().focus().setFontSize(size).run()}
+                              onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontSize(size).run()}
                               style={{ fontFamily: appFontCss }}
                               className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                                 isCurrent ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
@@ -13671,7 +13965,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               <input
                                 type="color"
                                 value={activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor) ? activeColor : "#000000"}
-                                onChange={(e) => editor?.chain().focus().setColor(e.target.value).run()}
+                                onChange={(e) => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(e.target.value).run()}
                                 className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
                               />
                             </div>
@@ -13680,9 +13974,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               onChange={(e) => {
                                 const val = e.target.value;
                                 if (!val) {
-                                   editor?.chain().focus().unsetColor().run();
+                                   editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run();
                                 } else {
-                                  editor?.chain().focus().setColor(val).run();
+                                  editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(val).run();
                                 }
                               }}
                               placeholder={t("editor.defaultColor")}
@@ -13695,7 +13989,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  onClick={() => editor?.chain().focus().unsetColor().run()}
+                                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()}
                                   className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
                                 >
                                   <RotateCcw className="h-3.5 w-3.5" />
@@ -13721,7 +14015,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                       backgroundColor: color,
                                       borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
                                     }}
-                                    onClick={() => editor?.chain().focus().setColor(color).run()}
+                                    onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(color).run()}
                                     className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
                                       isSelected
                                         ? "ring-2 ring-primary ring-offset-1 scale-110"
@@ -13778,7 +14072,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </Tooltip>
                       <DropdownMenuContent align="start" className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("left").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("left").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isLeft ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13790,7 +14084,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isLeft && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("center").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("center").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isCenter ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13802,7 +14096,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isCenter && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("right").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("right").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isRight ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13814,7 +14108,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isRight && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("justify").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("justify").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isJustify ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -13841,7 +14135,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleBold().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBold().run()}
                         >
                           {renderToolIcon("bold")}
                           <span className="sr-only">{t("editor.bold")}</span>
@@ -13863,7 +14157,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleItalic().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleItalic().run()}
                         >
                           {renderToolIcon("italic")}
                           <span className="sr-only">{t("editor.italic")}</span>
@@ -13885,7 +14179,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleUnderline().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleUnderline().run()}
                         >
                           {renderToolIcon("underline")}
                           <span className="sr-only">{t("editor.underline")}</span>
@@ -13907,7 +14201,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleStrike().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleStrike().run()}
                         >
                           {renderToolIcon("strike")}
                           <span className="sr-only">{t("editor.strikethrough")}</span>
@@ -13929,7 +14223,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleHighlight().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHighlight().run()}
                         >
                           {renderToolIcon("highlight")}
                           <span className="sr-only">{t("editor.highlight")}</span>
@@ -13951,7 +14245,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleSuperscript().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSuperscript().run()}
                         >
                           {renderToolIcon("superscript")}
                           <span className="sr-only">{t("editor.superscript")}</span>
@@ -13973,7 +14267,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleSubscript().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSubscript().run()}
                         >
                           {renderToolIcon("subscript")}
                           <span className="sr-only">{t("editor.subscript")}</span>
@@ -14020,7 +14314,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </Tooltip>
                       <DropdownMenuContent align="start" className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBulletList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isBullet ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14032,7 +14326,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isBullet && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleOrderedList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isOrdered ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14044,7 +14338,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isOrdered && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleTaskList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleTaskList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isTask ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14113,7 +14407,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </Tooltip>
                       <DropdownMenuContent align="start" className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleCode().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleCode().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isInlineCode ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14125,7 +14419,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isInlineCode && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleCodeBlock().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isCodeBlock ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14152,7 +14446,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBlockquote().run()}
                         >
                           {renderToolIcon("blockquote")}
                           <span className="sr-only">{t("editor.blockquote")}</span>
@@ -14173,7 +14467,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setHorizontalRule().run()}
                         >
                           {renderToolIcon("horizontalRule")}
                           <span className="sr-only">{t("editor.horizontalRule")}</span>
@@ -14218,7 +14512,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             size="icon"
                             className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+                            onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
                           >
                             {renderToolIcon("table")}
                             <span className="sr-only">{t("editor.insertTable")}</span>
@@ -14248,52 +14542,52 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         <TooltipContent>{t("editor.tableOptions")}</TooltipContent>
                       </Tooltip>
                       <DropdownMenuContent align="start" className="w-60">
-                        <DropdownMenuItem onClick={() => editor.chain().focus().addRowBefore().run()}>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addRowAbove")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor.chain().focus().addRowAfter().run()}>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addRowBelow")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus().deleteRow().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => editor.chain().focus().addColumnBefore().run()}>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addColumnLeft")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor.chain().focus().addColumnAfter().run()}>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addColumnRight")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus().deleteColumn().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteColumn")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          onClick={() => editor.chain().focus().mergeCells().run()}
+                          onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run()}
                           disabled={!editor.can().mergeCells()}
                         >
                           {renderToolIcon("table")}
                           <span>{t("editor.mergeCells")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor.chain().focus().splitCell().run()}
+                          onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).splitCell().run()}
                           disabled={!editor.can().splitCell()}
                         >
                           {renderToolIcon("table")}
                           <span>{t("editor.splitCell")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor.chain().focus().toggleHeaderRow().run()}>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run()}>
                           {renderToolIcon("table")}
                           <span>{t("editor.toggleHeaderRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus().deleteTable().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteTable")}</span>
                         </DropdownMenuItem>
@@ -14583,14 +14877,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               switch (id) {
                 case "undo":
                   return (
-                    <DropdownMenuItem key="undo" onClick={() => editor?.chain().focus().undo().run()} disabled={!editor || !editor.can().undo()}>
+                    <DropdownMenuItem key="undo" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()} disabled={!editor || !editor.can().undo()}>
                       {renderDropdownIcon("undo")}
                       <span>{t("editor.undo")}</span>
                     </DropdownMenuItem>
                   );
                 case "redo":
                   return (
-                    <DropdownMenuItem key="redo" onClick={() => editor?.chain().focus().redo().run()} disabled={!editor || !editor.can().redo()}>
+                    <DropdownMenuItem key="redo" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()} disabled={!editor || !editor.can().redo()}>
                       {renderDropdownIcon("redo")}
                       <span>{t("editor.redo")}</span>
                     </DropdownMenuItem>
@@ -14604,7 +14898,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 1 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 1 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14616,7 +14910,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {editor?.isActive("heading", { level: 1 }) && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 2 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 2 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14628,7 +14922,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {editor?.isActive("heading", { level: 2 }) && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 3 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 3 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14640,7 +14934,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {editor?.isActive("heading", { level: 3 }) && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 4 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 4 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 4 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14652,7 +14946,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {editor?.isActive("heading", { level: 4 }) && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 5 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 5 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 5 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14664,7 +14958,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {editor?.isActive("heading", { level: 5 }) && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleHeading({ level: 6 }).run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeading({ level: 6 }).run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             editor?.isActive("heading", { level: 6 }) ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14708,7 +15002,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                       className={`cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between outline-none transition-colors select-none ${
                                         isCurrent ? "bg-primary/15 text-primary font-semibold hover:bg-primary/[0.18] focus:bg-primary/[0.18]" : "hover:bg-primary/[0.08] hover:text-primary focus:bg-primary/[0.08] focus:text-primary"
                                       }`}
-                                      onClick={() => editor?.chain().focus().setFontFamily(font.css).run()}
+                                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontFamily(font.css).run()}
                                       style={{ fontFamily: font.css }}
                                     >
                                       <span className="truncate flex-1">{font.name}</span>
@@ -14755,7 +15049,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             return (
                               <DropdownMenuItem
                                 key={font.id}
-                                onClick={() => editor?.chain().focus().setFontFamily(font.css).run()}
+                                onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontFamily(font.css).run()}
                                 style={{ fontFamily: font.css }}
                                 className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                                   isCurrent ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
@@ -14823,7 +15117,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           return (
                             <DropdownMenuItem
                               key={size}
-                              onClick={() => editor?.chain().focus().setFontSize(size).run()}
+                              onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setFontSize(size).run()}
                               style={{ fontFamily: appFontCss }}
                               className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                                 isCurrent ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
@@ -14881,7 +15175,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               <input
                                 type="color"
                                 value={activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor) ? activeColor : "#000000"}
-                                onChange={(e) => editor?.chain().focus().setColor(e.target.value).run()}
+                                onChange={(e) => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(e.target.value).run()}
                                 className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
                               />
                             </div>
@@ -14890,9 +15184,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               onChange={(e) => {
                                 const val = e.target.value;
                                 if (!val) {
-                                  editor?.chain().focus().unsetColor().run();
+                                  editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run();
                                 } else {
-                                  editor?.chain().focus().setColor(val).run();
+                                  editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(val).run();
                                 }
                               }}
                               placeholder={t("editor.defaultColor")}
@@ -14905,7 +15199,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  onClick={() => editor?.chain().focus().unsetColor().run()}
+                                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()}
                                   className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
                                 >
                                   <RotateCcw className="h-3.5 w-3.5" />
@@ -14931,7 +15225,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                       backgroundColor: color,
                                       borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
                                     }}
-                                    onClick={() => editor?.chain().focus().setColor(color).run()}
+                                    onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(color).run()}
                                     className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
                                       isSelected
                                         ? "ring-2 ring-primary ring-offset-1 scale-110"
@@ -14971,7 +15265,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("left").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("left").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isLeft ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14983,7 +15277,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isLeft && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("center").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("center").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isCenter ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -14995,7 +15289,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isCenter && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("right").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("right").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isRight ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15007,7 +15301,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isRight && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().setTextAlign("justify").run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setTextAlign("justify").run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isJustify ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15027,7 +15321,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="bold"
-                      onClick={() => editor?.chain().focus().toggleBold().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBold().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("bold")}
@@ -15041,7 +15335,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="italic"
-                      onClick={() => editor?.chain().focus().toggleItalic().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleItalic().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("italic")}
@@ -15055,7 +15349,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="underline"
-                      onClick={() => editor?.chain().focus().toggleUnderline().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleUnderline().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("underline")}
@@ -15069,7 +15363,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="strike"
-                      onClick={() => editor?.chain().focus().toggleStrike().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleStrike().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("strike")}
@@ -15083,7 +15377,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="highlight"
-                      onClick={() => editor?.chain().focus().toggleHighlight().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHighlight().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("highlight")}
@@ -15097,7 +15391,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="superscript"
-                      onClick={() => editor?.chain().focus().toggleSuperscript().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSuperscript().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("superscript")}
@@ -15111,7 +15405,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="subscript"
-                      onClick={() => editor?.chain().focus().toggleSubscript().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSubscript().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("subscript")}
@@ -15139,7 +15433,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBulletList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isBullet ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15151,7 +15445,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isBullet && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleOrderedList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isOrdered ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15163,7 +15457,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isOrdered && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleTaskList().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleTaskList().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isTask ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15206,7 +15500,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-48 rounded-xl p-1.5 shadow-md">
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleCode().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleCode().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isInlineCode ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15218,7 +15512,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           {isInlineCode && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleCodeBlock().run()}
                           className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
                             isCodeBlock ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : ""
                           }`}
@@ -15238,7 +15532,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="blockquote"
-                      onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBlockquote().run()}
                       className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
                     >
                       {renderDropdownIcon("blockquote")}
@@ -15251,7 +15545,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return (
                     <DropdownMenuItem
                       key="horizontalRule"
-                      onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setHorizontalRule().run()}
                       className="flex items-center gap-2 cursor-pointer"
                     >
                       {renderDropdownIcon("horizontalRule")}
@@ -15279,7 +15573,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       <DropdownMenuItem
                         key="table"
                         className="flex items-center gap-2 cursor-pointer"
-                        onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+                        onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
                       >
                         {renderDropdownIcon("table")}
                         <span className="flex-1">{t("editor.insertTable")}</span>
@@ -15293,52 +15587,52 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         <span>{t("editor.tableOptions")}</span>
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-60 rounded-xl p-1.5 shadow-md">
-                        <DropdownMenuItem onClick={() => editor?.chain().focus().addRowBefore().run()}>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addRowAbove")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor?.chain().focus().addRowAfter().run()}>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addRowBelow")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus().deleteRow().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => editor?.chain().focus().addColumnBefore().run()}>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addColumnLeft")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor?.chain().focus().addColumnAfter().run()}>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run()}>
                           <Plus className="h-4 w-4" />
                           <span>{t("editor.addColumnRight")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus().deleteColumn().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteColumn")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().mergeCells().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run()}
                           disabled={!editor?.can().mergeCells()}
                         >
                           {renderDropdownIcon("table")}
                           <span>{t("editor.mergeCells")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => editor?.chain().focus().splitCell().run()}
+                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).splitCell().run()}
                           disabled={!editor?.can().splitCell()}
                         >
                           {renderDropdownIcon("table")}
                           <span>{t("editor.splitCell")}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => editor?.chain().focus().toggleHeaderRow().run()}>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run()}>
                           {renderDropdownIcon("table")}
                           <span>{t("editor.toggleHeaderRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus().deleteTable().run()} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run()} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteTable")}</span>
                         </DropdownMenuItem>
@@ -15597,8 +15891,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
           <input ref={videoInputRef} type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/*" className="hidden" onChange={handleVideoUpload} />
           <div className="ml-auto flex items-center gap-1">
-          {effectiveStatusPortalTarget && createPortal(renderSaveStatusIndicator(), effectiveStatusPortalTarget)}
-          {effectivePortalTarget && createPortal(renderActionButtons(), effectivePortalTarget)}
+          {(!isCanvasFile(note) || isNoteCurrentlyLocked) && effectiveStatusPortalTarget && createPortal(renderSaveStatusIndicator(), effectiveStatusPortalTarget)}
+          {(!isCanvasFile(note) || isNoteCurrentlyLocked) && effectivePortalTarget && createPortal(renderActionButtons(), effectivePortalTarget)}
           <input ref={docxInputRef} type="file" accept=".docx" className="hidden" onChange={handleImportDocx} />
           <Dialog open={importDocxDialogOpen} onOpenChange={setImportDocxDialogOpen}>
             <DialogContent className="sm:max-w-md rounded-2xl">
@@ -15631,16 +15925,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           ref={editorScrollContainerRef}
           onScroll={handleEditorScroll}
           onWheelCapture={() => {
-            isRestoringScrollRef.current = false;
+            cancelRestoreScroll();
           }}
           onPointerDownCapture={() => {
-            isRestoringScrollRef.current = false;
+            cancelRestoreScroll();
           }}
           onTouchStartCapture={() => {
-            isRestoringScrollRef.current = false;
+            cancelRestoreScroll();
           }}
           onKeyDownCapture={() => {
-            isRestoringScrollRef.current = false;
+            cancelRestoreScroll();
           }}
           onClick={(e) => {
             const target = e.target as HTMLElement;
@@ -15651,7 +15945,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             }
           }}
           className={`flex flex-col cursor-default ${
-            isImageFile(note) || isVideoFile(note) || isBinaryFile(note) || isPdfFile(note) || note.contentFormat === "html" || isHtmlFile(note) || note.contentFormat === "css" || isCssFile(note) || note.contentFormat === "javascript" || isJsFile(note)
+            isImageFile(note) || isVideoFile(note) || isBinaryFile(note) || isPdfFile(note) || isCanvasFile(note) || note.contentFormat === "html" || isHtmlFile(note) || note.contentFormat === "css" || isCssFile(note) || note.contentFormat === "javascript" || isJsFile(note)
               ? "flex-1 min-h-0 min-w-0 overflow-hidden"
               : "flex-1 overflow-y-auto overflow-x-hidden min-w-0"
           } w-full`}
@@ -15720,7 +16014,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   }`}
                 />
               ) : (
-                <p className="m-auto text-sm text-muted-foreground">{note.fileName}</p>
+                <p className="m-auto text-sm text-muted-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false)}</p>
               )}
             </div>
           ) : (isAudioFile(note) && !videoBlobUrl) || (audioBlobUrl && !videoBlobUrl) ? (
@@ -15730,7 +16024,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <AudioPlayer src={audioBlobUrl} title={note.fileName} />
                 </div>
               ) : (
-                <PageLoader title={note.fileName || t("common.loading")} />
+                <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions !== false, t("common.loading"))} />
               )}
             </div>
           ) : isVideoFile(note) || videoBlobUrl ? (
@@ -15749,7 +16043,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   />
                 </div>
               ) : (
-                <PageLoader title={note.fileName || t("common.loading")} />
+                <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions !== false, t("common.loading"))} />
               )}
             </div>
           ) : isPdfFile(note) ? (
@@ -15833,7 +16127,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 );
               })()}
               <div className="flex flex-col items-center gap-1 text-center">
-                <p className="text-sm font-semibold text-foreground">{note.fileName}</p>
+                <p className="text-sm font-semibold text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false)}</p>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{getFileFormatLabel(note)}</span>
                   {activeFileSize != null && (
@@ -15845,6 +16139,39 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </div>
               </div>
             </div>
+          ) : isCanvasFile(note) ? (
+            <Suspense fallback={<PageLoader />}>
+              <CanvasEditorView
+                ref={canvasEditorRef}
+                key={note.id}
+                note={note}
+                notes={notes || []}
+                paneId={paneId}
+                isVisible={isVisible}
+                isSidebarOpen={isSidebarOpen}
+                readOnly={false}
+                saveStatus={saveStatus}
+                lastEditedTime={lastEditedTime}
+                onContentChange={handleCanvasContentChange}
+                onRequestSave={() => void handleSaveFile()}
+                onRequestSaveAs={() => void performSaveAs()}
+                onRequestShare={() => void handleShareClick()}
+                isSharingLoading={isSharingLoading}
+                onOpenVersionHistory={() => setVersionHistoryOpen(true)}
+                onRelockNote={onRelockNote}
+                onSelectNote={(targetId, split) => {
+                  if (split && onOpenNoteSplit) {
+                    onOpenNoteSplit(targetId);
+                  } else {
+                    onSelectNote?.(targetId);
+                  }
+                }}
+                onOpenWebTab={(url, title) => onOpenWebTab?.(url, title)}
+                assetBlobUrlMap={assetBlobUrlMap.current}
+                resolveAssetDataUrl={resolveAssetDataUrl}
+                onViewerStateChange={setCanvasViewerState}
+              />
+            </Suspense>
           ) : note.contentFormat === "css" || isCssFile(note) ? (
             <HtmlCodeEditor
               ref={codeEditorRef}
@@ -16086,7 +16413,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </div>
               </ContextMenuTrigger>
 
-              <ContextMenuContent className={editor && !editor.state.selection.empty ? "w-68 min-w-[17rem] rounded-xl" : "w-56 rounded-xl"}>
+              <ContextMenuContent
+                onCloseAutoFocus={(e) => e.preventDefault()}
+                className={editor && !editor.state.selection.empty ? "w-68 min-w-[17rem] rounded-xl" : "w-56 rounded-xl"}
+              >
                 {contextSpellData && (
                   <>
                     <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground flex items-center justify-between border-b border-border/40 mb-1 gap-2">
@@ -16137,7 +16467,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 )}
 
                 <ContextMenuItem
-                  onClick={() => editor?.chain().focus().undo().run()}
+                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()}
                   disabled={!editor?.can().undo()}
                   className="gap-2.5"
                 >
@@ -16147,7 +16477,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </ContextMenuItem>
 
                 <ContextMenuItem
-                  onClick={() => editor?.chain().focus().redo().run()}
+                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()}
                   disabled={!editor?.can().redo()}
                   className="gap-2.5"
                 >
@@ -16164,8 +16494,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     const { from, to, empty } = editor.state.selection;
                     if (!empty) {
                       const text = editor.state.doc.textBetween(from, to, "\n", "\n");
-                      void navigator.clipboard.writeText(text);
-                      editor.chain().focus().deleteSelection().run();
+                      void copyToClipboard(text);
+                      editor.chain().focus(undefined, { scrollIntoView: false }).deleteSelection().run();
                     }
                   }}
                   disabled={!editor || editor.state.selection.empty}
@@ -16182,7 +16512,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     const { from, to, empty } = editor.state.selection;
                     if (!empty) {
                       const text = editor.state.doc.textBetween(from, to, "\n", "\n");
-                      void navigator.clipboard.writeText(text);
+                      void copyToClipboard(text);
                     }
                   }}
                   disabled={!editor || editor.state.selection.empty}
@@ -16251,7 +16581,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 <ContextMenuSeparator />
 
                 <ContextMenuItem
-                  onClick={() => editor?.chain().focus().selectAll().run()}
+                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).selectAll().run()}
                   className="gap-2.5"
                 >
                   <FileText className="h-4 w-4" />
@@ -16352,57 +16682,25 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   </Tooltip>
                 </div>
 
-                {/* Right side: Zoom Out | % / Fit | Zoom In | Open in App */}
+                {/* Right side: Zoom Out | % / Fit Dropdown | Zoom In | Open in App */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {/* Zoom out button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={handleZoomOutImage}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        <ZoomOut className="h-3.5 w-3.5" />
-                        <span className="sr-only">{t("editor.zoomOut")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomOut")}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {/* Zoom Level / Fit Toggle */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={handleToggleZoomFit}
-                        className="tabular-nums font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60"
-                      >
-                        {imageZoomMode === "fit" ? (t("editor.fitToWindow")) : `${imageCustomZoom}%`}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {imageZoomMode === "fit" ? (t("editor.actualSize")) : (t("editor.fitToWindow"))}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {/* Zoom in button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={handleZoomInImage}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        <ZoomIn className="h-3.5 w-3.5" />
-                        <span className="sr-only">{t("editor.zoomIn")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomIn")}
-                    </TooltipContent>
-                  </Tooltip>
+                  <StatusZoomControl
+                    displayLabel={imageZoomMode === "fit" ? t("editor.fitToWindow") : `${imageCustomZoom}%`}
+                    activePercent={imageZoomMode === "custom" ? imageCustomZoom : null}
+                    onZoomOut={handleZoomOutImage}
+                    onZoomIn={handleZoomInImage}
+                    onSelectPreset={(pct) => {
+                      setImageZoomMode("custom");
+                      setImageCustomZoom(pct);
+                    }}
+                    topAction={{
+                      label: t("editor.fitToWindow"),
+                      active: imageZoomMode === "fit",
+                      onSelect: () => setImageZoomMode("fit"),
+                    }}
+                    iconPack={settings.iconPack}
+                    menuWidthClassName="w-40"
+                  />
 
                   <div className="h-3 w-[1px] bg-border/60" />
 
@@ -16656,131 +16954,46 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
                 {/* Right side: Zoom Out | % Presets & Fit Width | Zoom In | Open in App */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
+                  {(() => {
+                    const pdfZoomPct = Math.round(((pdfViewerState?.scale || 1.25) / 1.25) * 100);
+                    return (
+                      <StatusZoomControl
+                        displayLabel={`${pdfZoomPct}%`}
+                        activePercent={pdfZoomPct}
+                        onZoomOut={() => {
                           const rawScale = pdfViewerState?.scale || 1.25;
                           const currentPct = Math.round((rawScale / 1.25) * 100);
                           const nextPct = Math.max(25, (Math.ceil(currentPct / 25) - 1) * 25);
                           const nextScale = (nextPct / 100) * 1.25;
-                          setPdfViewerState((prev) =>
-                            prev ? { ...prev, scale: nextScale } : prev
-                          );
-                          pdfEditorRef.current?.sendCommand("setZoomDirect", {
-                            scale: nextScale,
-                          });
+                          setPdfViewerState((prev) => (prev ? { ...prev, scale: nextScale } : prev));
+                          pdfEditorRef.current?.sendCommand("setZoomDirect", { scale: nextScale });
                         }}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        {(() => {
-                          const ZoomOutIconComp = getToolbarIcon("zoomOut", settings.iconPack);
-                          return <ZoomOutIconComp className="h-3.5 w-3.5" />;
-                        })()}
-                        <span className="sr-only">{t("editor.zoomOut")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomOut")}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <DropdownMenu>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            className="tabular-nums font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60 flex items-center gap-0.5"
-                          >
-                            <span>{`${Math.round(((pdfViewerState?.scale || 1.25) / 1.25) * 100)}%`}</span>
-                            <ChevronDown className="h-2.5 w-2.5 opacity-60 shrink-0" />
-                          </button>
-                        </DropdownMenuTrigger>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        {t("editor.zoomOptions")}
-                      </TooltipContent>
-                    </Tooltip>
-                    <DropdownMenuContent
-                      side="top"
-                      align="center"
-                      className="w-36 rounded-xl p-1.5 shadow-md"
-                    >
-                      <DropdownMenuItem
-                        onClick={() => pdfEditorRef.current?.sendCommand("fitWidth")}
-                        className="cursor-pointer py-1.5 px-2.5 rounded-lg text-xs flex items-center justify-between"
-                      >
-                        <span>{t("editor.fitToWidth")}</span>
-                      </DropdownMenuItem>
-                      <div className="my-1 h-px bg-border/60" />
-                      {[50, 75, 100, 125, 150, 200].map((pct) => {
-                        const currentPct = Math.round(
-                          ((pdfViewerState?.scale || 1.25) / 1.25) * 100
-                        );
-                        const isPctActive = currentPct === pct;
-                        return (
-                          <DropdownMenuItem
-                            key={pct}
-                            onClick={() => {
-                              const nextScale = (pct / 100) * 1.25;
-                              setPdfViewerState((prev) =>
-                                prev ? { ...prev, scale: nextScale } : prev
-                              );
-                              if (pct === 100) {
-                                pdfEditorRef.current?.sendCommand("zoomReset");
-                              } else {
-                                pdfEditorRef.current?.sendCommand("setZoomDirect", {
-                                  scale: nextScale,
-                                });
-                              }
-                            }}
-                            className={`cursor-pointer py-1 px-2.5 rounded-lg text-xs tabular-nums flex items-center justify-between ${
-                              isPctActive
-                                ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]"
-                                : ""
-                            }`}
-                          >
-                            <span>{`${pct}%`}</span>
-                            {isPctActive && (
-                              <Check className="h-3.5 w-3.5 stroke-[2.5] text-primary shrink-0" />
-                            )}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
+                        onZoomIn={() => {
                           const rawScale = pdfViewerState?.scale || 1.25;
                           const currentPct = Math.round((rawScale / 1.25) * 100);
                           const nextPct = Math.min(500, (Math.floor(currentPct / 25) + 1) * 25);
                           const nextScale = (nextPct / 100) * 1.25;
-                          setPdfViewerState((prev) =>
-                            prev ? { ...prev, scale: nextScale } : prev
-                          );
-                          pdfEditorRef.current?.sendCommand("setZoomDirect", {
-                            scale: nextScale,
-                          });
+                          setPdfViewerState((prev) => (prev ? { ...prev, scale: nextScale } : prev));
+                          pdfEditorRef.current?.sendCommand("setZoomDirect", { scale: nextScale });
                         }}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        {(() => {
-                          const ZoomInIconComp = getToolbarIcon("zoomIn", settings.iconPack);
-                          return <ZoomInIconComp className="h-3.5 w-3.5" />;
-                        })()}
-                        <span className="sr-only">{t("editor.zoomIn")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomIn")}
-                    </TooltipContent>
-                  </Tooltip>
+                        onSelectPreset={(pct) => {
+                          const nextScale = (pct / 100) * 1.25;
+                          setPdfViewerState((prev) => (prev ? { ...prev, scale: nextScale } : prev));
+                          if (pct === 100) {
+                            pdfEditorRef.current?.sendCommand("zoomReset");
+                          } else {
+                            pdfEditorRef.current?.sendCommand("setZoomDirect", { scale: nextScale });
+                          }
+                        }}
+                        topAction={{
+                          label: t("editor.fitToWidth"),
+                          onSelect: () => pdfEditorRef.current?.sendCommand("fitWidth"),
+                        }}
+                        iconPack={settings.iconPack}
+                        className="gap-1.5"
+                      />
+                    );
+                  })()}
 
                   <div className="h-3 w-[1px] bg-border/60" />
 
@@ -16856,6 +17069,214 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   </Tooltip>
                 </div>
               </>
+            ) : isCanvasFile(note) ? (
+              (() => {
+                const summary = summarizeCanvasDocument(codeEditorContentMap.get(note.id) ?? note.content);
+                const nodeCount = canvasViewerState?.nodeCount ?? summary.nodeCount;
+                const edgeCount = canvasViewerState?.edgeCount ?? summary.edgeCount;
+                const zoomPct = Math.round((canvasViewerState?.zoom ?? 1) * 100);
+                const gridStyle = canvasViewerState?.gridStyle ?? "dots";
+                const snapToGrid = Boolean(canvasViewerState?.snapToGrid);
+                const showMinimap =
+                  canvasViewerState?.showMinimap ?? loadPersistedCanvasMinimapOpen();
+                const ActiveGridIconComp =
+                  gridStyle === "lines"
+                    ? Grid3x3
+                    : gridStyle === "none"
+                    ? Grid3x3OffIcon
+                    : LayoutGridCirclesIcon;
+                const ExtIconComp = getToolbarIcon("externalLink", settings.iconPack);
+                const gridLabel =
+                  gridStyle === "dots"
+                    ? t("canvas.gridDots")
+                    : gridStyle === "lines"
+                    ? t("canvas.gridLines")
+                    : t("canvas.gridNone");
+                return (
+                  <>
+                    {/* Left side: Cards/Connections summary | Format | Hint */}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="cursor-default hover:text-foreground transition-colors tabular-nums shrink-0">
+                            {t("canvas.summarySnippet", { nodes: nodeCount, edges: edgeCount })}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("canvas.nodesCountLabel")}: {nodeCount.toLocaleString()} • {t("canvas.edgesCountLabel")}: {edgeCount.toLocaleString()}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <div className="h-3 w-[1px] bg-border/60 shrink-0" />
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors shrink-0">
+                            {getFileFormatLabel(note)}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.syntaxMode", { syntax: getFileFormatLabel(note) })}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <div className="h-3 w-[1px] bg-border/60 hidden md:block shrink-0" />
+
+                      <span className="hidden md:inline truncate text-muted-foreground/70">
+                        {t("canvas.statusHint")}
+                      </span>
+                    </div>
+
+                    {/* Right side: Grid | Snap | Minimap | Zoom Out | % Dropdown | Zoom In | Fit | Open in App */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Popover open={canvasGridPopoverOpen} onOpenChange={setCanvasGridPopoverOpen}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={t("canvas.toggleGrid")}
+                                className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors cursor-pointer"
+                              >
+                                <ActiveGridIconComp className="h-3.5 w-3.5" />
+                              </button>
+                            </PopoverTrigger>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {t("canvas.toggleGrid")}: {gridLabel}
+                          </TooltipContent>
+                        </Tooltip>
+                        <PopoverContent
+                          side="top"
+                          align="center"
+                          sideOffset={6}
+                          className="w-44 rounded-xl p-1 shadow-md border border-border/80 bg-popover"
+                        >
+                          <div className="flex flex-col gap-0.5">
+                            {[
+                              { value: "lines" as const, label: t("canvas.gridLines"), Icon: Grid3x3 },
+                              { value: "dots" as const, label: t("canvas.gridDots"), Icon: LayoutGridCirclesIcon },
+                              { value: "none" as const, label: t("canvas.gridNone"), Icon: Grid3x3OffIcon },
+                            ].map((opt) => {
+                              const isOptionActive = gridStyle === opt.value;
+                              const OptionIconComp = opt.Icon;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => {
+                                    canvasEditorRef.current?.setGridStyle(opt.value);
+                                    setCanvasGridPopoverOpen(false);
+                                  }}
+                                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                                    isOptionActive
+                                      ? "bg-primary/15 text-primary font-semibold hover:bg-primary/[0.18]"
+                                      : "text-foreground hover:bg-muted/70"
+                                  }`}
+                                >
+                                  <OptionIconComp className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="flex-1 truncate">{opt.label}</span>
+                                  {isOptionActive && (
+                                    <Check className="h-3.5 w-3.5 stroke-[2.5] text-primary shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => canvasEditorRef.current?.toggleSnap()}
+                            aria-label={t("canvas.snapToGrid")}
+                            aria-pressed={snapToGrid}
+                            className={`flex h-5 w-5 items-center justify-center rounded transition-colors cursor-pointer ${
+                              snapToGrid
+                                ? "text-primary hover:bg-muted/80"
+                                : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                            }`}
+                          >
+                            <Magnet className="h-3.5 w-3.5" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t("canvas.snapToGrid")}</TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => canvasEditorRef.current?.toggleMinimap()}
+                            aria-label={t("canvas.toggleMinimap")}
+                            aria-pressed={showMinimap}
+                            className={`hidden sm:flex h-5 w-5 items-center justify-center rounded transition-colors cursor-pointer ${
+                              showMinimap
+                                ? "text-primary hover:bg-muted/80"
+                                : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                            }`}
+                          >
+                            <MapIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t("canvas.toggleMinimap")}</TooltipContent>
+                      </Tooltip>
+
+                      <div className="h-3 w-[1px] bg-border/60 mx-0.5" />
+
+                      <StatusZoomControl
+                        displayLabel={`${zoomPct}%`}
+                        activePercent={zoomPct}
+                        onZoomOut={() => canvasEditorRef.current?.zoomOut()}
+                        onZoomIn={() => canvasEditorRef.current?.zoomIn()}
+                        onSelectPreset={(pct) => canvasEditorRef.current?.setZoom(pct / 100)}
+                        topAction={{
+                          label: t("canvas.fitToScreen"),
+                          onSelect: () => canvasEditorRef.current?.fitToScreen(),
+                        }}
+                        iconPack={settings.iconPack}
+                        zoomOutLabel={t("canvas.zoomOut")}
+                        zoomInLabel={t("canvas.zoomIn")}
+                        zoomOutTooltip={`${t("canvas.zoomOut")} (Ctrl+-)`}
+                        zoomInTooltip={`${t("canvas.zoomIn")} (Ctrl+=)`}
+                        menuWidthClassName="w-40"
+                      />
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => canvasEditorRef.current?.fitToScreen()}
+                            className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                            <span className="sr-only">{t("canvas.fitToScreen")}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t("canvas.fitToScreen")} (Ctrl+0)</TooltipContent>
+                      </Tooltip>
+
+                      <div className="h-3 w-[1px] bg-border/60 mx-0.5" />
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenInSystemApp()}
+                            className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60"
+                          >
+                            <ExtIconComp className="h-3 w-3" />
+                            <span>{t("editor.openInDefaultApp")}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t("editor.openInDefaultApp")}</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </>
+                );
+              })()
             ) : (
               <>
                 {/* Left side: Ln 1, Col 1 | (words | characters if not HTML/Code) | Format */}
@@ -16923,57 +17344,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   </Tooltip>
                 </div>
 
-                {/* Right side: ZoomOut | 100% | ZoomIn | UTF-8 LF | (Spell if not HTML/Code) */}
+                {/* Right side: ZoomOut | 100% Dropdown | ZoomIn | UTF-8 LF | (Spell if not HTML/Code) */}
                 <div className="flex items-center gap-1 shrink-0">
-                  {/* Zoom out button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => updateSetting("editorFontSize", Math.max(13, (settings.editorFontSize || 15) - 1))}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        <ZoomOut className="h-3.5 w-3.5" />
-                        <span className="sr-only">{t("editor.zoomOut")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomOut")}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {/* Clickable % to reset zoom to 100% */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => updateSetting("editorFontSize", 15)}
-                        className="tabular-nums font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60"
-                      >
-                        {`${editorStats.zoom}%`}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomReset")}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {/* Zoom in button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => updateSetting("editorFontSize", Math.min(22, (settings.editorFontSize || 15) + 1))}
-                        className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                      >
-                        <ZoomIn className="h-3.5 w-3.5" />
-                        <span className="sr-only">{t("editor.zoomIn")}</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.zoomIn")}
-                    </TooltipContent>
-                  </Tooltip>
+                  <StatusZoomControl
+                    displayLabel={`${editorStats.zoom}%`}
+                    activePercent={editorStats.zoom}
+                    presets={[87, 93, 100, 107, 120, 133, 147]}
+                    onZoomOut={() => updateSetting("editorFontSize", Math.max(13, (settings.editorFontSize || 15) - 1))}
+                    onZoomIn={() => updateSetting("editorFontSize", Math.min(22, (settings.editorFontSize || 15) + 1))}
+                    onSelectPreset={(pct) => {
+                      const nextSize = Math.max(13, Math.min(22, Math.round((pct / 100) * 15)));
+                      updateSetting("editorFontSize", nextSize);
+                    }}
+                    topAction={{
+                      label: t("editor.zoomReset"),
+                      onSelect: () => updateSetting("editorFontSize", 15),
+                    }}
+                    iconPack={settings.iconPack}
+                  />
 
                   <div className="h-3 w-[1px] bg-border/60" />
 
@@ -17136,12 +17524,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               onClose={() => setVersionHistoryOpen(false)}
               note={note}
               currentWordCount={
-                (isHtmlFile(note) || isCssFile(note) || isJsFile(note))
+                (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note))
                   ? (note.content ? note.content.trim().split(/\s+/).filter(Boolean).length : 0)
                   : editorStats.wordCount
               }
               currentCharCount={
-                (isHtmlFile(note) || isCssFile(note) || isJsFile(note))
+                (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note))
                   ? (note.content ? note.content.length : 0)
                   : editorStats.charCount
               }
@@ -17382,7 +17770,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             const IconComp = getToolbarIcon(defaultKey, settings?.iconPack);
                             return <IconComp className={`${cls} opacity-70`} />;
                           })()}
-                          <span className="text-xs truncate min-w-0">{title}</span>
+                          <span className="text-xs truncate min-w-0">{getNoteDisplayName(n, settings?.showFileExtensions !== false)}</span>
                           {n.folderPath && (
                             <span className="text-[10px] text-muted-foreground/70 truncate shrink-0">
                               ({n.folderPath})
@@ -17572,7 +17960,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("sidebar.deleteFileAction")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("editor.moveSingleFileToTrashConfirm", { name: note?.fileName || note?.title || t("editor.untitled") })}
+              {t("editor.moveSingleFileToTrashConfirm", {
+                name: getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled")),
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -17812,16 +18202,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             <Button
               type="button"
               size="sm"
-              onClick={async () => {
-                await navigator.clipboard.writeText(shareLink);
-                setCopiedShareLink(true);
-                setTimeout(() => setCopiedShareLink(false), 3000);
-              }}
+              disabled={!shareLink}
+              onClick={() => void handleCopyShareLink(shareLink, { showToast: true, notifyFailure: true })}
               className="rounded-xl shrink-0 gap-1.5 text-xs cursor-pointer"
             >
               {copiedShareLink ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-white stroke-[2.5]" />
+                  <Check className="h-3.5 w-3.5 text-primary-foreground stroke-[2.5]" />
                   <span>{t("common.copied")}</span>
                 </>
               ) : (

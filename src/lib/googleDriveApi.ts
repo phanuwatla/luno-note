@@ -1,6 +1,7 @@
 import { Note } from "@/hooks/useNotes";
 import { getAllKnownLocalManifests, getLocalWorkspaceManifest } from "./workspaceIdentity";
 import { getWelcomeNoteContent, WELCOME_NOTE_FILENAME } from "./welcomeNote";
+import { safeSetLocalStorageItem } from "./storageUtils";
 
 export interface DriveFileItem {
   id: string;
@@ -73,7 +74,7 @@ export function cacheFolderStructure(structure: LunoFolderStructure, projectName
     const key = getFolderStructureCacheKey(projectName);
     const str = JSON.stringify(structure);
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(key, str);
+      safeSetLocalStorageItem(key, str);
     }
     inMemoryFolderStructureCache.set(key, str);
   } catch {
@@ -520,8 +521,8 @@ export async function uploadDriveNoteFile(
     throw new Error(`Cannot upload binary/image file ${fileName} via text note uploader`);
   }
 
-  const cleanName = ext === ".md" || ext === ".txt" || ext === ".html" || ext === ".htm" ? fileName : (ext ? fileName : `${fileName}.md`);
-  const mimeType = cleanName.endsWith(".html") || cleanName.endsWith(".htm") ? "text/html" : cleanName.endsWith(".txt") ? "text/plain" : "text/markdown";
+  const cleanName = ext === ".md" || ext === ".txt" || ext === ".html" || ext === ".htm" || ext === ".canvas" ? fileName : (ext ? fileName : `${fileName}.md`);
+  const mimeType = cleanName.endsWith(".canvas") ? "application/json" : cleanName.endsWith(".html") || cleanName.endsWith(".htm") ? "text/html" : cleanName.endsWith(".txt") ? "text/plain" : "text/markdown";
 
   let targetFolderId = notesFolderId;
   if (folderPath && folderPath.trim()) {

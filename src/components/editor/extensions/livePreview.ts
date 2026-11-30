@@ -5,8 +5,11 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   isHistoryTransaction,
   redo as pmRedo,
+  redoNoScroll,
   undo as pmUndo,
+  undoNoScroll,
 } from "@tiptap/pm/history";
+import { AttrStep, DocAttrStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { lowlight } from "@/lib/syntaxHighlighter";
 import { isAudioMedia, isVideoMedia } from "@/lib/webmClassifier";
 
@@ -25,6 +28,56 @@ export interface LivePreviewHistoryEntry {
   rawCursorOffset: number | null;
   /** Timestamp when captured */
   timestamp: number;
+  /** True when the recorded transition only updated non-text node attributes (e.g. TaskItem checked state) */
+  skipScroll?: boolean;
+}
+
+/**
+ * Returns true when every step in `tr` only modifies node or document attributes
+ * (such as task item checkboxes, toggle open state, or atom media dimensions)
+ * rather than editing or inserting text/structure at the cursor.
+ */
+export function isAttributeOnlyTransaction(tr: { steps?: readonly any[]; docs?: readonly PMNode[] } | null | undefined): boolean {
+  const steps = tr?.steps;
+  if (!steps || steps.length === 0) return false;
+  return steps.every((step, index) => {
+    if (step instanceof AttrStep || step instanceof DocAttrStep) {
+      return true;
+    }
+    if (step instanceof ReplaceAroundStep) {
+      const replacementNode = step.slice.content.firstChild;
+      if (
+        step.gapFrom !== step.from + 1 ||
+        step.gapTo !== step.to - 1 ||
+        step.insert !== 1 ||
+        step.slice.openStart !== 0 ||
+        step.slice.openEnd !== 0 ||
+        step.slice.content.childCount !== 1 ||
+        !replacementNode ||
+        replacementNode.content.size !== 0
+      ) {
+        return false;
+      }
+      const prevNode = tr.docs?.[index]?.nodeAt?.(step.from);
+      return Boolean(prevNode && prevNode.type === replacementNode.type);
+    }
+    if (step instanceof ReplaceStep) {
+      const firstChild = step.slice.content.firstChild;
+      if (
+        step.to - step.from !== 1 ||
+        step.slice.size !== 1 ||
+        step.slice.content.childCount !== 1 ||
+        !firstChild ||
+        !firstChild.isAtom ||
+        firstChild.isText
+      ) {
+        return false;
+      }
+      const prevNode = tr.docs?.[index]?.nodeAt?.(step.from);
+      return Boolean(prevNode && prevNode.type === firstChild.type);
+    }
+    return false;
+  });
 }
 
 export type LiveBlockContext =
@@ -2415,6 +2468,72 @@ export function captureCanonicalSnapshot(
   }
 }
 
+function tryApplyAttributeDiffInPlace(
+  tr: Transaction,
+  currentDoc: PMNode,
+  targetDoc: PMNode,
+  activeBlock: ActiveLiveBlockInfo | null,
+  schema: Schema
+): boolean {
+  if (currentDoc.childCount !== targetDoc.childCount) return false;
+
+  const diffs: Array<{ pos: number; attr: string; value: unknown }> = [];
+
+  const collectNodeAttrDiffs = (nodeA: PMNode, nodeB: PMNode, posA: number): boolean => {
+    if (nodeA.eq(nodeB)) return true;
+    if (nodeA.type !== nodeB.type || nodeA.childCount !== nodeB.childCount) return false;
+    if (nodeA.isText) return false;
+
+    const keys = new Set([...Object.keys(nodeA.attrs), ...Object.keys(nodeB.attrs)]);
+    for (const key of keys) {
+      if (nodeA.attrs[key] !== nodeB.attrs[key]) {
+        diffs.push({ pos: posA, attr: key, value: nodeB.attrs[key] });
+      }
+    }
+
+    let childPos = posA + 1;
+    for (let i = 0; i < nodeA.childCount; i++) {
+      const childA = nodeA.child(i);
+      const childB = nodeB.child(i);
+      if (!collectNodeAttrDiffs(childA, childB, childPos)) {
+        return false;
+      }
+      childPos += childA.nodeSize;
+    }
+    return true;
+  };
+
+  let curPos = 0;
+  for (let i = 0; i < currentDoc.childCount; i++) {
+    const childA = currentDoc.child(i);
+    const childB = targetDoc.child(i);
+
+    if (activeBlock && curPos === activeBlock.blockPos) {
+      // Skip attribute diff inside an active LivePreview block if collapsing matches target; fall back if content itself changed
+      try {
+        const tempTr = EditorState.create({ doc: currentDoc }).tr;
+        collapseBlockInTransaction(tempTr, activeBlock, schema);
+        const collapsedChild = i < tempTr.doc.childCount ? tempTr.doc.child(i) : null;
+        if (!collapsedChild || !collapsedChild.eq(childB)) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    } else if (!collectNodeAttrDiffs(childA, childB, curPos)) {
+      return false;
+    }
+
+    curPos += childA.nodeSize;
+  }
+
+  if (diffs.length === 0) return false;
+  for (const diff of diffs) {
+    tr.setNodeAttribute(diff.pos, diff.attr, diff.value);
+  }
+  return true;
+}
+
 function applyHistorySnapshot(
   state: EditorState,
   dispatch: (tr: Transaction) => void,
@@ -2422,16 +2541,36 @@ function applyHistorySnapshot(
   nextUndoStack: LivePreviewHistoryEntry[],
   nextRedoStack: LivePreviewHistoryEntry[],
   historyOp: "undo" | "redo",
-  options?: { isEnabled?: boolean; hasTitleH1?: boolean }
+  options?: { isEnabled?: boolean; hasTitleH1?: boolean; skipScroll?: boolean }
 ): void {
   const tr = state.tr;
+  const pluginState = livePreviewPluginKey.getState(state);
+  const currentActive = pluginState?.activeBlock ?? null;
+  const shouldSkipScroll = Boolean(options?.skipScroll);
+
+  if (shouldSkipScroll && tryApplyAttributeDiffInPlace(tr, state.doc, target.doc, currentActive, state.schema)) {
+    tr.setMeta(livePreviewPluginKey, {
+      historyOp,
+      activeBlock: currentActive,
+      undoStack: nextUndoStack,
+      redoStack: nextRedoStack,
+      liveHistoryActive: true,
+    });
+    tr.setMeta("isLivePreviewHistory", true);
+    tr.setMeta("isLivePreviewCommit", true);
+    tr.setMeta("addToHistory", false);
+    tr.setMeta("skipCursorScroll", true);
+    dispatch(tr);
+    return;
+  }
+
   tr.replaceWith(0, tr.doc.content.size, target.doc.content);
 
   let nextActive: ActiveLiveBlockInfo | null = null;
   const enabled = Boolean(options?.isEnabled);
   const hasTitleH1 = Boolean(options?.hasTitleH1);
 
-  if (enabled) {
+  if (enabled && !shouldSkipScroll) {
     if (
       target.expandedBlockPos !== null &&
       target.expandedBlockPos >= 0 &&
@@ -2500,7 +2639,38 @@ function applyHistorySnapshot(
   tr.setMeta("isLivePreviewHistory", true);
   tr.setMeta("isLivePreviewCommit", true);
   tr.setMeta("addToHistory", false);
-  dispatch(tr.scrollIntoView());
+  if (shouldSkipScroll) {
+    tr.setMeta("skipCursorScroll", true);
+    dispatch(tr);
+  } else {
+    dispatch(tr.scrollIntoView());
+  }
+}
+
+function runNativeHistoryWithoutAttrScroll(
+  isRedo: boolean,
+  state: EditorState,
+  dispatch?: (tr: Transaction) => void
+): boolean {
+  const noScrollCommand = isRedo ? redoNoScroll : undoNoScroll;
+  if (!dispatch) {
+    return (isRedo ? pmRedo : pmUndo)(state);
+  }
+  let builtTr: Transaction | null = null;
+  const ok = noScrollCommand(state, (tr) => {
+    builtTr = tr;
+  });
+  if (!ok || !builtTr) {
+    return false;
+  }
+  const tr = builtTr as Transaction;
+  if (isAttributeOnlyTransaction(tr)) {
+    tr.setMeta("skipCursorScroll", true);
+    dispatch(tr);
+  } else {
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
 }
 
 /**
@@ -2517,7 +2687,7 @@ export function livePreviewUndo(
   const useLiveHistory = Boolean(pluginState && (options?.isEnabled || pluginState.liveHistoryActive));
 
   if (!useLiveHistory) {
-    return pmUndo(state, dispatch);
+    return runNativeHistoryWithoutAttrScroll(false, state, dispatch);
   }
 
   if (!pluginState || pluginState.undoStack.length === 0) {
@@ -2539,8 +2709,13 @@ export function livePreviewUndo(
     target = nextUndoStack.pop()!;
   }
 
+  const shouldSkipScroll = Boolean(target.skipScroll);
+  currentSnapshot.skipScroll = shouldSkipScroll;
   const nextRedoStack = [...pluginState.redoStack, currentSnapshot].slice(-MAX_LIVE_HISTORY_DEPTH);
-  applyHistorySnapshot(state, dispatch, target, nextUndoStack, nextRedoStack, "undo", options);
+  applyHistorySnapshot(state, dispatch, target, nextUndoStack, nextRedoStack, "undo", {
+    ...options,
+    skipScroll: shouldSkipScroll,
+  });
   return true;
 }
 
@@ -2556,7 +2731,7 @@ export function livePreviewRedo(
   const useLiveHistory = Boolean(pluginState && (options?.isEnabled || pluginState.liveHistoryActive));
 
   if (!useLiveHistory) {
-    return pmRedo(state, dispatch);
+    return runNativeHistoryWithoutAttrScroll(true, state, dispatch);
   }
 
   if (!pluginState || pluginState.redoStack.length === 0) {
@@ -2578,8 +2753,13 @@ export function livePreviewRedo(
     target = nextRedoStack.pop()!;
   }
 
+  const shouldSkipScroll = Boolean(target.skipScroll);
+  currentSnapshot.skipScroll = shouldSkipScroll;
   const nextUndoStack = [...pluginState.undoStack, currentSnapshot].slice(-MAX_LIVE_HISTORY_DEPTH);
-  applyHistorySnapshot(state, dispatch, target, nextUndoStack, nextRedoStack, "redo", options);
+  applyHistorySnapshot(state, dispatch, target, nextUndoStack, nextRedoStack, "redo", {
+    ...options,
+    skipScroll: shouldSkipScroll,
+  });
   return true;
 }
 
@@ -2844,8 +3024,14 @@ export const LivePreview = Extension.create<LivePreviewOptions>({
                 const uiEvent = tr.getMeta("uiEvent");
                 const isShortcut = Boolean(tr.getMeta("isLivePreviewShortcut"));
                 const isAppended = Boolean(tr.getMeta("appendedTransaction"));
+                const isNonScrollAttrEdit = Boolean(
+                  tr.getMeta("isTaskToggle") ||
+                    tr.getMeta("skipCursorScroll") ||
+                    isAttributeOnlyTransaction(tr)
+                );
                 const forceNewGroup =
                   undoStack.length === 0 ||
+                  isNonScrollAttrEdit ||
                   (!isAppended &&
                     (lastEditTime === 0 ||
                       isUserEditMeta ||
@@ -2860,11 +3046,15 @@ export const LivePreview = Extension.create<LivePreviewOptions>({
 
                 if (forceNewGroup) {
                   const snap = captureCanonicalSnapshot(oldEditorState, prevState.activeBlock, hasTitleH1());
+                  if (isNonScrollAttrEdit) {
+                    snap.skipScroll = true;
+                  }
                   undoStack = [...undoStack, snap].slice(-MAX_LIVE_HISTORY_DEPTH);
                 }
                 redoStack = [];
-                lastEditTime = isUserEditMeta || isShortcut ? 0 : now;
-                lastEditBlockPos = isUserEditMeta ? null : tr.mapping.map(oldBlockPos, -1);
+                lastEditTime = isUserEditMeta || isShortcut || isNonScrollAttrEdit ? 0 : now;
+                lastEditBlockPos =
+                  isUserEditMeta || isNonScrollAttrEdit ? null : tr.mapping.map(oldBlockPos, -1);
               } else if (isToggle && meta && "activeBlock" in meta) {
                 const isInlineOnlySwap = Boolean(meta.inlineSwap);
                 if (!isInlineOnlySwap) {
@@ -2990,6 +3180,12 @@ export const LivePreview = Extension.create<LivePreviewOptions>({
 
           const oldPluginState = livePreviewPluginKey.getState(oldState);
           const oldActive = oldPluginState?.activeBlock ?? null;
+          const isTaskToggleOnly =
+            transactions.some((t) => Boolean(t.getMeta("isTaskToggle"))) &&
+            transactions.every((t) => Boolean(t.getMeta("isTaskToggle") || !t.docChanged));
+          if (isTaskToggleOnly && (!oldActive || oldActive.originalContext !== "taskList")) {
+            return null;
+          }
           const pluginState = livePreviewPluginKey.getState(newState);
           const currentActive = pluginState?.activeBlock ?? null;
           const active = isEnabled();

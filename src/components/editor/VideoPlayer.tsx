@@ -50,6 +50,8 @@ import {
   downloadMediaFile,
 } from "./mediaContextMenuUtils";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { formatDisplayFileName } from "@/lib/fileIconUtils";
 import { useActivePipVideo, videoPipStore } from "@/lib/videoPipStore";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +74,7 @@ export interface VideoPlayerProps {
   style?: React.CSSProperties;
   autoPlay?: boolean;
   width?: number | null;
+  fitContainer?: boolean;
   selected?: boolean;
   onLoadedMetadata?: (data: { width: number; height: number; duration: number }) => void;
   onError?: () => void;
@@ -106,6 +109,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
   style,
   autoPlay = false,
   width,
+  fitContainer = false,
   selected = false,
   onLoadedMetadata,
   onError,
@@ -129,6 +133,16 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
   dataRelativeSrc,
 }) => {
   const { t } = useTranslation();
+  const appSettings = useAppSettingsSafe();
+  const showFileExtensions = appSettings?.settings?.showFileExtensions !== false;
+  const formattedTitle = title ? formatDisplayFileName(title, showFileExtensions) : title;
+
+  const onLoadedMetadataRef = useRef(onLoadedMetadata);
+  onLoadedMetadataRef.current = onLoadedMetadata;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onPipTimeUpdateRef = useRef(onPipTimeUpdate);
+  onPipTimeUpdateRef.current = onPipTimeUpdate;
 
   const originalParentRef = useRef<HTMLDivElement | null>(null);
   const playerWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -161,6 +175,8 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isControlsVisible, setIsControlsVisible] = useState(true);
   const [isSeeking, setIsSeeking] = useState(false);
+  const isSeekingRef = useRef(isSeeking);
+  isSeekingRef.current = isSeeking;
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPosition, setHoverPosition] = useState<number | null>(null);
   const [hasError, setHasError] = useState(false);
@@ -250,8 +266,8 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
       }
       if (video.videoWidth && video.videoHeight) {
         setVideoDimensions({ width: video.videoWidth, height: video.videoHeight });
-        if (onLoadedMetadata) {
-          onLoadedMetadata({
+        if (onLoadedMetadataRef.current) {
+          onLoadedMetadataRef.current({
             width: video.videoWidth,
             height: video.videoHeight,
             duration: video.duration || 0,
@@ -261,38 +277,38 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
     };
 
     const handleTimeUpdate = () => {
-      if (!isSeeking) {
+      if (!isSeekingRef.current) {
         setCurrentTime(video.currentTime);
       }
       if (video.buffered.length > 0) {
         setBufferedEnd(video.buffered.end(video.buffered.length - 1));
       }
-      if (onPipTimeUpdate) {
-        onPipTimeUpdate(video.currentTime, !video.paused);
+      if (onPipTimeUpdateRef.current) {
+        onPipTimeUpdateRef.current(video.currentTime, !video.paused);
       }
     };
 
     const handleEnded = () => {
       setIsPlaying(false);
       setIsControlsVisible(true);
-      if (onPipTimeUpdate) {
-        onPipTimeUpdate(video.currentTime, false);
+      if (onPipTimeUpdateRef.current) {
+        onPipTimeUpdateRef.current(video.currentTime, false);
       }
     };
 
     const handlePlay = () => {
       setIsPlaying(true);
       setHasStarted(true);
-      if (onPipTimeUpdate) {
-        onPipTimeUpdate(video.currentTime, true);
+      if (onPipTimeUpdateRef.current) {
+        onPipTimeUpdateRef.current(video.currentTime, true);
       }
     };
 
     const handlePause = () => {
       setIsPlaying(false);
       setIsControlsVisible(true);
-      if (onPipTimeUpdate) {
-        onPipTimeUpdate(video.currentTime, false);
+      if (onPipTimeUpdateRef.current) {
+        onPipTimeUpdateRef.current(video.currentTime, false);
       }
     };
 
@@ -300,7 +316,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
       const err = video.error;
       console.warn("VideoPlayer error loading src:", src, "code:", err?.code, "message:", err?.message);
       setHasError(true);
-      if (onError) onError();
+      if (onErrorRef.current) onErrorRef.current();
     };
 
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
@@ -339,7 +355,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
       video.removeEventListener("pause", handlePause);
       video.removeEventListener("error", handleError);
     };
-  }, [isSeeking, src, autoPlay, initialTime, onLoadedMetadata, onError, onPipTimeUpdate, initialVolume, initialMuted, initialPlaybackRate, initialLoop]);
+  }, [src, autoPlay, initialTime, initialVolume, initialMuted, initialPlaybackRate, initialLoop]);
 
   // Auto-hide controls when mouse is inactive during playback
   const resetHideTimer = useCallback(() => {
@@ -801,7 +817,10 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
     const effVideoHeight = videoDimensions?.height || activePip?.videoHeight;
     const effRatio = effVideoWidth && effVideoHeight ? effVideoWidth / effVideoHeight : 16 / 9;
     const fileNameFromSrc = (dataRelativeSrc || src || "").split("/").pop()?.split("\\").pop();
-    const displayFileName = title || (fileNameFromSrc && !fileNameFromSrc.startsWith("blob:") && !fileNameFromSrc.startsWith("data:") ? decodeURIComponent(fileNameFromSrc) : undefined);
+    const rawDisplayFileName = title || (fileNameFromSrc && !fileNameFromSrc.startsWith("blob:") && !fileNameFromSrc.startsWith("data:") ? decodeURIComponent(fileNameFromSrc) : undefined);
+    const displayFileName = rawDisplayFileName
+      ? formatDisplayFileName(rawDisplayFileName, showFileExtensions)
+      : undefined;
 
     return (
       <div
@@ -859,7 +878,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
     );
   }
 
-  // Determine computed style for draggable In-App PiP
+  // Determine computed style for draggable In-App PiP or Canvas container-fill mode
   const computedWrapperStyle: React.CSSProperties | undefined = isFullscreen
     ? undefined
     : isFloatingPip
@@ -873,13 +892,21 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
         width: "380px",
         maxWidth: "calc(100vw - 32px)",
       }
+    : fitContainer
+    ? {
+        ...style,
+        width: "100%",
+        height: "100%",
+        maxWidth: "100%",
+        maxHeight: "100%",
+      }
     : {
         ...style,
         width: width ? `${width}px` : "fit-content",
         maxWidth: "100%",
       };
 
-  const dynamicVideoRadiusCls = isFullscreen ? "!rounded-none" : "rounded-xl";
+  const dynamicVideoRadiusCls = isFullscreen || fitContainer ? "!rounded-none" : "rounded-xl";
 
   // The core player JSX
   const playerContent = (
@@ -895,7 +922,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
           style={computedWrapperStyle}
-          className={`relative inline-block max-w-full ${dynamicVideoRadiusCls} overflow-hidden border border-border/80 shadow-sm bg-muted/20 dark:bg-black select-none outline-none group/player ${
+          className={`relative ${fitContainer && !isFullscreen && !isFloatingPip ? "flex items-center justify-center w-full h-full" : "inline-block"} max-w-full ${dynamicVideoRadiusCls} overflow-hidden border border-border/80 shadow-sm bg-muted/20 dark:bg-black select-none outline-none group/player ${
         isFullscreen
           ? "!fixed !inset-0 !z-[90] !w-screen !h-screen !max-w-none !max-h-none !rounded-none !border-none !shadow-none !m-0 !p-0 flex flex-col items-center justify-center bg-black"
           : isFloatingPip
@@ -924,11 +951,11 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
                 <span
                   className="truncate text-[11px] font-medium text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] cursor-default"
                 >
-                  {title || t("editor.videoPip") || "Picture in Picture"}
+                  {formattedTitle || t("editor.videoPip") || "Picture in Picture"}
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-xs max-w-xs break-all">
-                {title || t("editor.videoPip") || "Picture in Picture"}
+                {formattedTitle || t("editor.videoPip") || "Picture in Picture"}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -984,17 +1011,19 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
       <video
         ref={videoRef}
         src={src}
-        preload="metadata"
+        preload={fitContainer ? "auto" : "metadata"}
         playsInline
         className={`!m-0 !p-0 block cursor-pointer object-contain transition-all rounded-xl ${
           isFullscreen
             ? "!w-full !h-full !max-w-full !max-h-screen !rounded-none"
             : isFloatingPip
             ? "!w-full h-auto max-h-[260px] !rounded-2xl"
+            : fitContainer
+            ? "!w-full !h-full !max-w-full !max-h-full !rounded-none"
             : "max-w-full max-h-[calc(100vh-220px)] h-auto rounded-xl"
         }`}
         style={
-          isFullscreen
+          isFullscreen || fitContainer
             ? { width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%" }
             : {
                 width: width ? `${width}px` : "auto",
@@ -1026,9 +1055,11 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
         >
           <button
             type="button"
-            className="h-12 w-12 rounded-full bg-primary text-primary-foreground shadow-md flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer border border-primary-foreground/20 focus:outline-none"
+            className={`${
+              isMini || isCompact ? "h-10 w-10" : "h-12 w-12"
+            } rounded-full bg-primary text-primary-foreground shadow-md flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer border border-primary-foreground/20 focus:outline-none`}
           >
-            <Play className="h-5 w-5 fill-current ml-0.5" />
+            <Play className={`${isMini || isCompact ? "h-4 w-4" : "h-5 w-5"} fill-current ml-0.5`} />
           </button>
         </div>
       )}
@@ -1064,13 +1095,13 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
                   type="button"
                   onClick={togglePlay}
                   className={`${
-                    isMini || isVeryCompact ? "h-6 w-6" : isCompact ? "h-6.5 w-6.5" : "h-7 w-7"
+                    isMini || isCompact ? "h-6 w-6" : "h-7 w-7"
                   } rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 focus:outline-none focus-visible:outline-none`}
                 >
                   {isPlaying ? (
-                    <Pause className={isMini || isVeryCompact ? "h-3 w-3 fill-current" : "h-3.5 w-3.5 fill-current"} />
+                    <Pause className={isMini || isCompact ? "h-3 w-3 fill-current" : "h-3.5 w-3.5 fill-current"} />
                   ) : (
-                    <Play className={isMini || isVeryCompact ? "h-3 w-3 fill-current ml-0.5" : "h-3.5 w-3.5 fill-current ml-0.5"} />
+                    <Play className={isMini || isCompact ? "h-3 w-3 fill-current ml-0.5" : "h-3.5 w-3.5 fill-current ml-0.5"} />
                   )}
                 </button>
               </TooltipTrigger>
@@ -1474,10 +1505,11 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
       {isThisVideoInPip ? (
         <div
           ref={originalParentRef}
-          className={`relative inline-block max-w-full align-middle ${className || ""}`}
+          className={`relative ${fitContainer ? "block w-full h-full" : "inline-block"} max-w-full align-middle ${className || ""}`}
           style={{
             ...style,
-            width: width ? `${width}px` : "fit-content",
+            width: fitContainer ? "100%" : width ? `${width}px` : "fit-content",
+            height: fitContainer ? "100%" : undefined,
             maxWidth: "100%",
           }}
         >
@@ -1493,9 +1525,9 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
           >
             <PictureInPicture2 className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 stroke-[1.5] text-muted-foreground/70" />
             <div className="flex flex-col items-center gap-1 text-center max-w-full px-2 overflow-hidden">
-              {title ? (
+              {formattedTitle ? (
                 <>
-                  <p className="text-xs sm:text-sm font-semibold text-foreground truncate max-w-full">{title}</p>
+                  <p className="text-xs sm:text-sm font-semibold text-foreground truncate max-w-full">{formattedTitle}</p>
                   <div className="flex items-center gap-2 text-[11px] sm:text-xs text-muted-foreground truncate max-w-full">
                     <span>{t("editor.videoPlayingInPip")}</span>
                   </div>
@@ -1532,10 +1564,11 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
         <>
           <div
             ref={originalParentRef}
-            className={`relative inline-block max-w-full align-middle ${className || ""}`}
+            className={`relative ${fitContainer ? "block w-full h-full" : "inline-block"} max-w-full align-middle ${className || ""}`}
             style={{
               ...style,
-              width: width ? `${width}px` : "fit-content",
+              width: fitContainer ? "100%" : width ? `${width}px` : "fit-content",
+              height: fitContainer ? "100%" : undefined,
               maxWidth: "100%",
             }}
           />

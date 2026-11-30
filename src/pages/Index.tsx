@@ -53,6 +53,7 @@ import { clearNoteVersionHistory, renameNoteVersionHistory } from "@/lib/version
 import { getNoteTemplateContent, getNoteTemplateMetadata, getTemplateIcon, getDefaultTemplateForExtension, replaceFirstH1InMarkdown, type NoteTemplateType } from "@/lib/templates";
 import { formatDateForFileName } from "@/lib/dateTimeFormatter";
 import { clearNoteEditorState, noteEditorStateMap } from "@/components/Editor";
+import { getNoteDisplayName } from "@/lib/fileIconUtils";
 import { getAutoFolderIconAndColor } from "@/lib/iconPacks";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
 import { setCustomFontWorkspaceHandle, loadCustomFonts } from "@/lib/customFontStore";
@@ -1511,7 +1512,7 @@ export default function Index() {
     return unlockedSessionPinsRef.current.get(noteId);
   }, []);
 
-  const normalizeNewFileOptions = (options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" }) => {
+  const normalizeNewFileOptions = (options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas" }) => {
     const raw = (options?.fileName ?? "").trim();
     const safe = raw.replace(/[\\/:*?"<>|]/g, "_");
 
@@ -1526,8 +1527,8 @@ export default function Index() {
       } else if (settings.newFilePattern === "daily") {
         baseName = `Daily-${dateStr}`;
       }
-      const desiredExt = (options?.contentFormat === "javascript" || options?.contentFormat === "js") ? "js" : options?.contentFormat === "html" ? "html" : options?.contentFormat === "css" ? "css" : options?.contentFormat === "plain" ? "txt" : options?.contentFormat === "markdown" ? "md" : defaultExt;
-      const desiredFmt = (options?.contentFormat === "javascript" || options?.contentFormat === "js") ? ("javascript" as const) : options?.contentFormat === "html" ? ("html" as const) : options?.contentFormat === "css" ? ("css" as const) : options?.contentFormat === "plain" ? ("plain" as const) : options?.contentFormat === "markdown" ? ("markdown" as const) : defaultFormat;
+      const desiredExt = options?.contentFormat === "canvas" ? "canvas" : (options?.contentFormat === "javascript" || options?.contentFormat === "js") ? "js" : options?.contentFormat === "html" ? "html" : options?.contentFormat === "css" ? "css" : options?.contentFormat === "plain" ? "txt" : options?.contentFormat === "markdown" ? "md" : defaultExt;
+      const desiredFmt = options?.contentFormat === "canvas" ? ("canvas" as const) : (options?.contentFormat === "javascript" || options?.contentFormat === "js") ? ("javascript" as const) : options?.contentFormat === "html" ? ("html" as const) : options?.contentFormat === "css" ? ("css" as const) : options?.contentFormat === "plain" ? ("plain" as const) : options?.contentFormat === "markdown" ? ("markdown" as const) : defaultFormat;
       return { fileName: `${baseName}.${desiredExt}`, contentFormat: desiredFmt };
     }
 
@@ -1536,6 +1537,9 @@ export default function Index() {
     const extFromName = dotIndex > 0 ? safe.slice(dotIndex + 1).toLowerCase() : "";
     const desiredFormat = options?.contentFormat ?? defaultFormat;
 
+    if (extFromName === "canvas") {
+      return { fileName: `${base}.canvas`, contentFormat: "canvas" as const };
+    }
     if (extFromName === "md" || extFromName === "markdown") {
       return { fileName: `${base}.md`, contentFormat: "markdown" as const };
     }
@@ -1550,6 +1554,10 @@ export default function Index() {
     }
     if (extFromName === "js" || extFromName === "javascript" || extFromName === "mjs" || extFromName === "cjs") {
       return { fileName: `${base}.${extFromName === "javascript" ? "js" : extFromName}`, contentFormat: "javascript" as const };
+    }
+
+    if (desiredFormat === "canvas") {
+      return { fileName: `${base}.canvas`, contentFormat: "canvas" as const };
     }
 
     if (desiredFormat === "markdown") {
@@ -1815,14 +1823,14 @@ export default function Index() {
       ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs",
       ".py", ".rb", ".go", ".rs", ".java", ".c", ".cpp", ".h", ".hpp", ".cs", ".php", ".swift", ".kt",
       ".html", ".htm", ".css", ".scss", ".less",
-      ".json", ".yaml", ".yml", ".toml", ".xml", ".csv", ".ini", ".cfg", ".conf", ".env",
+      ".json", ".canvas", ".yaml", ".yml", ".toml", ".xml", ".csv", ".ini", ".cfg", ".conf", ".env",
       ".sh", ".bash", ".zsh", ".fish",
       ".sql", ".r", ".scala", ".lua", ".vim",
     ]);
 
     const entries: Array<{
       fileName: string;
-      contentFormat: "plain" | "markdown" | "html" | "css" | "javascript";
+      contentFormat: "plain" | "markdown" | "html" | "css" | "javascript" | "canvas";
       fileType?: "image" | "binary";
       handle: FileSystemFileHandle;
       folderPath: string;
@@ -1891,12 +1899,12 @@ export default function Index() {
             const ext = dotIdx >= 0 ? lname.slice(dotIdx) : "";
 
             let fileType: "image" | "binary" | undefined;
-            let contentFormat: "plain" | "markdown" | "html" | "css" | "javascript" = "plain";
+            let contentFormat: "plain" | "markdown" | "html" | "css" | "javascript" | "canvas" = "plain";
 
             if (IMAGE_EXTS.has(ext)) {
               fileType = "image";
             } else if (TEXT_EXTS.has(ext)) {
-              contentFormat = ext === ".md" || ext === ".markdown" ? "markdown" : ext === ".html" || ext === ".htm" ? "html" : ext === ".css" ? "css" : (ext === ".js" || ext === ".mjs" || ext === ".cjs") ? "javascript" : "plain";
+              contentFormat = ext === ".md" || ext === ".markdown" ? "markdown" : ext === ".canvas" ? "canvas" : ext === ".html" || ext === ".htm" ? "html" : ext === ".css" ? "css" : (ext === ".js" || ext === ".mjs" || ext === ".cjs") ? "javascript" : "plain";
             } else {
               fileType = "binary";
             }
@@ -1944,7 +1952,7 @@ export default function Index() {
         content: string;
         fileName?: string;
         isLinkedFile?: boolean;
-        contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js";
+        contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas";
         folderPath?: string;
         fileType?: "image" | "binary";
         fileSize?: number;
@@ -2087,6 +2095,7 @@ export default function Index() {
     const normalizedPath = (rawPath && openedFolderPaths.includes(rawPath)) ? rawPath : "";
     const { fileName: rawDesiredFileName, contentFormat } = normalizeNewFileOptions(options);
     const desiredFileName = getUniqueFileNameInNotes(normalizedPath, rawDesiredFileName, notesRef.current);
+    const isCanvas = desiredFileName.toLowerCase().endsWith(".canvas") || contentFormat === "canvas";
     const isTxt = desiredFileName.toLowerCase().endsWith(".txt") || contentFormat === "plain";
     const isCodeOrPlain = isTxt || contentFormat === "css" || contentFormat === "javascript" || desiredFileName.endsWith(".css") || desiredFileName.endsWith(".js") || desiredFileName.endsWith(".mjs") || desiredFileName.endsWith(".cjs");
     const rawTitle = extractBaseTitleFromFileName(desiredFileName);
@@ -2100,8 +2109,8 @@ export default function Index() {
       settings.timeFormat,
       settings.iconPack
     );
-    let initialContent = options?.initialContent ?? (templateContent ? templateContent : (isCodeOrPlain ? "" : `<h1>${initialTitle}</h1>`));
-    if (options?.icon && (contentFormat === "markdown" || (!contentFormat && !isCodeOrPlain && (desiredFileName.endsWith(".md") || desiredFileName.endsWith(".markdown"))))) {
+    let initialContent = options?.initialContent ?? (templateContent ? templateContent : (isCanvas ? '{\n  "nodes": [],\n  "edges": []\n}' : isCodeOrPlain ? "" : `<h1>${initialTitle}</h1>`));
+    if (options?.icon && (contentFormat === "markdown" || (!contentFormat && !isCodeOrPlain && !isCanvas && (desiredFileName.endsWith(".md") || desiredFileName.endsWith(".markdown"))))) {
       initialContent = updateFrontmatterIcon(initialContent, options.icon, options.iconColor);
     }
 
@@ -2127,7 +2136,7 @@ export default function Index() {
         );
 
         const createdRelPath = getRelativePath(normalizedPath, desiredFileName);
-        if (options?.icon && (isCodeOrPlain || contentFormat === "html" || desiredFileName.endsWith(".html") || desiredFileName.endsWith(".htm") || desiredFileName.endsWith(".txt"))) {
+        if (options?.icon && (isCodeOrPlain || isCanvas || contentFormat === "html" || desiredFileName.endsWith(".html") || desiredFileName.endsWith(".htm") || desiredFileName.endsWith(".txt"))) {
           setFileIcon(createdRelPath, options.icon, options.iconColor);
         }
 
@@ -2193,6 +2202,7 @@ export default function Index() {
       }
 
       const fileName = await resolveUniqueFileName(targetDir, desiredFileName);
+      const isFileCanvas = fileName.toLowerCase().endsWith(".canvas") || contentFormat === "canvas";
       const isFileTxt = fileName.toLowerCase().endsWith(".txt") || contentFormat === "plain";
       const isCodeOrPlain = isFileTxt || contentFormat === "css" || contentFormat === "javascript" || fileName.endsWith(".css") || fileName.endsWith(".js") || fileName.endsWith(".mjs") || fileName.endsWith(".cjs");
       const rawFileTitle = extractBaseTitleFromFileName(fileName);
@@ -2206,12 +2216,12 @@ export default function Index() {
         settings.timeFormat,
         settings.iconPack
       );
-      let fileContent = options?.initialContent ?? (fileTemplateContent ? fileTemplateContent : (isCodeOrPlain ? "" : `<h1>${fileTitle}</h1>`));
-      if (options?.icon && (contentFormat === "markdown" || (!contentFormat && !isCodeOrPlain && (fileName.endsWith(".md") || fileName.endsWith(".markdown"))))) {
+      let fileContent = options?.initialContent ?? (fileTemplateContent ? fileTemplateContent : (isFileCanvas ? '{\n  "nodes": [],\n  "edges": []\n}' : isCodeOrPlain ? "" : `<h1>${fileTitle}</h1>`));
+      if (options?.icon && (contentFormat === "markdown" || (!contentFormat && !isCodeOrPlain && !isFileCanvas && (fileName.endsWith(".md") || fileName.endsWith(".markdown"))))) {
         fileContent = updateFrontmatterIcon(fileContent, options.icon, options.iconColor);
       }
       const relPath = getRelativePath(normalizedPath, fileName);
-      if (options?.icon && (isCodeOrPlain || contentFormat === "html" || fileName.endsWith(".html") || fileName.endsWith(".htm") || fileName.endsWith(".txt"))) {
+      if (options?.icon && (isCodeOrPlain || isFileCanvas || contentFormat === "html" || fileName.endsWith(".html") || fileName.endsWith(".htm") || fileName.endsWith(".txt"))) {
         setFileIcon(relPath, options.icon, options.iconColor);
       }
       clearDeletedRelativePath(relPath);
@@ -3771,7 +3781,7 @@ export default function Index() {
   const createNoteInFolderWithDir = async (
     targetRootDirHandle: FileSystemDirectoryHandle,
     folderPath?: string,
-    options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js"; templateType?: NoteTemplateType }
+    options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas"; templateType?: NoteTemplateType }
   ) => {
     const normalizedPath = folderPath ?? activeTabNote?.folderPath ?? "";
     const { fileName: desiredFileName, contentFormat } = normalizeNewFileOptions(options);
@@ -4889,6 +4899,7 @@ export default function Index() {
     void configure({
       enabled: settings.globalFixLanguage !== false,
       backgroundHelper: settings.backgroundFixLanguageHelper !== false,
+      switchKeyboardLayout: settings.fixLanguageSwitchKeyboard !== false,
       language: settings.language,
       labels: {
         title: t("editor.fixLanguage"),
@@ -4908,7 +4919,7 @@ export default function Index() {
       .catch((err) => {
         console.warn("Failed configuring global Fix Language shortcut:", err);
       });
-  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, settings.language, t]);
+  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, settings.fixLanguageSwitchKeyboard, settings.language, t]);
 
   useEffect(() => {
     const handleOpenSettingsEvent = (e: Event) => {
@@ -5275,7 +5286,7 @@ export default function Index() {
         openTab(newNote.id);
         toast({
           title: t("editor.duplicateTab"),
-          description: newNote.fileName || newNote.title,
+          description: getNoteDisplayName(newNote, settings.showFileExtensions !== false),
         });
       }
     },
@@ -5457,7 +5468,7 @@ export default function Index() {
         toast({
           title: t("lunoAi.insertSuccessTitle"),
           description: t("lunoAi.insertToNoteSuccess", {
-            name: targetNote.fileName || targetNote.title || "Note",
+            name: getNoteDisplayName(targetNote, settings.showFileExtensions !== false, "Note"),
           }),
         });
       }
@@ -5601,7 +5612,9 @@ export default function Index() {
     if (newNotes.length === 1) {
       toast({
         title: t("trash.title"),
-        description: t("trash.restoreSuccess", { file: newNotes[0].fileName || newNotes[0].title || "Note" }),
+        description: t("trash.restoreSuccess", {
+          file: getNoteDisplayName(newNotes[0], settings.showFileExtensions !== false, "Note"),
+        }),
       });
     } else {
       toast({
@@ -5790,7 +5803,11 @@ export default function Index() {
       moveToTrash(targetNote);
     }
 
-    const deletedFileName = targetNote.fileName || targetNote.title || t("editor.untitled");
+    const deletedFileName = getNoteDisplayName(
+      targetNote,
+      settings.showFileExtensions !== false,
+      t("editor.untitled")
+    );
     toast({
       title: t("trash.title"),
       description: t("trash.movedToTrash", { file: deletedFileName }),
@@ -5806,20 +5823,20 @@ export default function Index() {
 
   const handleCreateNote = (
     folderPath?: string,
-    options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" },
+    options?: { fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas" },
   ): Note | void => {
     void createNoteInFolder(folderPath, options);
   };
 
   const handleCreateFromHomeTemplate = async (
     templateType: NoteTemplateType,
-    explicitFormat?: "markdown" | "html" | "plain",
+    explicitFormat?: "markdown" | "html" | "plain" | "canvas",
     explicitIcon?: string,
     explicitColor?: string
   ) => {
     const isTxt = explicitFormat ? explicitFormat === "plain" : settings.defaultExtension === "txt";
-    const defaultExt = explicitFormat === "html" ? "html" : explicitFormat === "plain" ? "txt" : explicitFormat === "markdown" ? "md" : settings.defaultExtension || "md";
-    const format: "markdown" | "html" | "plain" = explicitFormat || (defaultExt === "html" ? "html" : isTxt ? "plain" : "markdown");
+    const defaultExt = explicitFormat === "canvas" ? "canvas" : explicitFormat === "html" ? "html" : explicitFormat === "plain" ? "txt" : explicitFormat === "markdown" ? "md" : settings.defaultExtension || "md";
+    const format: "markdown" | "html" | "plain" | "canvas" = explicitFormat || (defaultExt === "html" ? "html" : isTxt ? "plain" : "markdown");
     const meta = getNoteTemplateMetadata(templateType);
     const templateDef =
       TEMPLATE_DEFINITIONS.find((t) => t.type === templateType && (!explicitFormat || t.format === explicitFormat)) ||
@@ -6223,6 +6240,7 @@ export default function Index() {
             rightPanelOpen={isRight ? undefined : rightPanelOpen}
             onCloseRightPanel={isRight ? undefined : () => setRightPanelOpen(false)}
             onSelectNote={openTarget}
+            onOpenNoteSplit={(targetId) => setSplitTabId(targetId)}
             onOpenWebTab={handleOpenWebTab}
             onOpenSettings={handleOpenSettings}
             onUnlockNote={handleUnlockNote}
@@ -6475,10 +6493,11 @@ export default function Index() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {(() => {
-                const pdfName =
-                  pendingPdfTargetNote?.fileName ||
-                  pendingPdfTargetNote?.title ||
-                  "PDF";
+                const pdfName = getNoteDisplayName(
+                  pendingPdfTargetNote,
+                  settings.showFileExtensions !== false,
+                  "PDF"
+                );
                 return t("workspace.hasUnsavedChangesDoYou", { pdfName });
               })()}
             </AlertDialogDescription>

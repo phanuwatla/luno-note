@@ -10,7 +10,7 @@ export type NoteCollectionSortBy =
   | "created-asc";
 
 export type NoteCollectionViewMode = "list" | "card";
-export type NoteCollectionFilterType = "all" | "md" | "txt" | "html" | "image";
+export type NoteCollectionFilterType = "all" | "md" | "txt" | "html" | "canvas" | "image";
 
 const VALID_SORT_VALUES: readonly NoteCollectionSortBy[] = [
   "name-asc",
@@ -43,6 +43,11 @@ export function isCollectionTextNote(note: Pick<Note, "fileName" | "contentForma
   return name.endsWith(".txt") || note.contentFormat === "plain";
 }
 
+export function isCollectionCanvasNote(note: Pick<Note, "fileName" | "contentFormat">): boolean {
+  const name = (note.fileName || "").toLowerCase();
+  return name.endsWith(".canvas") || note.contentFormat === "canvas";
+}
+
 /**
  * Consistent file-type filter matching across FavoritesTabView and TagsTabView
  * (fixes prior .bmp/.avif mismatch between counts and filtered results).
@@ -52,12 +57,14 @@ export function matchesNoteFormatFilter(note: Note, filter: string): boolean {
   if (filter === "md") return isCollectionMarkdownNote(note);
   if (filter === "html") return isCollectionHtmlNote(note);
   if (filter === "txt") return isCollectionTextNote(note);
+  if (filter === "canvas") return isCollectionCanvasNote(note);
   if (filter === "image") return isCollectionImageNote(note);
   return true;
 }
 
-export function getNoteFormatBadge(note: Pick<Note, "fileName" | "fileType" | "contentFormat">): "IMG" | "HTML" | "TXT" | "MD" {
+export function getNoteFormatBadge(note: Pick<Note, "fileName" | "fileType" | "contentFormat">): "IMG" | "HTML" | "TXT" | "CANVAS" | "MD" {
   if (isCollectionImageNote(note)) return "IMG";
+  if (isCollectionCanvasNote(note)) return "CANVAS";
   if (isCollectionHtmlNote(note)) return "HTML";
   if (isCollectionTextNote(note)) return "TXT";
   return "MD";

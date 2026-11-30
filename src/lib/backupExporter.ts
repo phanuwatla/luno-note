@@ -54,7 +54,9 @@ export async function exportWorkspaceBackupZip(
     let fileName = note.fileName ? sanitizeFileName(note.fileName) : "";
     if (!fileName) {
       const ext =
-        note.contentFormat === "html"
+        note.contentFormat === "canvas"
+          ? ".canvas"
+          : note.contentFormat === "html"
           ? ".html"
           : note.contentFormat === "css"
           ? ".css"

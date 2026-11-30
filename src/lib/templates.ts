@@ -1,8 +1,14 @@
 import { formatDate, formatTime } from "./dateTimeFormatter";
 import { updateFrontmatterIcon, updateFrontmatterTags } from "./frontmatter";
+import { createEmptyCanvasJson } from "./canvas/canvasSchema";
+import { getCanvasTemplateJson, type CanvasTemplateId } from "./canvas/canvasTemplates";
 
 export type NoteTemplateType =
   | "blank"
+  | "canvas-mindmap"
+  | "canvas-kanban"
+  | "canvas-flowchart"
+  | "canvas-study"
   | "meeting"
   | "daily"
   | "project"
@@ -575,6 +581,66 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       phosphor: "phosphor:CookingPot",
     },
   },
+  "canvas-mindmap": {
+    type: "canvas-mindmap",
+    titleKey: "canvas.templateMindmapTitle",
+    defaultTitleEn: "Mind Map Canvas",
+    defaultTitleTh: "แผนผังความคิด (Mind Map)",
+    filePrefix: "MindMap",
+    icon: "lucide:GitFork",
+    iconColor: "#10b981",
+    tags: ["canvas", "mindmap"],
+    icons: {
+      lucide: "lucide:GitFork",
+      tabler: "tabler:IconGitFork",
+      phosphor: "phosphor:GitFork",
+    },
+  },
+  "canvas-kanban": {
+    type: "canvas-kanban",
+    titleKey: "canvas.templateKanbanTitle",
+    defaultTitleEn: "Kanban Board",
+    defaultTitleTh: "กระดานคัมบัง (Kanban)",
+    filePrefix: "Kanban",
+    icon: "lucide:LayoutDashboard",
+    iconColor: "#0ea5e9",
+    tags: ["canvas", "kanban"],
+    icons: {
+      lucide: "lucide:LayoutDashboard",
+      tabler: "tabler:IconLayoutGrid",
+      phosphor: "phosphor:SquaresFour",
+    },
+  },
+  "canvas-flowchart": {
+    type: "canvas-flowchart",
+    titleKey: "canvas.templateFlowchartTitle",
+    defaultTitleEn: "Process Flowchart",
+    defaultTitleTh: "ผังกระบวนการ (Flowchart)",
+    filePrefix: "Flowchart",
+    icon: "lucide:Workflow",
+    iconColor: "#f59e0b",
+    tags: ["canvas", "flowchart"],
+    icons: {
+      lucide: "lucide:Workflow",
+      tabler: "tabler:IconGitBranch",
+      phosphor: "phosphor:GitBranch",
+    },
+  },
+  "canvas-study": {
+    type: "canvas-study",
+    titleKey: "canvas.templateStudyTitle",
+    defaultTitleEn: "Study Concept Map",
+    defaultTitleTh: "แผนผังสรุปบทเรียน",
+    filePrefix: "StudyMap",
+    icon: "lucide:GraduationCap",
+    iconColor: "#8b5cf6",
+    tags: ["canvas", "study"],
+    icons: {
+      lucide: "lucide:GraduationCap",
+      tabler: "tabler:IconSchool",
+      phosphor: "phosphor:GraduationCap",
+    },
+  },
   blank: {
     type: "blank",
     titleKey: "templates.blankTitle",
@@ -625,13 +691,16 @@ export function getDefaultTemplateForExtension(
   if (name.endsWith(".css") || name === "css") {
     return "blank";
   }
+  if (name.endsWith(".canvas") || name === "canvas") {
+    return "blank";
+  }
   return settings.defaultTemplateMd || settings.defaultNoteTemplate || "blank";
 }
 
 export function getNoteTemplateContent(
   templateType: NoteTemplateType,
   lang: "en" | "th" = "en",
-  format: "markdown" | "html" | "plain" | "css" | "javascript" = "markdown",
+  format: "markdown" | "html" | "plain" | "css" | "javascript" | "canvas" = "markdown",
   dateFormat: string = "YYYY-MM-DD",
   timeFormat: string = "24h",
   iconPack: string = "lucide"
@@ -640,6 +709,19 @@ export function getNoteTemplateContent(
   const now = new Date();
   const dateStr = formatDate(now, dateFormat, lang);
   const timeStr = formatTime(now, timeFormat, lang);
+
+  // Handle Canvas (.canvas JSON Canvas 1.0)
+  if (format === "canvas") {
+    if (
+      templateType === "canvas-mindmap" ||
+      templateType === "canvas-kanban" ||
+      templateType === "canvas-flowchart" ||
+      templateType === "canvas-study"
+    ) {
+      return getCanvasTemplateJson(templateType as CanvasTemplateId, lang);
+    }
+    return createEmptyCanvasJson();
+  }
 
   // Handle JavaScript and CSS
   if (format === "javascript" || format === "css") {

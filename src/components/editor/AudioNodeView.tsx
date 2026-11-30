@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { NodeViewWrapper, NodeViewProps } from "@tiptap/react";
 import { AudioPlayer } from "./AudioPlayer";
 import { asyncDataUrlToBlobUrl } from "./ImageNodeView";
+import { extractLunoAssetPath } from "@/lib/urlUtils";
 
 export const audioLocalCache = new Map<string, string>();
 const MAX_AUDIO_CACHE = 50;
@@ -78,10 +79,7 @@ export function sanitizeAudioRelPath(raw: string): string {
   if (!raw) return "";
   let clean = raw.trim();
   if (clean.startsWith("luno-asset://")) {
-    clean = decodeURIComponent(clean.replace(/^luno-asset:\/\//, ""));
-    if (/^\/[a-zA-Z]:[\\/]/.test(clean)) {
-      clean = clean.slice(1);
-    }
+    clean = extractLunoAssetPath(clean);
   }
   try {
     clean = decodeURIComponent(clean);

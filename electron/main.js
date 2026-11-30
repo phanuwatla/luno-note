@@ -243,8 +243,16 @@ async function resolveWorkspacesFolderId(accessToken) {
   }
 }
 
-const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"]);
-const TEXT_EXTS = new Set([".md", ".markdown", ".txt", ".html", ".htm", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".json", ".css", ".scss", ".yaml", ".yml", ".xml", ".py"]);
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif", ".tif", ".tiff"]);
+const TEXT_EXTS = new Set([
+  ".md", ".markdown", ".txt", ".text", ".rtf", ".log",
+  ".html", ".htm", ".css", ".scss", ".sass", ".less",
+  ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
+  ".json", ".json5", ".canvas", ".yaml", ".yml", ".toml", ".xml", ".csv", ".tsv",
+  ".ini", ".cfg", ".conf", ".config", ".env",
+  ".py", ".rb", ".go", ".rs", ".java", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".cs", ".php", ".swift", ".kt", ".kts",
+  ".sh", ".bash", ".zsh", ".fish", ".sql", ".r", ".scala", ".lua", ".vim", ".dart", ".graphql", ".gql", ".vue", ".svelte",
+]);
 
 const IGNORED_SCAN_FOLDERS = new Set([
   "node_modules",
@@ -804,7 +812,7 @@ function scanWorkspaceTree(rootDir) {
         if (IMAGE_EXTS.has(ext)) {
           fileType = "image";
         } else if (TEXT_EXTS.has(ext) || ext === "") {
-          contentFormat = ext === ".md" || ext === ".markdown" || ext === "" ? "markdown" : ext === ".html" || ext === ".htm" ? "html" : ext === ".css" ? "css" : (ext === ".js" || ext === ".mjs" || ext === ".cjs") ? "javascript" : "plain";
+          contentFormat = ext === ".md" || ext === ".markdown" || ext === "" ? "markdown" : ext === ".canvas" ? "canvas" : ext === ".html" || ext === ".htm" ? "html" : ext === ".css" ? "css" : (ext === ".js" || ext === ".mjs" || ext === ".cjs") ? "javascript" : "plain";
           // Only read content for files <= 2MB to prevent renderer/main process blocking
           if (size <= 2 * 1024 * 1024) {
             try {
@@ -923,9 +931,33 @@ function createWindow(initialWorkspacePath = null) {
       /* ignore */
     }
 
-    // Grant microphone and audio media permissions for voice recording, as well as fullscreen permissions
+    // Grant clipboard-sanitized-write (app window only), media, and fullscreen permissions
     try {
-      session.setPermissionRequestHandler((_webContents, permission, callback) => {
+      const isTrustedAppOrigin = (rawUrl) => {
+        const target = String(rawUrl || "").trim().toLowerCase();
+        return (
+          target === "file://" ||
+          target.startsWith("file:///") ||
+          target.startsWith("http://localhost:") ||
+          target.startsWith("http://127.0.0.1:")
+        );
+      };
+
+      const isAppClipboardPermissionAllowed = (wc, originOrUrl = "") => {
+        if (wc && typeof wc.getType === "function" && wc.getType() !== "window") {
+          return false;
+        }
+        const wcUrl = wc && typeof wc.getURL === "function" ? wc.getURL() : "";
+        if (wcUrl && !isTrustedAppOrigin(wcUrl)) {
+          return false;
+        }
+        if (originOrUrl) {
+          return isTrustedAppOrigin(originOrUrl);
+        }
+        return Boolean(wcUrl && isTrustedAppOrigin(wcUrl));
+      };
+
+      session.setPermissionRequestHandler((wc, permission, callback, details) => {
         if (
           permission === "media" ||
           permission === "fullscreen" ||
@@ -934,10 +966,13 @@ function createWindow(initialWorkspacePath = null) {
         ) {
           return callback(true);
         }
+        if (permission === "clipboard-sanitized-write") {
+          return callback(isAppClipboardPermissionAllowed(wc, details?.requestingUrl || ""));
+        }
         callback(false);
       });
 
-      session.setPermissionCheckHandler((_webContents, permission) => {
+      session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
         if (
           permission === "media" ||
           permission === "fullscreen" ||
@@ -945,6 +980,9 @@ function createWindow(initialWorkspacePath = null) {
           permission === "pointerLock"
         ) {
           return true;
+        }
+        if (permission === "clipboard-sanitized-write") {
+          return isAppClipboardPermissionAllowed(wc, requestingOrigin || details?.requestingUrl || "");
         }
         return false;
       });
@@ -3571,10 +3609,13 @@ function setupIpcHandlers() {
 
   ipcMain.handle("read-file-buffer", async (event, fullPath) => {
     try {
-      if (fullPath && typeof fullPath === "string" && isPathAllowedForIpc(fullPath) && fs.existsSync(fullPath)) {
-        return await fs.promises.readFile(fullPath);
-      } else if (fullPath) {
-        console.warn("Blocked reading buffer outside allowed workspace:", fullPath);
+      if (!fullPath || typeof fullPath !== "string" || !isPathAllowedForIpc(fullPath)) {
+        if (fullPath) console.warn("Blocked reading buffer outside allowed workspace:", fullPath);
+        return null;
+      }
+      const normalized = path.normalize(fullPath);
+      if (fs.existsSync(normalized)) {
+        return await fs.promises.readFile(normalized);
       }
     } catch (err) {
       console.warn("Failed reading file buffer:", fullPath, err);
@@ -3584,11 +3625,14 @@ function setupIpcHandlers() {
 
   ipcMain.handle("read-file-base64", async (event, fullPath) => {
     try {
-      if (fullPath && typeof fullPath === "string" && isPathAllowedForIpc(fullPath) && fs.existsSync(fullPath)) {
-        const buf = await fs.promises.readFile(fullPath);
+      if (!fullPath || typeof fullPath !== "string" || !isPathAllowedForIpc(fullPath)) {
+        if (fullPath) console.warn("Blocked reading base64 outside allowed workspace:", fullPath);
+        return "";
+      }
+      const normalized = path.normalize(fullPath);
+      if (fs.existsSync(normalized)) {
+        const buf = await fs.promises.readFile(normalized);
         return buf.toString("base64");
-      } else if (fullPath) {
-        console.warn("Blocked reading base64 outside allowed workspace:", fullPath);
       }
     } catch (err) {
       console.warn("Failed reading file as base64:", fullPath, err);
@@ -3609,8 +3653,13 @@ function setupIpcHandlers() {
 
   ipcMain.handle("read-image-data-url", async (event, fullPath) => {
     try {
-      if (fullPath && typeof fullPath === "string" && isPathAllowedForIpc(fullPath) && fs.existsSync(fullPath)) {
-        const ext = path.extname(fullPath).toLowerCase();
+      if (!fullPath || typeof fullPath !== "string" || !isPathAllowedForIpc(fullPath)) {
+        if (fullPath) console.warn("Blocked reading asset data URL outside allowed workspace:", fullPath);
+        return "";
+      }
+      const normalized = path.normalize(fullPath);
+      if (fs.existsSync(normalized)) {
+        const ext = path.extname(normalized).toLowerCase();
         const mimeMap = {
           ".png": "image/png",
           ".jpg": "image/jpeg",
@@ -3621,6 +3670,8 @@ function setupIpcHandlers() {
           ".bmp": "image/bmp",
           ".ico": "image/x-icon",
           ".avif": "image/avif",
+          ".tif": "image/tiff",
+          ".tiff": "image/tiff",
           ".mp4": "video/mp4",
           ".m4v": "video/mp4",
           ".webm": "video/webm",
@@ -3644,7 +3695,7 @@ function setupIpcHandlers() {
           ".otf": "font/otf",
         };
         const mimeType = mimeMap[ext] || "application/octet-stream";
-        const buffer = await fs.promises.readFile(fullPath);
+        const buffer = await fs.promises.readFile(normalized);
         return `data:${mimeType};base64,${buffer.toString("base64")}`;
       }
     } catch (err) {
@@ -4154,8 +4205,34 @@ function setupIpcHandlers() {
     return true;
   });
 
-  ipcMain.handle("get-native-keyboard-language", async () => {
+  ipcMain.handle("get-native-keyboard-language", async (event) => {
+    const senderWin = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+    if (systemFixLanguageManager && typeof systemFixLanguageManager.getKeyboardLanguage === "function") {
+      try {
+        const liveLang = await systemFixLanguageManager.getKeyboardLanguage(senderWin);
+        if (liveLang === "th" || liveLang === "en") {
+          currentNativeKeyboardLang = liveLang;
+          return liveLang;
+        }
+      } catch {
+        /* fallback to cached currentNativeKeyboardLang */
+      }
+    }
     return currentNativeKeyboardLang;
+  });
+
+  ipcMain.handle("switch-keyboard-layout", async (event, targetLang) => {
+    if (targetLang !== "th" && targetLang !== "en") return false;
+    if (!systemFixLanguageManager) return false;
+    const senderWin = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+    const switched = await systemFixLanguageManager.switchKeyboardLayout(targetLang, senderWin);
+    if (switched) {
+      currentNativeKeyboardLang = targetLang;
+      if (senderWin && !senderWin.isDestroyed()) {
+        senderWin.webContents.send("native-keyboard-language-changed", targetLang);
+      }
+    }
+    return switched;
   });
 
   const defaultFixLanguageStatus = () => ({
@@ -4167,6 +4244,7 @@ function setupIpcHandlers() {
     backgroundHelperEnabled: false,
     backgroundHelperRunning: false,
     backgroundHelperAutoStart: false,
+    switchKeyboardLayout: false,
     mode: "disabled",
   });
 
@@ -4700,21 +4778,159 @@ app.whenReady().then(() => {
     sourceExePath: sourceHelperExe,
     lunoAppPath: app.isPackaged ? process.execPath : "",
     lunoPid: process.pid,
+    onKeyboardLanguageChanged: (lang, targetWin) => {
+      if (lang !== "th" && lang !== "en") return;
+      currentNativeKeyboardLang = lang;
+      if (targetWin && !targetWin.isDestroyed()) {
+        targetWin.webContents.send("native-keyboard-language-changed", lang);
+        return;
+      }
+      BrowserWindow.getAllWindows().forEach((w) => {
+        if (!w.isDestroyed()) {
+          w.webContents.send("native-keyboard-language-changed", lang);
+        }
+      });
+    },
   });
   try {
-    protocol.handle("luno-asset", (request) => {
+    const assetMimeTypes = {
+      ".mp4": "video/mp4",
+      ".m4v": "video/mp4",
+      ".mov": "video/quicktime",
+      ".webm": "video/webm",
+      ".mkv": "video/x-matroska",
+      ".avi": "video/x-msvideo",
+      ".ogv": "video/ogg",
+      ".mp3": "audio/mpeg",
+      ".wav": "audio/wav",
+      ".ogg": "audio/ogg",
+      ".opus": "audio/ogg",
+      ".m4a": "audio/mp4",
+      ".aac": "audio/aac",
+      ".flac": "audio/flac",
+      ".pdf": "application/pdf",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".gif": "image/gif",
+      ".webp": "image/webp",
+      ".svg": "image/svg+xml",
+    };
+
+    const createNodeFileWebStream = (filePath, start, end) => {
+      const stream = fs.createReadStream(filePath, { start, end });
+      return new ReadableStream({
+        start(controller) {
+          stream.on("data", (chunk) => {
+            try {
+              controller.enqueue(chunk);
+            } catch {
+              stream.destroy();
+            }
+          });
+          stream.on("end", () => {
+            try {
+              controller.close();
+            } catch {}
+          });
+          stream.on("error", (streamErr) => {
+            try {
+              controller.error(streamErr);
+            } catch {}
+          });
+        },
+        cancel() {
+          stream.destroy();
+        },
+      });
+    };
+
+    protocol.handle("luno-asset", async (request) => {
       try {
-        const rawPath = request.url.replace(/^luno-asset:\/\//, "");
+        let rawPath = request.url.replace(/^luno-asset:\/\//i, "");
+        if (/^local\//i.test(rawPath)) {
+          rawPath = rawPath.slice("local".length);
+        }
         let decodedPath = decodeURIComponent(rawPath);
         if (/^\/[a-zA-Z]:[\\/]/.test(decodedPath)) {
           decodedPath = decodedPath.slice(1);
+        } else if (process.platform === "win32" && /^[a-zA-Z]\/.+/.test(decodedPath)) {
+          // Recover Windows drive letters if Chromium normalized a triple-slash standard URL into `c/...`
+          decodedPath = `${decodedPath[0].toUpperCase()}:${decodedPath.slice(1)}`;
         }
         if (!isPathAllowedForIpc(decodedPath)) {
           console.warn("Blocked luno-asset access outside workspace:", decodedPath);
           return new Response("Forbidden", { status: 403 });
         }
-        const fileUrl = url.pathToFileURL(decodedPath).toString();
-        return net.fetch(fileUrl);
+        const normPath = path.normalize(decodedPath);
+        let stat;
+        try {
+          stat = await fs.promises.stat(normPath);
+        } catch {
+          return new Response("Not Found", { status: 404 });
+        }
+        if (!stat.isFile()) {
+          return new Response("Not Found", { status: 404 });
+        }
+
+        const totalSize = stat.size;
+        const ext = path.extname(normPath).toLowerCase();
+        const contentType = assetMimeTypes[ext] || "application/octet-stream";
+        const rangeHeader = request.headers.get("range");
+
+        if (rangeHeader) {
+          const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+          if (!match) {
+            return new Response("Range Not Satisfiable", {
+              status: 416,
+              headers: { "Content-Range": `bytes */${totalSize}` },
+            });
+          }
+          let start = match[1] ? Number.parseInt(match[1], 10) : 0;
+          let end = match[2] ? Number.parseInt(match[2], 10) : totalSize - 1;
+          if (!match[1] && match[2]) {
+            const suffixLen = Number.parseInt(match[2], 10);
+            start = Math.max(0, totalSize - suffixLen);
+            end = totalSize - 1;
+          }
+          if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
+            return new Response("Range Not Satisfiable", {
+              status: 416,
+              headers: { "Content-Range": `bytes */${totalSize}` },
+            });
+          }
+          end = Math.min(end, totalSize - 1);
+          const chunkSize = end - start + 1;
+          return new Response(createNodeFileWebStream(normPath, start, end), {
+            status: 206,
+            headers: {
+              "Content-Type": contentType,
+              "Content-Length": String(chunkSize),
+              "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+              "Accept-Ranges": "bytes",
+            },
+          });
+        }
+
+        if (totalSize === 0) {
+          return new Response(new Uint8Array(0), {
+            status: 200,
+            headers: {
+              "Content-Type": contentType,
+              "Content-Length": "0",
+              "Accept-Ranges": "bytes",
+            },
+          });
+        }
+
+        return new Response(createNodeFileWebStream(normPath, 0, totalSize - 1), {
+          status: 200,
+          headers: {
+            "Content-Type": contentType,
+            "Content-Length": String(totalSize),
+            "Accept-Ranges": "bytes",
+          },
+        });
       } catch (err) {
         console.warn("Failed resolving luno-asset URL:", request.url, err);
         return new Response("Not Found", { status: 404 });
@@ -4728,7 +4944,7 @@ app.whenReady().then(() => {
     try {
       app.setAboutPanelOptions({
         applicationName: "Luno Note",
-        applicationVersion: app.getVersion ? app.getVersion() : "1.5.0",
+        applicationVersion: app.getVersion ? app.getVersion() : "1.6.0",
         copyright: "Copyright © 2026 phanuwatla",
         authors: ["phanuwatla"],
         website: "https://github.com/phanuwatla",
@@ -4747,6 +4963,9 @@ app.whenReady().then(() => {
     systemFixLanguageManager?.attachWindowMessageHook(window);
   });
 
+  const canvasWebviewIds = new Set();
+  const pendingWebviewCanvasFlags = new Map();
+
   app.on("web-contents-created", (event, contents) => {
     try {
       const ua = contents.userAgent;
@@ -4758,7 +4977,7 @@ app.whenReady().then(() => {
       /* ignore */
     }
 
-    contents.on("will-attach-webview", (_waEvent, webPreferences) => {
+    contents.on("will-attach-webview", (_waEvent, webPreferences, params) => {
       delete webPreferences.preload;
       delete webPreferences.preloadURL;
       webPreferences.nodeIntegration = false;
@@ -4767,12 +4986,38 @@ app.whenReady().then(() => {
       webPreferences.contextIsolation = true;
       webPreferences.allowRunningInsecureContent = false;
       webPreferences.plugins = true;
+
+      const queue = pendingWebviewCanvasFlags.get(contents.id) || [];
+      queue.push(
+        Boolean(
+          params &&
+            typeof params.webpreferences === "string" &&
+            params.webpreferences.includes("lunoCanvasPreview=1")
+        )
+      );
+      pendingWebviewCanvasFlags.set(contents.id, queue);
+    });
+
+    contents.on("did-attach-webview", (_daEvent, guestContents) => {
+      const queue = pendingWebviewCanvasFlags.get(contents.id);
+      const isCanvasWebview = queue && queue.length > 0 ? Boolean(queue.shift()) : false;
+      if (queue && queue.length === 0) {
+        pendingWebviewCanvasFlags.delete(contents.id);
+      }
+      if (!guestContents) return;
+      if (isCanvasWebview) {
+        canvasWebviewIds.add(guestContents.id);
+        guestContents.once("destroyed", () => {
+          canvasWebviewIds.delete(guestContents.id);
+        });
+      } else {
+        try {
+          guestContents.setZoomFactor(0.9);
+        } catch {}
+      }
     });
 
     if (contents.getType() === "webview") {
-      try {
-        contents.setZoomFactor(0.9);
-      } catch {}
       systemFixLanguageManager?.attachWebViewShortcut(contents);
 
       const isSensitiveWebUrl = (rawUrl) => {
@@ -4835,24 +5080,28 @@ app.whenReady().then(() => {
       });
 
       contents.on("did-start-navigation", () => {
+        if (canvasWebviewIds.has(contents.id)) return;
         try {
           contents.setZoomFactor(0.9);
         } catch {}
       });
 
       contents.on("did-navigate", () => {
+        if (canvasWebviewIds.has(contents.id)) return;
         try {
           contents.setZoomFactor(0.9);
         } catch {}
       });
 
       contents.on("did-frame-finish-load", () => {
+        if (canvasWebviewIds.has(contents.id)) return;
         try {
           contents.setZoomFactor(0.9);
         } catch {}
       });
 
       contents.on("dom-ready", () => {
+        if (canvasWebviewIds.has(contents.id)) return;
         try {
           contents.setZoomFactor(0.9);
         } catch {}

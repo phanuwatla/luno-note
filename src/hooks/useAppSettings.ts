@@ -1,6 +1,11 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { MotionConfig } from "framer-motion";
 import type { IconPackId } from "@/lib/iconPacks";
+import {
+  KEYBOARD_LANGUAGE_SYNC_EVENT,
+  setFixLanguageSwitchKeyboardEnabled,
+} from "@/lib/fixLanguageSystem";
+import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 
 export type AppTheme =
   | "emerald"
@@ -719,6 +724,7 @@ export interface AppSettings {
   defaultTemplateHtml: "blank" | "basic-website" | "landing-page" | "portfolio" | "blog" | "dashboard" | "meeting" | "daily" | "project" | "todo" | "study" | "bug";
   autoFolderIcons: boolean;
   showFileIcons: boolean;
+  showFileExtensions: boolean;
 
   // Appearance Settings
   interfaceScale: number;
@@ -744,6 +750,7 @@ export interface AppSettings {
   wrongLanguageSuggestion: boolean;
   globalFixLanguage: boolean;
   backgroundFixLanguageHelper: boolean;
+  fixLanguageSwitchKeyboard: boolean;
   smartTypography: boolean;
   enableSlashCommand: boolean;
   toggleHeading: boolean;
@@ -894,6 +901,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultTemplateHtml: "blank",
   autoFolderIcons: true,
   showFileIcons: true,
+  showFileExtensions: true,
 
   interfaceScale: 100,
   iconPack: "lucide",
@@ -917,6 +925,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wrongLanguageSuggestion: true,
   globalFixLanguage: true,
   backgroundFixLanguageHelper: true,
+  fixLanguageSwitchKeyboard: true,
   smartTypography: true,
   enableSlashCommand: true,
   toggleHeading: true,
@@ -986,6 +995,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
 
   const showToolbar = raw?.showToolbar !== false;
   const showFileIcons = raw?.showFileIcons !== false;
+  const showFileExtensions = raw?.showFileExtensions !== false;
   const showWordCount = raw?.showWordCount !== false;
   const autoPairBrackets = raw?.autoPairBrackets !== false;
   const showCodeLineNumbers = raw?.showCodeLineNumbers === true;
@@ -1136,6 +1146,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     defaultTemplateHtml,
     autoFolderIcons: raw?.autoFolderIcons !== false,
     showFileIcons,
+    showFileExtensions,
 
     interfaceScale,
     appLayout,
@@ -1160,6 +1171,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     wrongLanguageSuggestion: raw?.wrongLanguageSuggestion !== undefined ? Boolean(raw.wrongLanguageSuggestion) : DEFAULT_SETTINGS.wrongLanguageSuggestion,
     globalFixLanguage: raw?.globalFixLanguage !== undefined ? Boolean(raw.globalFixLanguage) : DEFAULT_SETTINGS.globalFixLanguage,
     backgroundFixLanguageHelper: raw?.backgroundFixLanguageHelper !== undefined ? Boolean(raw.backgroundFixLanguageHelper) : DEFAULT_SETTINGS.backgroundFixLanguageHelper,
+    fixLanguageSwitchKeyboard: raw?.fixLanguageSwitchKeyboard !== undefined ? Boolean(raw.fixLanguageSwitchKeyboard) : DEFAULT_SETTINGS.fixLanguageSwitchKeyboard,
     smartTypography: raw?.smartTypography !== undefined ? Boolean(raw.smartTypography) : DEFAULT_SETTINGS.smartTypography,
     enableSlashCommand: raw?.enableSlashCommand !== undefined ? Boolean(raw.enableSlashCommand) : DEFAULT_SETTINGS.enableSlashCommand,
     toggleHeading: raw?.toggleHeading !== undefined ? Boolean(raw.toggleHeading) : ((raw as any)?.foldHeading !== undefined ? Boolean((raw as any).foldHeading) : DEFAULT_SETTINGS.toggleHeading),
@@ -1188,7 +1200,7 @@ function loadSettings(): AppSettings {
 }
 
 function saveSettings(settings: AppSettings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  safeSetLocalStorageItem(STORAGE_KEY, JSON.stringify(settings), { critical: true });
 }
 
 /**
@@ -1325,7 +1337,19 @@ function KeyboardLanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let isDisposed = false;
     let lastToggleTime = 0;
+    let nativeEventSeq = 0;
+    const electronAPI = window.electronAPI;
+    const isWindowsPlatform =
+      typeof navigator !== "undefined" &&
+      /Windows|Win32|Win64/i.test(`${navigator.userAgent || ""} ${navigator.platform || ""}`);
+    const hasNativeWinTracking = Boolean(
+      isWindowsPlatform &&
+        electronAPI?.onNativeKeyboardLanguageChanged &&
+        electronAPI?.getNativeKeyboardLanguage,
+    );
+
     const triggerToggle = () => {
       const now = Date.now();
       if (now - lastToggleTime < 200) return;
@@ -1336,39 +1360,40 @@ function KeyboardLanguageProvider({ children }: { children: ReactNode }) {
     const handleSwitchKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
 
-      // 1. ตัวหนอน (Grave Accent / Backquote / ~ / ` / KeyCode 192 / Windows IME toggle)
-      if (
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        (e.code === "Backquote" ||
-          e.key === "`" ||
-          e.key === "~" ||
-          e.keyCode === 192 ||
-          (e as any).which === 192 ||
-          (e.code === "Backquote" && (e.key === "Process" || e.key === "Unidentified" || e.key === "Dead")))
-      ) {
-        if (e.type === "keyup" && e.key !== "Process" && e.key !== "Unidentified" && e.key !== "Dead") {
+      // On Windows Electron, native WM_INPUTLANGCHANGE + LunoFixLang.exe provide
+      // authoritative OS layout tracking; blind JS toggling on Backquote/Meta would
+      // double-toggle on `~` switches and falsely flip on Markdown backticks.
+      if (!hasNativeWinTracking) {
+        // 1. ตัวหนอน (Grave Accent / Backquote / ~ / ` / KeyCode 192 / Windows IME toggle)
+        if (
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.metaKey &&
+          (e.code === "Backquote" ||
+            e.key === "`" ||
+            e.key === "~" ||
+            e.keyCode === 192 ||
+            (e as unknown as { which?: number }).which === 192 ||
+            (e.code === "Backquote" && (e.key === "Process" || e.key === "Unidentified" || e.key === "Dead")))
+        ) {
+          if (e.type === "keyup" && e.key !== "Process" && e.key !== "Unidentified" && e.key !== "Dead") {
+            return;
+          }
+          triggerToggle();
           return;
         }
-        triggerToggle();
-        return;
+
+        // 2. Win + Spacebar
+        if (
+          (e.metaKey || e.code === "OSLeft" || e.code === "OSRight" || e.key === "Meta") &&
+          (e.code === "Space" || e.key === " " || e.keyCode === 32)
+        ) {
+          triggerToggle();
+          return;
+        }
       }
 
-      // 2. Win + Spacebar
-      if (
-        (e.metaKey || e.code === "OSLeft" || e.code === "OSRight" || e.key === "Meta") &&
-        (e.code === "Space" || e.key === " " || e.keyCode === 32)
-      ) {
-        triggerToggle();
-        return;
-      }
-      if (e.metaKey && e.code === "Space") {
-        triggerToggle();
-        return;
-      }
-
-      // 3. Real-time key character detection
+      // 3. Real-time key character detection (idempotent single-key fallback)
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key && e.key.length === 1) {
         if (/[\u0E00-\u0E7F]/.test(e.key)) {
           setKeyboardLanguageState("th");
@@ -1380,8 +1405,15 @@ function KeyboardLanguageProvider({ children }: { children: ReactNode }) {
 
     const handleInputChar = (e: Event) => {
       const inputEvent = e as InputEvent;
+      if (
+        inputEvent.inputType === "insertFromPaste" ||
+        inputEvent.inputType === "insertFromDrop" ||
+        inputEvent.inputType === "insertReplacementText"
+      ) {
+        return;
+      }
       const data = inputEvent.data;
-      if (data && data.length > 0) {
+      if (data && data.length === 1) {
         if (/[\u0E00-\u0E7F]/.test(data)) {
           setKeyboardLanguageState("th");
         } else if (/[A-Za-z`~]/.test(data)) {
@@ -1395,37 +1427,56 @@ function KeyboardLanguageProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeinput", handleInputChar, true);
     window.addEventListener("input", handleInputChar, true);
 
-    const electronAPI = window.electronAPI;
+    const syncFromNative = () => {
+      if (!electronAPI?.getNativeKeyboardLanguage) return;
+      const reqSeq = nativeEventSeq;
+      Promise.resolve(electronAPI.getNativeKeyboardLanguage())
+        .then((lang: string) => {
+          if (isDisposed || nativeEventSeq > reqSeq) return;
+          if (lang === "th" || lang === "en") {
+            setKeyboardLanguageState(lang);
+          }
+        })
+        .catch(() => {
+          // Ignore transient IPC query failure
+        });
+    };
+
     let unsubNative: (() => void) | undefined;
     if (electronAPI?.onNativeKeyboardLanguageChanged) {
       unsubNative = electronAPI.onNativeKeyboardLanguageChanged((lang: string) => {
+        if (isDisposed) return;
         if (lang === "th" || lang === "en") {
-          setKeyboardLanguageState(lang);
-        }
-      });
-      electronAPI.getNativeKeyboardLanguage?.().then((lang: string) => {
-        if (lang === "th" || lang === "en") {
+          nativeEventSeq += 1;
           setKeyboardLanguageState(lang);
         }
       });
     }
+    syncFromNative();
 
     const handleFocus = () => {
-      electronAPI?.getNativeKeyboardLanguage?.().then((lang: string) => {
-        if (lang === "th" || lang === "en") {
-          setKeyboardLanguageState(lang);
-        }
-      });
+      syncFromNative();
+    };
+
+    const handleSyncKeyboardLanguage = (event: Event) => {
+      const lang = (event as CustomEvent<{ lang?: string }>).detail?.lang;
+      if (lang === "th" || lang === "en") {
+        nativeEventSeq += 1;
+        setKeyboardLanguageState(lang);
+      }
     };
 
     window.addEventListener("focus", handleFocus);
+    window.addEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, handleSyncKeyboardLanguage);
 
     return () => {
+      isDisposed = true;
       window.removeEventListener("keydown", handleSwitchKey, true);
       window.removeEventListener("keyup", handleSwitchKey, true);
       window.removeEventListener("beforeinput", handleInputChar, true);
       window.removeEventListener("input", handleInputChar, true);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, handleSyncKeyboardLanguage);
       if (typeof unsubNative === "function") {
         unsubNative();
       }
@@ -1802,6 +1853,10 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       document.documentElement.classList.remove("reduce-motion");
     }
   }, [settings.enableAnimations]);
+
+  useEffect(() => {
+    setFixLanguageSwitchKeyboardEnabled(settings.fixLanguageSwitchKeyboard !== false);
+  }, [settings.fixLanguageSwitchKeyboard]);
 
   const value = useMemo(
     () => ({

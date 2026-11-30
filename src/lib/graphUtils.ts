@@ -38,6 +38,7 @@ export const AUDIO_EXTENSIONS_REGEX = /\.(mp3|wav|ogg|m4a|aac|flac|wma|aiff|opus
 export const ATTACHMENT_EXTENSIONS_REGEX = /\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz)(?:[?#].*)?$/i;
 
 import { isAudioMedia, isVideoMedia } from "./webmClassifier";
+import { extractCanvasLinkedTargets } from "./canvas/canvasSchema";
 
 export function isImageSource(src?: string): boolean {
   if (!src || typeof src !== "string") return false;
@@ -50,7 +51,9 @@ export function isImageSource(src?: string): boolean {
   return IMAGE_EXTENSIONS_REGEX.test(trimmed);
 }
 
-export function isVideoSource(src?: string, meta?: any): boolean {
+type MediaMeta = { contentFormat?: string; fileType?: string; fileName?: string; title?: string } | null;
+
+export function isVideoSource(src?: string, meta?: MediaMeta): boolean {
   if (!src || typeof src !== "string") return false;
   const trimmed = src.trim();
   if (trimmed.startsWith("data:video/")) return true;
@@ -58,7 +61,7 @@ export function isVideoSource(src?: string, meta?: any): boolean {
   return isVideoMedia(trimmed, meta);
 }
 
-export function isAudioSource(src?: string, meta?: any): boolean {
+export function isAudioSource(src?: string, meta?: MediaMeta): boolean {
   if (!src || typeof src !== "string") return false;
   const trimmed = src.trim();
   if (trimmed.startsWith("data:audio/")) return true;
@@ -405,7 +408,7 @@ export function isMarkdownFile(n: Note): boolean {
     n.fileType === "image" ||
     n.fileType === "binary" ||
     n.id.startsWith("web:") ||
-    (n as any).isFolder
+    Boolean((n as Note & { isFolder?: boolean }).isFolder)
   ) {
     return false;
   }
@@ -416,17 +419,33 @@ export function isMarkdownFile(n: Note): boolean {
   return n.contentFormat === "markdown" && !!n.title && n.title !== "Untitled";
 }
 
+export function isCanvasGraphFile(n: Note): boolean {
+  if (!n || !n.id) return false;
+  if (
+    isSystemOrWebTab(n.id) ||
+    n.fileType === "image" ||
+    n.fileType === "binary" ||
+    n.id.startsWith("web:") ||
+    Boolean((n as Note & { isFolder?: boolean }).isFolder)
+  ) {
+    return false;
+  }
+  if (n.contentFormat === "canvas") return true;
+  const fileName = (n.fileName || "").toLowerCase();
+  return fileName.endsWith(".canvas");
+}
+
 /**
  * Builds the complete graph data (nodes and edges) from the list of workspace notes,
- * including markdown notes and inserted media nodes (images, videos, audio, attachments).
+ * including markdown notes, infinite canvases, and inserted media nodes (images, videos, audio, attachments).
  */
 export function buildNoteGraph(notes: Note[]): NoteGraphData {
-  const eligibleNotes = notes.filter(isMarkdownFile);
+  const eligibleNotes = notes.filter((n) => isMarkdownFile(n) || isCanvasGraphFile(n));
 
   const nodeMap = new Map<string, GraphNode>();
   const mediaNodesMap = new Map<string, GraphNode>();
 
-  // 1. Add eligible markdown notes
+  // 1. Add eligible markdown and canvas notes
   eligibleNotes.forEach((n) => {
     const title = n.title || n.fileName || "Untitled";
     const label = (n.fileName || n.title || "Untitled").replace(/\.[^/.]+$/, "");
@@ -451,9 +470,15 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
   const edges: GraphEdge[] = [];
   const edgeSet = new Set<string>();
 
-  // 2. Link markdown notes to other markdown notes
+  // 2. Link notes and canvases to referenced workspace notes
   eligibleNotes.forEach((note) => {
-    const rawTargets = extractNoteLinks(note.content);
+    const canvasTargets =
+      isCanvasGraphFile(note) && !(note.isLocked && !note.isDecrypted)
+        ? extractCanvasLinkedTargets(note.content)
+        : null;
+    const rawTargets = canvasTargets
+      ? [...canvasTargets.wikilinks, ...canvasTargets.files]
+      : extractNoteLinks(note.content);
     rawTargets.forEach((target) => {
       const targetId = resolveLinkedNoteId(target, eligibleNotes);
       if (targetId && targetId !== note.id && nodeMap.has(targetId)) {
@@ -480,7 +505,20 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
     });
 
     // 3. Extract and link inserted media from this note (images, videos, audio, files)
-    const mediaLinks = extractNoteMediaLinks(note.content);
+    const mediaLinks = canvasTargets
+      ? canvasTargets.files
+          .filter((filePath) => !resolveLinkedNoteId(filePath, eligibleNotes))
+          .map((filePath) => ({
+            src: filePath,
+            mediaType: isImageSource(filePath)
+              ? ("image" as const)
+              : isAudioMedia(filePath)
+              ? ("audio" as const)
+              : isVideoMedia(filePath)
+              ? ("video" as const)
+              : ("file" as const),
+          }))
+      : extractNoteMediaLinks(note.content);
     mediaLinks.forEach((media) => {
       const resolved = resolveLinkedMediaNote(media.src, notes);
 
@@ -684,9 +722,15 @@ let cachedWordSegmenter: { segment: (input: string) => Iterable<{ segment: strin
 
 function getWordSegmenter() {
   if (cachedWordSegmenter !== undefined) return cachedWordSegmenter;
-  if (typeof Intl !== "undefined" && (Intl as any).Segmenter) {
+  const intlWithSegmenter = Intl as typeof Intl & {
+    Segmenter?: new (
+      locale?: string,
+      opts?: { granularity?: string }
+    ) => { segment: (input: string) => Iterable<{ segment: string }> };
+  };
+  if (typeof Intl !== "undefined" && intlWithSegmenter.Segmenter) {
     try {
-      cachedWordSegmenter = new (Intl as any).Segmenter(undefined, { granularity: "word" });
+      cachedWordSegmenter = new intlWithSegmenter.Segmenter(undefined, { granularity: "word" });
       return cachedWordSegmenter;
     } catch {
       cachedWordSegmenter = null;

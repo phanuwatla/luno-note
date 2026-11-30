@@ -1,6 +1,7 @@
 // ============================================================================
 // Inko PDF SDK Bridge & Luno Note Design System Synchronizer
 // ============================================================================
+import { MAX_LOCAL_PDF_SIDECAR_CHARS, safeSetLocalStorageItem } from "./storageUtils";
 
 export type InkoTool =
   | 'select'
@@ -1050,20 +1051,35 @@ export async function savePdfAnnotationSidecar(params: {
 
   const jsonString = JSON.stringify(payload, null, 2);
   const { resolvedFilePath, resolvedFolderPath, candidatePaths } = await resolveSidecarPaths(params);
+  const primarySidecarPath = candidatePaths[0] || getElectronSidecarPath(resolvedFilePath, resolvedFolderPath);
 
-  // 1. Always save to localStorage for instant access across candidate keys
+  // 1. Save ONE canonical entry in localStorage (clean up legacy secondary duplicate keys)
   if (typeof window !== 'undefined') {
     const candidateKeys = getCandidateSidecarStorageKeys({
       ...params,
       filePath: resolvedFilePath || params.filePath,
       folderPath: resolvedFolderPath ?? params.folderPath,
     });
-    for (const storageKey of candidateKeys) {
+    const primaryStorageKey = candidateKeys[0];
+    for (const staleKey of candidateKeys.slice(1)) {
       try {
-        window.localStorage.setItem(storageKey, jsonString);
+        window.localStorage.removeItem(staleKey);
       } catch {
-        // Ignore quota errors
+        /* ignore */
       }
+    }
+    if (primaryStorageKey) {
+      const shouldCompactLocal = jsonString.length > MAX_LOCAL_PDF_SIDECAR_CHARS;
+      const localJsonString = shouldCompactLocal
+        ? JSON.stringify({
+            ...payload,
+            history: Array.isArray(payload.history) ? payload.history.slice(0, 1) : [],
+          })
+        : jsonString;
+      const maxLocalChars = primarySidecarPath
+        ? MAX_LOCAL_PDF_SIDECAR_CHARS * 2
+        : MAX_LOCAL_PDF_SIDECAR_CHARS * 4;
+      safeSetLocalStorageItem(primaryStorageKey, localJsonString, { maxEntryChars: maxLocalChars });
     }
 
     if (params.bookmarks !== undefined) {
@@ -1073,18 +1089,21 @@ export async function savePdfAnnotationSidecar(params: {
         filePath: resolvedFilePath || params.filePath,
         folderPath: resolvedFolderPath ?? params.folderPath,
       });
-      for (const bmKey of bmKeys) {
+      const primaryBmKey = bmKeys[0];
+      for (const staleBmKey of bmKeys.slice(1)) {
         try {
-          window.localStorage.setItem(bmKey, bmString);
+          window.localStorage.removeItem(staleBmKey);
         } catch {
-          // Ignore quota errors
+          /* ignore */
         }
+      }
+      if (primaryBmKey) {
+        safeSetLocalStorageItem(primaryBmKey, bmString);
       }
     }
   }
 
-  // 2. Also save to .luno/pdf-annotations/<file>.inko.json on Electron if path is available
-  const primarySidecarPath = candidatePaths[0] || getElectronSidecarPath(resolvedFilePath, resolvedFolderPath);
+  // 2. Also save full sidecar to .luno/pdf-annotations/<file>.inko.json on Electron if path is available
   if (primarySidecarPath && typeof window !== 'undefined' && window.electronAPI?.writeFileContent) {
     try {
       await window.electronAPI.writeFileContent({

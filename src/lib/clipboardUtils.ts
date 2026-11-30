@@ -39,12 +39,15 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       textArea.style.opacity = "0";
       textArea.setAttribute("readonly", "");
       document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      const success = document.execCommand("copy");
-      document.body.removeChild(textArea);
-      if (success) {
-        return true;
+      try {
+        textArea.focus();
+        textArea.select();
+        const success = document.execCommand("copy");
+        if (success) {
+          return true;
+        }
+      } finally {
+        document.body.removeChild(textArea);
       }
     } catch (fallbackErr) {
       console.warn("document.execCommand('copy') failed:", fallbackErr);

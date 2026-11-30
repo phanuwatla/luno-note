@@ -10,7 +10,8 @@ import { toast } from '@/hooks/use-toast';
 import { ExternalLink, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageLoader } from '@/components/shared/PageLoader';
-import { useAppSettings } from '@/hooks/useAppSettings';
+import { DEFAULT_SETTINGS, useAppSettingsSafe } from '@/hooks/useAppSettings';
+import { formatDisplayFileName } from '@/lib/fileIconUtils';
 import { translate } from '@/translation/translate';
 import { getToolbarIcon } from '@/lib/iconPacks';
 import { saveVersionSnapshot } from '@/lib/versionHistoryStorage';
@@ -354,7 +355,9 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
 
     const isThai = language === 'th';
     const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language || 'en', key, vars), [language]);
-    const { settings } = useAppSettings();
+    const appSettings = useAppSettingsSafe();
+    const settings = appSettings?.settings ?? DEFAULT_SETTINGS;
+    const displayFileName = formatDisplayFileName(fileName, settings.showFileExtensions !== false);
     const iconPack = settings.iconPack;
     const FileTextIcon = getToolbarIcon('fileText', iconPack, FileText);
     const ExternalLinkIcon = getToolbarIcon('externalLink', iconPack, ExternalLink);
@@ -1553,7 +1556,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
         {(isLoadingSource || (!isPdfLoaded && !displayError)) && (
           <PageLoader
             className="absolute inset-0 z-10"
-            title={fileName}
+            title={displayFileName}
             description={[
               t("pdfEditor.pdfDocument"),
               fileSize != null ? formatBytes(fileSize) : null,
@@ -1572,7 +1575,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
                 <FileTextIcon className="h-6 w-6 text-destructive" />
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-sm font-semibold text-foreground">{fileName}</h3>
+                <h3 className="text-sm font-semibold text-foreground">{displayFileName}</h3>
                 <p className="text-xs text-muted-foreground break-words">{displayError}</p>
               </div>
               {onOpenExternal && filePath && (

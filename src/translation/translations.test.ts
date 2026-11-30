@@ -232,6 +232,7 @@ describe("Translation Dictionary Integrity", () => {
       "lib/wrongLanguageDetector.ts",
       "lib/templates.ts",
       "lib/templateDefinitions.ts",
+      "lib/canvas/canvasTemplates.ts",
       "lib/tips.ts",
       "lib/welcomeNote.ts",
       "lib/iconPacks.ts",

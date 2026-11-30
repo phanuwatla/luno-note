@@ -1,3 +1,35 @@
+## Release Notes - Luno Note v1.6.0
+
+### Overview
+Luno Note version 1.6.0 introduces the **Luno Infinite Canvas (`.canvas`)** visual workspace for spatial thinking, diagrams, mind maps, and live document/web embeds, alongside a **Global Show File Extensions Toggle**, a **Unified Status Bar Zoom Control**, **System Fix Language Auto-Keyboard Layout Switching**, **HTTP 206 Byte-Range Media Seeking**, **Quota-Resilient Local Storage**, and **Scroll-Stable Editor Enhancements**.
+
+### Key Improvements & New Features
+
+#### 1. Luno Infinite Canvas (`.canvas`)
+- **Spatial Workspaces & JSON Canvas 1.0**: Pan-and-zoom infinite canvas stored in standard `.canvas` JSON format with structured `luno` metadata for grid modes (`dots`, `lines`, `none`), snap-to-grid, shapes, and strokes.
+- **Rich Node & Ink Tooling**: Create Text cards, Sticky notes, 12 Basic & Flowchart SVG shapes, Group frames, directional edges with editable labels, freehand Pen/Highlighter/Eraser strokes, and live interactive Workspace File cards (Markdown, Code, PDF, DOCX, Images, Audio, Video + Lightbox) and Web Link preview cards.
+- **Full Workspace Integration**: Includes Minimap navigation, RightPanel Outline/Properties/Backlinks inspector, 4 starter Canvas templates, SVG & 2x PNG export, plus Search, Quick Switcher, Favorites, Tags, Relations Graph links, and Trash filtering.
+
+#### 2. Global Show File Extensions Toggle (`showFileExtensions`)
+- **Clean Note Titles or Explicit Filenames**: Toggle file extension display across the Sidebar, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Note viewer, PDF/Web viewers, Media Pickers, and AI context without modifying filenames on disk.
+
+#### 3. Auto-Switch System Keyboard Layout & Live Win32 Layout Sync
+- **Seamless Wrong-Language Recovery**: Built-in `LunoFixLang` Win32 helper converts mistyped Thai/English text system-wide and can automatically switch the active Windows keyboard layout so typing continues smoothly without manual `Alt+Shift` / `Win+Space` toggling.
+
+#### 4. Unified Status Zoom Control (`StatusZoomControl`)
+- **Consistent Precision Across Views**: Shared accessible `ZoomOut | % Preset Dropdown | ZoomIn` component unified across the Rich-Text Editor, Relations Graph, and Web Viewer right panel.
+
+#### 5. Stability, Media Seeking & Storage Resilience
+- **Scroll-Stable Editing**: Eliminates scroll/focus jumps on Undo/Redo, Task Item clicks, and tab transitions, and adds a clean Share Link copy action.
+- **HTTP 206 Media Byte-Range Streaming**: Supports partial byte-range requests over `luno-asset://` for instant MP4/WebM/MP3 seeking and large media playback.
+- **4-Tier Quota Eviction**: Prevents `localStorage` QuotaExceeded crashes by safely evicting disposable caches across four prioritized tiers.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.0.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.5.0
 
 ### Overview

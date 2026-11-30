@@ -33,7 +33,8 @@ import { copyToClipboard } from "@/lib/clipboardUtils";
 import type { Note } from "@/hooks/useNotes";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
-import { useAppSettings } from "@/hooks/useAppSettings";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { getNoteDisplayName } from "@/lib/fileIconUtils";
 import { isSensitiveWebUrl, openExternalUrl } from "@/lib/urlUtils";
 
 function NoteFileIcon({ note, className = "h-4 w-4" }: { note: Note; className?: string }) {
@@ -119,6 +120,8 @@ export default function WebViewerView({
   isSplit = false,
 }: WebViewerViewProps) {
   const { t, language } = useTranslation();
+  const appSettings = useAppSettingsSafe();
+  const settings = appSettings?.settings;
   const isTh = language === "th";
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [currentUrl, setCurrentUrl] = useState(initialUrl || "https://www.google.com");
@@ -849,7 +852,7 @@ export default function WebViewerView({
                     className="w-56 max-h-72 overflow-y-auto no-scrollbar"
                   >
                     {activeNotes.map((note) => {
-                      const displayName = note.fileName || note.title || (t("editor.untitled"));
+                      const displayName = getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"));
                       return (
                         <DropdownMenuItem
                           key={note.id}

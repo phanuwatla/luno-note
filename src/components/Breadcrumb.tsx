@@ -5,7 +5,7 @@ import type { Note } from "@/hooks/useNotes";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { getToolbarIcon, renderCustomIcon, IconPack } from "@/lib/iconPacks";
-import { getDefaultFileIconKey } from "@/lib/fileIconUtils";
+import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import lunoLogo from "@/assets/luno-logo.png";
 import {
@@ -162,7 +162,7 @@ function BreadcrumbTreeView({
   };
 
   const renderNoteItem = (note: Note, depth: number) => {
-    const fileName = note.fileName || note.title?.trim() || t("editor.untitled");
+    const fileName = getNoteDisplayName(note, settings.showFileExtensions !== false, t("editor.untitled"));
     const isActive = activeNoteId === note.id;
     const isMarkdownNote = note.fileName
       ? note.fileName.endsWith(".md") || note.fileName.endsWith(".markdown")
@@ -300,7 +300,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
     segmentItems.push({ label: part, path: cumulativePath });
   });
 
-  const fileName = note.fileName || note.title?.trim() || t("editor.untitled");
+  const fileName = getNoteDisplayName(note, settings.showFileExtensions !== false, t("editor.untitled"));
 
   const isSplitPane = paneId !== "main";
 

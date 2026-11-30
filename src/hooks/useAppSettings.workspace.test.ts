@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import type { ElectronAPI } from "@/vite-env";
 import {
   DEFAULT_SETTINGS,
   sanitizeWorkspaceSettingsPayload,
@@ -41,7 +42,8 @@ describe("useAppSettings - Workspace Settings Isolation", () => {
 
   it("saveWorkspaceSettings does not write userName into Electron .luno/settings.json", async () => {
     const writeFileContentMock = vi.fn().mockResolvedValue(true);
-    (window as any).electronAPI = {
+    const winWithElectron = window as unknown as { electronAPI?: Partial<ElectronAPI> };
+    winWithElectron.electronAPI = {
       getSavedWorkspace: vi.fn().mockResolvedValue({
         folderPath: "C:/Users/LENOVO/Documents/TestWorkspace",
       }),
@@ -63,11 +65,12 @@ describe("useAppSettings - Workspace Settings Isolation", () => {
     expect(savedJson.userName).toBeUndefined();
     expect("userName" in savedJson).toBe(false);
 
-    delete (window as any).electronAPI;
+    delete winWithElectron.electronAPI;
   });
 
   it("loadWorkspaceSettings strips userName when reading from Electron workspace", async () => {
-    (window as any).electronAPI = {
+    const winWithElectron = window as unknown as { electronAPI?: Partial<ElectronAPI> };
+    winWithElectron.electronAPI = {
       getSavedWorkspace: vi.fn().mockResolvedValue({
         folderPath: "C:/Users/LENOVO/Documents/TestWorkspace",
       }),
@@ -87,7 +90,7 @@ describe("useAppSettings - Workspace Settings Isolation", () => {
     expect(loaded?.userName).toBeUndefined();
     expect("userName" in (loaded || {})).toBe(false);
 
-    delete (window as any).electronAPI;
+    delete winWithElectron.electronAPI;
   });
 
   it("resetSettings preserves userName and personal credentials while restoring general settings to default", () => {
@@ -186,5 +189,79 @@ describe("useAppSettings - Workspace Settings Isolation", () => {
     expect(result.current.settings.fileIcons?.["Other/readme.txt"]).toEqual({
       icon: "lucide:book",
     });
+  });
+
+  it("updateSetting recovers automatically from QuotaExceededError when bloated caches fill localStorage", () => {
+    const store = new Map<string, string>();
+    // Simulate a small origin quota where initial settings + stale backup nearly fill 100%
+    const initialSettings = JSON.stringify({ ...DEFAULT_SETTINGS, theme: "emerald" });
+    const maxChars = initialSettings.length + 500;
+    const totalChars = () =>
+      Array.from(store.entries()).reduce((sum, [k, v]) => sum + k.length + v.length, 0);
+
+    const quotaStorage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear() {
+        store.clear();
+      },
+      getItem(key: string) {
+        return store.has(key) ? store.get(key)! : null;
+      },
+      key(index: number) {
+        return Array.from(store.keys())[index] ?? null;
+      },
+      removeItem(key: string) {
+        store.delete(key);
+      },
+      setItem(key: string, value: string) {
+        const prev = store.has(key) ? key.length + store.get(key)!.length : 0;
+        const nextTotal = totalChars() - prev + key.length + String(value).length;
+        if (nextTotal > maxChars) {
+          throw new DOMException(
+            `Failed to execute 'setItem' on 'Storage': Setting the value of '${key}' exceeded the quota.`,
+            "QuotaExceededError",
+          );
+        }
+        store.set(key, String(value));
+      },
+    };
+
+    const originalStorage = window.localStorage;
+    Object.defineProperty(window, "localStorage", {
+      value: quotaStorage,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // Seed initial settings plus heavy stale backup pushing storage right to maxChars
+      quotaStorage.setItem("notes-app-settings", initialSettings);
+      const remaining = maxChars - totalChars() - 35;
+      quotaStorage.setItem("luno_backup_bloated", "x".repeat(Math.max(100, remaining)));
+
+      const { result } = renderHook(() => useAppSettings(), {
+        wrapper: AppSettingsProvider,
+      });
+
+      const longUserName = "Alice_" + "Z".repeat(200);
+      expect(() => {
+        act(() => {
+          result.current.updateSetting("userName", longUserName);
+        });
+      }).not.toThrow();
+
+      expect(result.current.settings.userName).toBe(longUserName);
+      const persisted = JSON.parse(quotaStorage.getItem("notes-app-settings") || "{}");
+      expect(persisted.userName).toBe(longUserName);
+      expect(quotaStorage.getItem("luno_backup_bloated")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "localStorage", {
+        value: originalStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });

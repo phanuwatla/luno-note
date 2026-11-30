@@ -6,8 +6,8 @@ export interface TemplateItemDef {
   titleTh: string;
   descEn: string;
   descTh: string;
-  format: "markdown" | "html" | "plain";
-  formatExt: "md" | "html" | "txt";
+  format: "markdown" | "html" | "plain" | "canvas";
+  formatExt: "md" | "html" | "txt" | "canvas";
   category: "work" | "daily" | "web" | "study" | "dev" | "general";
   icon: string;
   color?: string;
@@ -23,6 +23,55 @@ export const TEMPLATE_CATEGORIES = [
 ] as const;
 
 export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
+  // 0. Canvas (.canvas)
+  {
+    type: "canvas-mindmap",
+    titleEn: "Mind Map Canvas",
+    titleTh: "แผนผังความคิด (Mind Map)",
+    descEn: "Branching central idea board with connected nodes",
+    descTh: "กระดานแตกแขนงไอเดียจากหัวข้อหลักพร้อมเส้นเชื่อมโยง",
+    format: "canvas",
+    formatExt: "canvas",
+    category: "daily",
+    icon: "lucide:GitFork",
+    color: "#10b981",
+  },
+  {
+    type: "canvas-kanban",
+    titleEn: "Kanban Board",
+    titleTh: "กระดานคัมบัง (Kanban)",
+    descEn: "Organize tasks across To Do, In Progress, and Done groups",
+    descTh: "จัดกลุ่มงานเป็นคอลัมน์รอดำเนินการ กำลังทำ และเสร็จแล้ว",
+    format: "canvas",
+    formatExt: "canvas",
+    category: "work",
+    icon: "lucide:LayoutDashboard",
+    color: "#0ea5e9",
+  },
+  {
+    type: "canvas-flowchart",
+    titleEn: "Process Flowchart",
+    titleTh: "ผังกระบวนการ (Flowchart)",
+    descEn: "Visual decision flow with labeled orthogonal connectors",
+    descTh: "ผังขั้นตอนการทำงานและการตัดสินใจพร้อมเส้นเชื่อมมีป้ายกำกับ",
+    format: "canvas",
+    formatExt: "canvas",
+    category: "dev",
+    icon: "lucide:Workflow",
+    color: "#f59e0b",
+  },
+  {
+    type: "canvas-study",
+    titleEn: "Study Concept Map",
+    titleTh: "แผนผังสรุปบทเรียน",
+    descEn: "Visual Cornell cues, detailed notes, and summary board",
+    descTh: "กระดานสรุปบทเรียนแบบจัดกลุ่มคำถาม เนื้อหา และข้อสรุป",
+    format: "canvas",
+    formatExt: "canvas",
+    category: "study",
+    icon: "lucide:GraduationCap",
+    color: "#8b5cf6",
+  },
   // 1. Markdown (.md)
   {
     type: "daily",
@@ -488,7 +537,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
 
 export interface PendingTemplatePreview {
   type: string;
-  format?: "markdown" | "html" | "plain";
+  format?: "markdown" | "html" | "plain" | "canvas";
   formatExt?: string;
 }
 

@@ -18,6 +18,7 @@ import VideoPlayer from "./VideoPlayer";
 import AudioPlayer from "./AudioPlayer";
 import { isAudioMedia } from "@/lib/webmClassifier";
 import { useActivePipVideo } from "@/lib/videoPipStore";
+import { extractLunoAssetPath } from "@/lib/urlUtils";
 
 export const videoLocalCache = new Map<string, string>();
 const MAX_VIDEO_CACHE = 60;
@@ -26,6 +27,16 @@ const origVideoDelete = videoLocalCache.delete.bind(videoLocalCache);
 
 // Shared in-flight resolution promises to prevent multiple instances from racing and reading the disk simultaneously
 const pendingVideoResolutions = new Map<string, Promise<string | null>>();
+
+function isBlobUrlReferencedInDom(url: string): boolean {
+  if (typeof document === "undefined" || !url.startsWith("blob:")) return false;
+  const mediaElements = document.querySelectorAll("video, audio");
+  for (let i = 0; i < mediaElements.length; i++) {
+    const el = mediaElements[i] as HTMLMediaElement;
+    if (el.src === url || el.currentSrc === url) return true;
+  }
+  return false;
+}
 
 videoLocalCache.set = function (key: string, value: string) {
   const existing = videoLocalCache.get(key);
@@ -37,7 +48,7 @@ videoLocalCache.set = function (key: string, value: string) {
         break;
       }
     }
-    if (!stillReferenced) {
+    if (!stillReferenced && !isBlobUrlReferencedInDom(existing)) {
       try { URL.revokeObjectURL(existing); } catch { /* ignore */ }
     }
   }
@@ -54,7 +65,7 @@ videoLocalCache.set = function (key: string, value: string) {
             break;
           }
         }
-        if (!stillReferenced) {
+        if (!stillReferenced && !isBlobUrlReferencedInDom(oldVal)) {
           try { URL.revokeObjectURL(oldVal); } catch { /* ignore */ }
         }
       }
@@ -74,7 +85,7 @@ videoLocalCache.delete = function (key: string) {
         break;
       }
     }
-    if (!stillReferenced) {
+    if (!stillReferenced && !isBlobUrlReferencedInDom(existing)) {
       try { URL.revokeObjectURL(existing); } catch { /* ignore */ }
     }
   }
@@ -95,10 +106,7 @@ export function sanitizeVideoRelPath(raw: string): string {
   if (!raw) return "";
   let clean = raw.trim();
   if (clean.startsWith("luno-asset://")) {
-    clean = decodeURIComponent(clean.replace(/^luno-asset:\/\//, ""));
-    if (/^\/[a-zA-Z]:[\\/]/.test(clean)) {
-      clean = clean.slice(1);
-    }
+    clean = extractLunoAssetPath(clean);
   }
   try {
     clean = decodeURIComponent(clean);

@@ -147,14 +147,14 @@ export type OpenFolderPending = {
   kind: "file" | "folder";
   fileName?: string;
   initialName?: string;
-  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js";
+  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas";
   folderName?: string;
 };
 
 export type CreateNoteOptions = {
   fileName?: string;
   initialName?: string;
-  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js";
+  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas";
   initialContent?: string;
   icon?: string;
   iconColor?: string;

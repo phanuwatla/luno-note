@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { isSensitiveWebUrl, openExternalUrl } from "./urlUtils";
+import {
+  isSensitiveWebUrl,
+  openExternalUrl,
+  buildLunoAssetUrl,
+  extractLunoAssetPath,
+} from "./urlUtils";
 
 describe("urlUtils - isSensitiveWebUrl", () => {
   it("identifies Google AI Studio as sensitive", () => {
@@ -45,7 +50,10 @@ describe("urlUtils - isSensitiveWebUrl", () => {
 });
 
 describe("urlUtils - openExternalUrl", () => {
-  const originalElectron = (window as any).electronAPI;
+  const winWithElectron = window as unknown as {
+    electronAPI?: { openExternal?: (url: string) => Promise<boolean> };
+  };
+  const originalElectron = winWithElectron.electronAPI;
   const originalOpen = window.open;
 
   beforeEach(() => {
@@ -53,24 +61,46 @@ describe("urlUtils - openExternalUrl", () => {
   });
 
   afterEach(() => {
-    (window as any).electronAPI = originalElectron;
+    winWithElectron.electronAPI = originalElectron;
     window.open = originalOpen;
   });
 
   it("calls electronAPI.openExternal when available", () => {
     const mockOpenExternal = vi.fn().mockResolvedValue(true);
-    (window as any).electronAPI = { openExternal: mockOpenExternal };
+    winWithElectron.electronAPI = { openExternal: mockOpenExternal };
 
     openExternalUrl("https://aistudio.google.com/app/apikey");
     expect(mockOpenExternal).toHaveBeenCalledWith("https://aistudio.google.com/app/apikey");
   });
 
   it("falls back to window.open when electronAPI is absent", () => {
-    delete (window as any).electronAPI;
+    delete winWithElectron.electronAPI;
     const mockWindowOpen = vi.fn();
     window.open = mockWindowOpen;
 
     openExternalUrl("https://aistudio.google.com/app/apikey");
     expect(mockWindowOpen).toHaveBeenCalledWith("https://aistudio.google.com/app/apikey", "_blank", "noopener,noreferrer");
+  });
+});
+
+describe("urlUtils - luno-asset URL helpers", () => {
+  it("encodes workspace asset URLs with local host so Windows drive colons are preserved by Chromium GURL", () => {
+    const winUrl = buildLunoAssetUrl("C:\\Users\\LENOVO\\phanuwatla's workspace\\Testing Files\\video 1#final?.mp4");
+    expect(winUrl).toBe(
+      "luno-asset://local/C:/Users/LENOVO/phanuwatla's%20workspace/Testing%20Files/video%201%23final%3F.mp4"
+    );
+    expect(new URL(winUrl).host).toBe("local");
+    expect(extractLunoAssetPath(winUrl)).toBe(
+      "C:/Users/LENOVO/phanuwatla's workspace/Testing Files/video 1#final?.mp4"
+    );
+
+    const posixUrl = buildLunoAssetUrl("/Users/alice/notes/clip.mp4");
+    expect(posixUrl).toBe("luno-asset://local/Users/alice/notes/clip.mp4");
+    expect(extractLunoAssetPath(posixUrl)).toBe("/Users/alice/notes/clip.mp4");
+  });
+
+  it("extracts paths from legacy triple-slash luno-asset URLs", () => {
+    expect(extractLunoAssetPath("luno-asset:///C:/workspace/clip%201.mp4")).toBe("C:/workspace/clip 1.mp4");
+    expect(extractLunoAssetPath("luno-asset:///Users/alice/clip.mp4")).toBe("/Users/alice/clip.mp4");
   });
 });

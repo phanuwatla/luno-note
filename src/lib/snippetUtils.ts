@@ -1,6 +1,7 @@
 import { translate } from "@/translation/translate";
 import { parseFrontmatterAndTags } from "./frontmatter";
 import { isEncryptedNote } from "./noteCrypto";
+import { extractCanvasSearchableText, summarizeCanvasDocument } from "./canvas/canvasSchema";
 import type { Note } from "@/hooks/useNotes";
 
 /**
@@ -29,7 +30,7 @@ export function stripHtmlAndMarkdown(content?: string): string {
   text = text.replace(/<script[\s\S]*?<\/script>/gi, " ");
 
   // 3. Strip all HTML tags (<span ...>, <div>, <p>, <b>, <br/>, etc.)
-  text = text.replace(/<\/?[a-zA-Z0-9\-]+(\s+[^>]*?)?\/?>/gi, " ");
+  text = text.replace(/<\/?[a-zA-Z0-9-]+(\s+[^>]*?)?\/?>/gi, " ");
   text = text.replace(/<[^>]+>/g, " ");
 
   // 4. Decode HTML entities
@@ -84,6 +85,17 @@ export function getNotePreviewSnippet(note: Note, maxLength = 160, isTh = false)
   if (!note) return "";
   if (note.fileType === "image") return translate(isTh ? "th" : "en", "snippets.imageFile");
   if (!note.content || (note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content)) return "";
+
+  const isCanvas = note.contentFormat === "canvas" || Boolean(note.fileName?.toLowerCase().endsWith(".canvas"));
+  if (isCanvas) {
+    const extracted = extractCanvasSearchableText(note.content).replace(/\s+/g, " ").trim();
+    if (extracted) return extracted.slice(0, maxLength);
+    const summary = summarizeCanvasDocument(note.content);
+    return translate(isTh ? "th" : "en", "canvas.summarySnippet", {
+      nodes: summary.nodeCount,
+      edges: summary.edgeCount,
+    });
+  }
 
   const clean = stripHtmlAndMarkdown(note.content);
   return clean.slice(0, maxLength);

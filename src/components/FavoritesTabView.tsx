@@ -36,7 +36,7 @@ import { getNotePreviewSnippet } from "@/lib/snippetUtils";
 import { getTagColorClass } from "@/lib/tagColors";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
-import { getDefaultFileIconKey } from "@/lib/fileIconUtils";
+import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
@@ -45,6 +45,7 @@ import {
   isCollectionMarkdownNote,
   isCollectionHtmlNote,
   isCollectionTextNote,
+  isCollectionCanvasNote,
   isCollectionImageNote,
   matchesNoteFormatFilter,
   getNoteFormatBadge,
@@ -169,9 +170,10 @@ export default function FavoritesTabView({
       { id: "md", label: "Markdown" },
       { id: "html", label: "HTML" },
       { id: "txt", label: t("favorites.text") },
+      { id: "canvas", label: t("canvas.label") },
       { id: "image", label: t("favorites.images") },
     ],
-    [isTh]
+    [t]
   );
 
   const categoryCounts = useMemo(() => {
@@ -180,6 +182,7 @@ export default function FavoritesTabView({
       md: 0,
       html: 0,
       txt: 0,
+      canvas: 0,
       image: 0,
     };
 
@@ -187,6 +190,7 @@ export default function FavoritesTabView({
       if (isCollectionMarkdownNote(note)) counts.md++;
       if (isCollectionHtmlNote(note)) counts.html++;
       if (isCollectionTextNote(note)) counts.txt++;
+      if (isCollectionCanvasNote(note)) counts.canvas++;
       if (isCollectionImageNote(note)) counts.image++;
     });
 
@@ -222,12 +226,9 @@ export default function FavoritesTabView({
           {/* 1. Header Section */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <Star className="h-6 w-6 text-amber-500 fill-amber-500 shrink-0" />
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                  {t("favorites.favorites")}
-                </h1>
-              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                {t("favorites.favorites")}
+              </h1>
               <p className="text-xs text-muted-foreground">
                 {t("favorites.quicklyAccessYourPinnedAnd")}
               </p>
@@ -588,7 +589,7 @@ export default function FavoritesTabView({
                             <div className="min-w-0 flex-1 overflow-hidden">
                               <div className="flex items-center gap-1.5 truncate">
                                 <span className="font-semibold text-foreground text-xs truncate group-hover:text-primary transition-colors">
-                                  {note.fileName || note.title || t("editor.untitled")}
+                                  {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                                 </span>
                                 {displayTags && displayTags.length > 0 &&
                                   displayTags.slice(0, 3).map((tag, idx) => (
@@ -711,7 +712,7 @@ export default function FavoritesTabView({
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                   {renderNoteIcon(note, "h-4 w-4")}
                                   <span className="font-semibold text-xs text-foreground group-hover:text-primary transition-colors truncate">
-                                    {note.fileName || note.title || t("editor.untitled")}
+                                    {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                                   </span>
                                 </div>
 

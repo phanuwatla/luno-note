@@ -57,7 +57,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
-import { getDefaultFileIconKey } from "@/lib/fileIconUtils";
+import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
@@ -101,7 +101,7 @@ export default function TagsTabView({
 
   const [query, setQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string>("all");
-  const [filterType, setFilterType] = useState<"all" | "md" | "txt" | "html" | "image">("all");
+  const [filterType, setFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "image">("all");
   const [sortBy, handleSortChange] = usePersistedCollectionSort(TAGS_SORT_STORAGE_KEY);
   const [viewMode, handleViewModeChange] = usePersistedCollectionViewMode(TAGS_VIEW_MODE_STORAGE_KEY);
 
@@ -285,12 +285,9 @@ export default function TagsTabView({
           {/* 1. Header Section */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <TagIcon className="h-6 w-6 text-primary shrink-0" />
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                  {t("tags.tags")}
-                </h1>
-              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                {t("tags.tags")}
+              </h1>
               <p className="text-xs text-muted-foreground">
                 {t("tags.browseFilterAndOrganizeYour")}
               </p>
@@ -397,6 +394,17 @@ export default function TagsTabView({
                         {filterType === "html" && <Check className="h-4 w-4 text-primary stroke-[2.5]" />}
                       </span>
                       <span>{t("trash.filterHtml")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setFilterType("canvas")}
+                      className={`py-1.5 px-3 rounded-lg flex items-center gap-2.5 cursor-pointer text-[13px] ${
+                        filterType === "canvas" ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : "text-foreground hover:bg-primary/[0.08] hover:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
+                      }`}
+                    >
+                      <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                        {filterType === "canvas" && <Check className="h-4 w-4 text-primary stroke-[2.5]" />}
+                      </span>
+                      <span>{t("canvas.label")}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => setFilterType("image")}
@@ -711,7 +719,7 @@ export default function TagsTabView({
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <div className="flex items-center gap-1.5 truncate">
                               <span className="font-semibold text-foreground text-xs truncate group-hover:text-primary transition-colors">
-                                {note.fileName || note.title || t("editor.untitled")}
+                                {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                               </span>
                               {displayTags && displayTags.length > 0 &&
                                 displayTags.slice(0, 3).map((tag, idx) => (
@@ -839,7 +847,7 @@ export default function TagsTabView({
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               {renderNoteIcon(note, "h-4 w-4")}
                               <span className="font-semibold text-xs text-foreground group-hover:text-primary transition-colors truncate">
-                                {note.fileName || note.title || t("editor.untitled")}
+                                {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                               </span>
                             </div>
 

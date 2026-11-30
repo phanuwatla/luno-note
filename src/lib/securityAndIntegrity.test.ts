@@ -96,12 +96,12 @@ describe("Security & Data Integrity Regression Guards", () => {
       geminiApiKey: "AIza-secret-key",
       googleDriveClientId: "client-id-secret",
       ollamaBaseUrl: "http://192.168.1.50:11434",
-    } as any);
+    } as Parameters<typeof sanitizeWorkspaceSettingsPayload>[0] & { ollamaBaseUrl?: string }) as Record<string, unknown>;
 
-    expect((payload as any).userName).toBeUndefined();
-    expect((payload as any).geminiApiKey).toBeUndefined();
-    expect((payload as any).googleDriveClientId).toBeUndefined();
-    expect((payload as any).ollamaBaseUrl).toBeUndefined();
+    expect(payload.userName).toBeUndefined();
+    expect(payload.geminiApiKey).toBeUndefined();
+    expect(payload.googleDriveClientId).toBeUndefined();
+    expect(payload.ollamaBaseUrl).toBeUndefined();
     expect(payload.theme).toBe("emerald");
   });
 
@@ -164,6 +164,8 @@ describe("Security & Data Integrity Regression Guards", () => {
     expect(mainJs).toContain("isAllowedWorkspaceRoot");
     expect(mainJs).toContain("oauthState");
     expect(mainJs).toContain("queryState !== oauthState");
+    expect(mainJs).toContain("if (/^local\\//i.test(rawPath))");
+    expect(mainJs).toContain('if (!fullPath || typeof fullPath !== "string" || !isPathAllowedForIpc(fullPath))');
 
     const mainTsxPath = path.resolve(process.cwd(), "src/main.tsx");
     const mainTsx = fs.readFileSync(mainTsxPath, "utf8");
@@ -186,5 +188,23 @@ describe("Security & Data Integrity Regression Guards", () => {
     expect(pkg.devDependencies?.electron).toBeDefined();
     expect(pkg.devDependencies?.vite).toBeDefined();
     expect(pkg.devDependencies?.vitest).toBeDefined();
+  });
+
+  it("LN-SEC-02: JSON Canvas parser rejects dangerous protocols & traversal paths and escapes SVG exports", async () => {
+    const schema = await import("./canvas/canvasSchema");
+    const exporter = await import("./canvas/canvasExporter");
+
+    expect(schema.sanitizeCanvasLinkUrl("javascript:alert(1)")).toBe("");
+    expect(schema.sanitizeCanvasLinkUrl("data:text/html,<script>1</script>")).toBe("");
+    expect(schema.sanitizeCanvasLinkUrl("https://luno.example/page")).toBe("https://luno.example/page");
+    expect(schema.sanitizeCanvasColor("red; background-image: url(evil)")).toBeUndefined();
+    expect(schema.sanitizeCanvasFilePath("../../../etc/passwd")).toBe("");
+
+    const svg = exporter.generateCanvasSvg({
+      nodes: [{ id: "1", type: "text", x: 0, y: 0, width: 200, height: 100, text: '<img src=x onerror="alert(1)">' }],
+      edges: [],
+    });
+    expect(svg).not.toContain("<img");
+    expect(svg).toContain("&lt;img");
   });
 });

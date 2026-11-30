@@ -35,13 +35,14 @@ import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { NOTE_TEMPLATE_METADATA, getTemplateIcon, type NoteTemplateType } from "@/lib/templates";
 import { isVirtualTab } from "@/lib/systemTabs";
+import { getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 
 interface HomeViewProps {
   notes: Note[];
   onOpenNote: (noteId: string) => void;
   onCreateWithTemplate?: (
     templateType: NoteTemplateType,
-    format?: "markdown" | "html" | "plain",
+    format?: "markdown" | "html" | "plain" | "canvas",
     templateIcon?: string,
     templateColor?: string
   ) => void;
@@ -551,7 +552,7 @@ export default function HomeView({
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {note.title?.trim() || note.fileName || (t("editor.untitled"))}
+                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                         </span>
                         {tags.map((tag) => (
                           <span
@@ -628,7 +629,7 @@ export default function HomeView({
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {note.title?.trim() || note.fileName || (t("editor.untitled"))}
+                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                         </span>
                         {tags.map((tag) => (
                           <span

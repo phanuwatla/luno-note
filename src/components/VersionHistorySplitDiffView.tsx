@@ -83,10 +83,10 @@ export default function VersionHistorySplitDiffView({
     const fn = (targetNote?.fileName || version.title || "").toLowerCase();
     if (fn.endsWith(".css") || targetNote?.contentFormat === "css" || snapshotFormat === "css") return "css";
     if (fn.endsWith(".html") || fn.endsWith(".htm") || targetNote?.contentFormat === "html" || snapshotFormat === "html") return "html";
-    if (fn.endsWith(".txt") || targetNote?.contentFormat === "plain" || snapshotFormat === "plain") return "plain";
+    if (fn.endsWith(".txt") || fn.endsWith(".canvas") || targetNote?.contentFormat === "plain" || targetNote?.contentFormat === "canvas" || snapshotFormat === "plain" || snapshotFormat === "canvas") return "plain";
     if (snapshotFormat === "markdown" || targetNote?.contentFormat === "markdown") return "markdown";
     const resolved = resolveNoteContentFormat(targetNote);
-    return resolved === "javascript" ? "plain" : resolved;
+    return resolved === "javascript" || resolved === "canvas" ? "plain" : resolved;
   };
 
   const historicalFormat = useMemo(

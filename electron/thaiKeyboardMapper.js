@@ -51,6 +51,46 @@ function swapKeyboardLayout(text) {
   return result;
 }
 
+/**
+ * Determines the intended target keyboard layout ("th" or "en") after swapping
+ * mistyped characters from `originalText` to `convertedText`.
+ */
+function detectSwappedTargetLanguage(originalText, convertedText) {
+  if (!originalText) return null;
+  const swapped = convertedText !== undefined ? convertedText : swapKeyboardLayout(originalText);
+  if (!swapped || swapped === originalText) return null;
+
+  let toThCount = 0;
+  let toEnCount = 0;
+  for (const ch of originalText) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0e01 && code <= 0x0e5b && TH_TO_EN_MAP[ch] !== undefined) {
+      toEnCount++;
+    } else if (EN_TO_TH_MAP[ch] !== undefined) {
+      toThCount++;
+    }
+  }
+
+  if (toThCount === 0 && toEnCount === 0) return null;
+  if (toThCount > toEnCount) return "th";
+  if (toEnCount > toThCount) return "en";
+
+  let thaiChars = 0;
+  let asciiLetters = 0;
+  for (const ch of swapped) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0e01 && code <= 0x0e5b) {
+      thaiChars++;
+    } else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      asciiLetters++;
+    }
+  }
+
+  if (thaiChars > asciiLetters) return "th";
+  if (asciiLetters > thaiChars) return "en";
+  return null;
+}
+
 function mapTextToLanguage(text, targetLang) {
   if (targetLang === "system" || !text) return text;
 
@@ -92,6 +132,30 @@ function buildWebViewFixLanguageScript() {
           }
         }
         return out;
+      }
+
+      function detectTarget(originalText, convertedText) {
+        if (!originalText || !convertedText || convertedText === originalText) return null;
+        let toTh = 0;
+        let toEn = 0;
+        for (const ch of originalText) {
+          const code = ch.charCodeAt(0);
+          if (code >= 0x0e01 && code <= 0x0e5b && TH_TO_EN[ch] !== undefined) toEn++;
+          else if (EN_TO_TH[ch] !== undefined) toTh++;
+        }
+        if (toTh === 0 && toEn === 0) return null;
+        if (toTh > toEn) return "th";
+        if (toEn > toTh) return "en";
+        let thCount = 0;
+        let enCount = 0;
+        for (const ch of convertedText) {
+          const code = ch.charCodeAt(0);
+          if (code >= 0x0e01 && code <= 0x0e5b) thCount++;
+          else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) enCount++;
+        }
+        if (thCount > enCount) return "th";
+        if (enCount > thCount) return "en";
+        return null;
       }
 
       let doc = document;
@@ -162,7 +226,7 @@ function buildWebViewFixLanguageScript() {
         try {
           el.setSelectionRange(start, start + converted.length);
         } catch (e) {}
-        return "converted";
+        return { status: "converted", targetLang: detectTarget(selected, converted) };
       }
 
       if (el.isContentEditable) {
@@ -197,7 +261,7 @@ function buildWebViewFixLanguageScript() {
               sel.addRange(r);
             }
           } catch (e) {}
-          return "converted";
+          return { status: "converted", targetLang: detectTarget(selected, converted) };
         }
 
         const range = sel.getRangeAt(0);
@@ -209,7 +273,7 @@ function buildWebViewFixLanguageScript() {
         sel.removeAllRanges();
         sel.addRange(nextRange);
         el.dispatchEvent(new win.Event("input", { bubbles: true }));
-        return "converted";
+        return { status: "converted", targetLang: detectTarget(selected, converted) };
       }
 
       return "empty-selection";
@@ -223,6 +287,7 @@ module.exports = {
   EN_TO_TH_MAP,
   TH_TO_EN_MAP,
   swapKeyboardLayout,
+  detectSwappedTargetLanguage,
   mapTextToLanguage,
   buildWebViewFixLanguageScript,
 };

@@ -20,6 +20,11 @@ import {
 } from "./frontmatter";
 import { isEncryptedNote } from "./noteCrypto";
 import { formatDate } from "./dateTimeFormatter";
+import {
+  MAX_LOCAL_VHIST_CHARS,
+  safeSetLocalStorageItem,
+  trimSnapshotListForLocalStorage,
+} from "./storageUtils";
 
 export interface NoteVersionSnapshot {
   id: string;
@@ -28,7 +33,7 @@ export interface NoteVersionSnapshot {
   timestamp: number;
   title: string;
   content: string;
-  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js";
+  contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas";
   wordCount: number;
   charCount: number;
   trigger: "auto" | "manual" | "pre-restore";
@@ -66,12 +71,13 @@ export function getNoteRelativePath(
  */
 export function resolveNoteContentFormat(
   note: { contentFormat?: string; fileName?: string } | null | undefined
-): "plain" | "markdown" | "html" | "css" | "javascript" {
+): "plain" | "markdown" | "html" | "css" | "javascript" | "canvas" {
   if (!note) return "markdown";
-  if (note.contentFormat === "css" || note.contentFormat === "html" || note.contentFormat === "plain" || note.contentFormat === "markdown" || note.contentFormat === "javascript" || note.contentFormat === "js") {
+  if (note.contentFormat === "canvas" || note.contentFormat === "css" || note.contentFormat === "html" || note.contentFormat === "plain" || note.contentFormat === "markdown" || note.contentFormat === "javascript" || note.contentFormat === "js") {
     return note.contentFormat === "js" ? "javascript" : note.contentFormat;
   }
   const fn = (note.fileName || "").toLowerCase();
+  if (fn.endsWith(".canvas")) return "canvas";
   if (fn.endsWith(".css")) return "css";
   if (fn.endsWith(".html") || fn.endsWith(".htm")) return "html";
   if (fn.endsWith(".js") || fn.endsWith(".mjs") || fn.endsWith(".cjs")) return "javascript";
@@ -100,6 +106,30 @@ export function getStorageKey(noteId: string): string {
 export function getPathStorageKey(relPath: string): string {
   const normalized = (relPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   return `${PATH_PREFIX}${encodeURIComponent(normalized)}`;
+}
+
+/**
+ * Persists a bounded JSON mirror of version history into `localStorage`
+ * (keeping `.luno/history/` on disk unconstrained and guarding against quota errors).
+ */
+function persistHistoryToLocalStorage(
+  storage: Storage,
+  noteId: string | undefined,
+  relPath: string | null | undefined,
+  snapshots: NoteVersionSnapshot[],
+  onlyIfChanged = false,
+): void {
+  const localSnapshots = trimSnapshotListForLocalStorage(snapshots, MAX_LOCAL_VHIST_CHARS);
+  const jsonStr = JSON.stringify(localSnapshots);
+  const noteKey = noteId ? getStorageKey(noteId) : null;
+  const pathKey = relPath ? getPathStorageKey(relPath) : null;
+
+  if (noteKey && (!onlyIfChanged || storage.getItem(noteKey) !== jsonStr)) {
+    safeSetLocalStorageItem(noteKey, jsonStr, { maxEntryChars: MAX_LOCAL_VHIST_CHARS * 2 });
+  }
+  if (pathKey && (!onlyIfChanged || storage.getItem(pathKey) !== jsonStr)) {
+    safeSetLocalStorageItem(pathKey, jsonStr, { maxEntryChars: MAX_LOCAL_VHIST_CHARS * 2 });
+  }
 }
 
 /**
@@ -198,14 +228,8 @@ export function getNoteVersionHistory(
 
   // Sync back to both keys if one was empty or out-of-sync
   if (result.length > 0) {
-    const jsonStr = JSON.stringify(result);
     try {
-      if (noteId && storage.getItem(getStorageKey(noteId)) !== jsonStr) {
-        storage.setItem(getStorageKey(noteId), jsonStr);
-      }
-      if (relPath && storage.getItem(getPathStorageKey(relPath)) !== jsonStr) {
-        storage.setItem(getPathStorageKey(relPath), jsonStr);
-      }
+      persistHistoryToLocalStorage(storage, noteId, relPath, result, true);
     } catch {
       /* ignore quota errors */
     }
@@ -331,11 +355,7 @@ export function saveVersionSnapshot(
   try {
     const storage = getStorage();
     if (storage) {
-      const jsonStr = JSON.stringify(updated);
-      storage.setItem(getStorageKey(note.id), jsonStr);
-      if (relPath) {
-        storage.setItem(getPathStorageKey(relPath), jsonStr);
-      }
+      persistHistoryToLocalStorage(storage, note.id, relPath, updated);
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -377,9 +397,7 @@ export function deleteVersionSnapshot(
   try {
     const storage = getStorage();
     if (storage) {
-      const jsonStr = JSON.stringify(updated);
-      if (noteId) storage.setItem(getStorageKey(noteId), jsonStr);
-      if (relPath) storage.setItem(getPathStorageKey(relPath), jsonStr);
+      persistHistoryToLocalStorage(storage, noteId, relPath, updated);
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -653,11 +671,7 @@ export async function renameNoteVersionHistory(
       storage.removeItem(getPathStorageKey(oldRelPath));
 
       if (updatedHistory.length > 0) {
-        const jsonStr = JSON.stringify(updatedHistory);
-        storage.setItem(getPathStorageKey(newRelPath), jsonStr);
-        if (noteId) {
-          storage.setItem(getStorageKey(noteId), jsonStr);
-        }
+        persistHistoryToLocalStorage(storage, noteId || undefined, newRelPath, updatedHistory);
       }
     }
 

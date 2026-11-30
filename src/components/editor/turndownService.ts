@@ -1,5 +1,6 @@
 import TurndownService from "turndown";
 import { escapeHtml } from "@/lib/htmlUtils";
+import { extractLunoAssetPath } from "@/lib/urlUtils";
 
 export function createTurndownService(assetBlobUrlMap?: Map<string, string>): TurndownService {
   const td = new TurndownService({
@@ -525,8 +526,7 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       if (!relSrc) return "";
 
       if (relSrc.startsWith("luno-asset://")) {
-        relSrc = decodeURIComponent(relSrc.replace(/^luno-asset:\/\//, ""));
-        if (/^\/[a-zA-Z]:[\\/]/.test(relSrc)) relSrc = relSrc.slice(1);
+        relSrc = extractLunoAssetPath(relSrc);
       }
 
       const rawWidth = el.getAttribute("width") || el.style?.width || "";

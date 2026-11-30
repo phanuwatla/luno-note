@@ -144,6 +144,7 @@
     - Floating draggable windows: `<FloatingWindow />` (`src/components/shared/FloatingWindow.tsx`)
     - AI Markdown code-copy & floating tooltips: `useMarkdownCodeCopyTooltip` + `<MarkdownFloatingTooltip />` (`src/components/shared/useMarkdownCodeCopyTooltip.tsx`)
     - Custom square checkbox: `<EditorCheckbox />` (`src/components/shared/EditorCheckbox.tsx`)
+    - Unified status-bar zoom dropdown control: `<StatusZoomControl />` (`src/components/shared/StatusZoomControl.tsx`)
     - Workspace media picker dialog shell: `<WorkspaceMediaPickerShell />` (`src/components/editor/WorkspaceMediaPickerShell.tsx`)
     - Shortcuts & About cards: `<ShortcutsSection />`, `<AboutUpdateCard />`
     - Note collection sort/filter/view helpers: `src/components/shared/NoteCollectionPrimitives.tsx`

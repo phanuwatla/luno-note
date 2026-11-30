@@ -1,5 +1,6 @@
-import { Extension, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
+import { Extension, getRenderedAttributes, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
 import Paragraph from "@tiptap/extension-paragraph";
+import TaskItem from "@tiptap/extension-task-item";
 import { ReactNodeViewRenderer, type Editor as TiptapEditor } from "@tiptap/react";
 import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
@@ -17,6 +18,16 @@ import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
 import { lowlight } from "@/lib/syntaxHighlighter";
 import ToggleNodeView from "@/components/ToggleNodeView";
 import { collapseBlockInTransaction, livePreviewPluginKey } from "./livePreview";
+
+function isSingleBlockInlineStep(tr: { doc: PMNode }, newStart: number, newEnd: number): boolean {
+  const docSize = tr.doc.content.size;
+  if (docSize === 0 || newStart <= 0 || newEnd > docSize) return false;
+  const safeStart = Math.max(1, Math.min(newStart, docSize));
+  const safeEnd = Math.max(1, Math.min(newEnd, docSize));
+  const $from = tr.doc.resolve(safeStart);
+  const $to = tr.doc.resolve(safeEnd);
+  return $from.depth >= 1 && $to.depth >= 1 && $from.sameParent($to);
+}
 
 function createHashtagDecorations(doc: any, theme?: any, tagColorStyle?: any) {
   const decorations: Decoration[] = [];
@@ -93,26 +104,21 @@ export const HashtagDecoration = Extension.create<HashtagDecorationOptions>({
             }
             try {
               let set = oldState.map(tr.mapping, tr.doc);
+              let needsFullRecompute = false;
               for (const step of tr.steps) {
-                step.getMap().forEach((oldStart, oldEnd, newStart, newEnd) => {
-                  const docSize = tr.doc.content.size;
-                  if (docSize === 0) {
-                    set = DecorationSet.empty;
+                step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+                  if (needsFullRecompute) return;
+                  if (!isSingleBlockInlineStep(tr, newStart, newEnd)) {
+                    needsFullRecompute = true;
                     return;
                   }
-                  const safeStart = Math.max(1, Math.min(newStart, docSize));
-                  const safeEnd = Math.max(1, Math.min(newEnd, docSize));
-                  const $from = tr.doc.resolve(safeStart);
-                  const $to = tr.doc.resolve(safeEnd);
-                  const fromDepth = Math.max(0, Math.min($from.depth, 1));
-                  const toDepth = Math.max(0, Math.min($to.depth, 1));
-                  const depth = Math.min(fromDepth, toDepth);
-                  if (depth >= 1) {
-                    const start = $from.start(depth);
-                    const end = $to.end(depth);
-                    set = set.remove(set.find(start, end));
-                    const newDecos: Decoration[] = [];
-                    const parentNode = $from.node(depth);
+                  const $from = tr.doc.resolve(newStart);
+                  const depth = 1;
+                  const start = $from.start(depth);
+                  const end = $from.end(depth);
+                  set = set.remove(set.find(start, end));
+                  const newDecos: Decoration[] = [];
+                  const parentNode = $from.node(depth);
                   const tagRegex = /(?:^|[\s(\[{])#([a-zA-Z\u0E00-\u0E7F0-9_\-\/]+)(?=[\s)\]},.!?:;\r\n]|$)/g;
                   parentNode.descendants((child: any, childPos: number, parent: any) => {
                     if (child.isText) {
@@ -142,8 +148,10 @@ export const HashtagDecoration = Extension.create<HashtagDecorationOptions>({
                   if (newDecos.length > 0) {
                     set = set.add(tr.doc, newDecos);
                   }
-                }
                 });
+              }
+              if (needsFullRecompute) {
+                return createHashtagDecorations(tr.doc, options.theme, options.tagColorStyle);
               }
               return set;
             } catch {
@@ -664,49 +672,52 @@ export const InlineCodeHighlight = Extension.create<InlineCodeHighlightOptions>(
           },
           apply(tr, oldState) {
             if (!extension.options.enabled) return DecorationSet.empty;
-            if (!tr.docChanged || tr.steps.length === 0) return oldState;
+            if (tr.getMeta(inlineCodeHighlightPluginKey)?.recompute) {
+              return createInlineCodeDecorations(tr.doc);
+            }
+            if (!tr.docChanged) return oldState;
+            if (!oldState || tr.steps.length === 0) {
+              return createInlineCodeDecorations(tr.doc);
+            }
             try {
               let set = oldState.map(tr.mapping, tr.doc);
+              let needsFullRecompute = false;
               for (const step of tr.steps) {
                 step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-                  const docSize = tr.doc.content.size;
-                  if (docSize === 0) {
-                    set = DecorationSet.empty;
+                  if (needsFullRecompute) return;
+                  if (!isSingleBlockInlineStep(tr, newStart, newEnd)) {
+                    needsFullRecompute = true;
                     return;
                   }
-                  const safeStart = Math.max(1, Math.min(newStart, docSize));
-                  const safeEnd = Math.max(1, Math.min(newEnd, docSize));
-                  const $from = tr.doc.resolve(safeStart);
-                  const $to = tr.doc.resolve(safeEnd);
-                  const fromDepth = Math.max(0, Math.min($from.depth, 1));
-                  const toDepth = Math.max(0, Math.min($to.depth, 1));
-                  const depth = Math.min(fromDepth, toDepth);
-                  if (depth >= 1) {
-                    const start = $from.start(depth);
-                    const end = $to.end(depth);
-                    set = set.remove(set.find(start, end));
-                    const newDecos: Decoration[] = [];
-                    const parentNode = $from.node(depth);
-                    parentNode.descendants((child: any, childPos: number, parent: any) => {
-                      if (child.isText) {
-                        if (parent && (parent.type.name === "codeBlock" || parent.type.name === "code")) return;
-                        const hasCodeMark = child.marks && child.marks.some((m: any) => m.type.name === "code");
-                        if (!hasCodeMark) return;
-                        const text = child.text || "";
-                        if (!text.trim()) return;
-                        try {
-                          const result = lowlight.highlightAuto(text);
-                          if (result?.children?.length) {
-                            parseLowlightAst(result.children, start + childPos, newDecos, []);
-                          }
-                        } catch { /* ignore */ }
-                      }
-                    });
-                    if (newDecos.length > 0) {
-                      set = set.add(tr.doc, newDecos);
+                  const $from = tr.doc.resolve(newStart);
+                  const depth = 1;
+                  const start = $from.start(depth);
+                  const end = $from.end(depth);
+                  set = set.remove(set.find(start, end));
+                  const newDecos: Decoration[] = [];
+                  const parentNode = $from.node(depth);
+                  parentNode.descendants((child: any, childPos: number, parent: any) => {
+                    if (child.isText) {
+                      if (parent && (parent.type.name === "codeBlock" || parent.type.name === "code")) return;
+                      const hasCodeMark = child.marks && child.marks.some((m: any) => m.type.name === "code");
+                      if (!hasCodeMark) return;
+                      const text = child.text || "";
+                      if (!text.trim()) return;
+                      try {
+                        const result = lowlight.highlightAuto(text);
+                        if (result?.children?.length) {
+                          parseLowlightAst(result.children, start + childPos, newDecos, []);
+                        }
+                      } catch { /* ignore */ }
                     }
+                  });
+                  if (newDecos.length > 0) {
+                    set = set.add(tr.doc, newDecos);
                   }
                 });
+              }
+              if (needsFullRecompute) {
+                return createInlineCodeDecorations(tr.doc);
               }
               return set;
             } catch {
@@ -1771,9 +1782,139 @@ export const CustomParagraph = Paragraph.extend({
   },
 });
 
+/**
+ * Extended TaskItem that prevents checkbox/label clicks from stealing ProseMirror focus
+ * or triggering viewport scroll jumps to an off-screen selection.
+ */
+export const CustomTaskItem = TaskItem.extend({
+  addNodeView() {
+    return ({ node, HTMLAttributes, getPos, editor }) => {
+      const listItem = document.createElement("li");
+      const checkboxWrapper = document.createElement("label");
+      const checkboxStyler = document.createElement("span");
+      const checkbox = document.createElement("input");
+      const content = document.createElement("div");
+
+      const updateA11Y = (currentNode: PMNode) => {
+        checkbox.ariaLabel =
+          this.options.a11y?.checkboxLabel?.(currentNode, checkbox.checked) ||
+          `Task item checkbox for ${currentNode.textContent || "empty task item"}`;
+      };
+
+      updateA11Y(node);
+
+      checkboxWrapper.contentEditable = "false";
+      checkbox.type = "checkbox";
+
+      const preventMouseDownFocusSteal = (event: MouseEvent) => {
+        event.preventDefault();
+      };
+      // Prevent both <label> wrapper and <input> mousedown from blurring ProseMirror or shifting scroll/focus
+      checkboxWrapper.addEventListener("mousedown", preventMouseDownFocusSteal);
+      checkbox.addEventListener("mousedown", preventMouseDownFocusSteal);
+
+      checkbox.addEventListener("change", (event) => {
+        if (!editor.isEditable && !this.options.onReadOnlyChecked) {
+          checkbox.checked = !checkbox.checked;
+          return;
+        }
+
+        const { checked } = event.target as HTMLInputElement;
+
+        if (editor.isEditable && typeof getPos === "function") {
+          editor
+            .chain()
+            .command(({ tr }) => {
+              const position = getPos();
+              if (typeof position !== "number") {
+                return false;
+              }
+              const currentNode = tr.doc.nodeAt(position);
+              if (!currentNode || currentNode.type !== this.type) {
+                return false;
+              }
+
+              tr.setNodeAttribute(position, "checked", checked);
+              tr.setMeta("isTaskToggle", true);
+              tr.setMeta("skipCursorScroll", true);
+              return true;
+            })
+            .run();
+        }
+        if (!editor.isEditable && this.options.onReadOnlyChecked) {
+          if (!this.options.onReadOnlyChecked(node, checked)) {
+            checkbox.checked = !checkbox.checked;
+          }
+        }
+      });
+
+      Object.entries(this.options.HTMLAttributes).forEach(([key, value]) => {
+        listItem.setAttribute(key, value);
+      });
+
+      listItem.dataset.checked = String(Boolean(node.attrs.checked));
+      checkbox.checked = Boolean(node.attrs.checked);
+
+      checkboxWrapper.append(checkbox, checkboxStyler);
+      listItem.append(checkboxWrapper, content);
+
+      Object.entries(HTMLAttributes).forEach(([key, value]) => {
+        listItem.setAttribute(key, value);
+      });
+
+      let prevRenderedAttributeKeys = new Set(Object.keys(HTMLAttributes));
+
+      return {
+        dom: listItem,
+        contentDOM: content,
+        update: (updatedNode) => {
+          if (updatedNode.type !== this.type) {
+            return false;
+          }
+
+          listItem.dataset.checked = String(Boolean(updatedNode.attrs.checked));
+          checkbox.checked = Boolean(updatedNode.attrs.checked);
+          updateA11Y(updatedNode);
+
+          const extensionAttributes = editor.extensionManager.attributes;
+          const newHTMLAttributes = getRenderedAttributes(updatedNode, extensionAttributes);
+          const newKeys = new Set(Object.keys(newHTMLAttributes));
+          const staticAttrs = this.options.HTMLAttributes;
+
+          prevRenderedAttributeKeys.forEach((key) => {
+            if (!newKeys.has(key)) {
+              if (key in staticAttrs) {
+                listItem.setAttribute(key, staticAttrs[key]);
+              } else {
+                listItem.removeAttribute(key);
+              }
+            }
+          });
+
+          Object.entries(newHTMLAttributes).forEach(([key, value]) => {
+            if (value === null || value === undefined) {
+              if (key in staticAttrs) {
+                listItem.setAttribute(key, staticAttrs[key]);
+              } else {
+                listItem.removeAttribute(key);
+              }
+            } else {
+              listItem.setAttribute(key, value);
+            }
+          });
+
+          prevRenderedAttributeKeys = newKeys;
+          return true;
+        },
+      };
+    };
+  },
+});
+
 export {
   LivePreview,
   livePreviewPluginKey,
+  isAttributeOnlyTransaction,
   isPosInDocumentTitleH1,
   findTargetTextblock,
   findInlineFormattedRuns,

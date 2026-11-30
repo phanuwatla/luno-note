@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
+import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Paperclip,
@@ -78,7 +79,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { toast } from "@/hooks/use-toast";
 import type { Note } from "@/hooks/useNotes";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
-import { getNoteDefaultIconKey, getDefaultFileIconKey } from "@/lib/fileIconUtils";
+import { getNoteDefaultIconKey, getDefaultFileIconKey, formatDisplayFileName, getNoteDisplayName } from "@/lib/fileIconUtils";
 
 function stripMarkdownSyntax(text: string): string {
   if (!text) return "";
@@ -438,6 +439,7 @@ export function WorkspaceFolderTree({
       <div className="space-y-0.5">
         {filteredNotes.map((note) => {
           const fileName = note.fileName || note.title || "Untitled.md";
+          const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
           const isActive = activeNoteId === note.id;
           const isAttached = attachedFileNames.includes(fileName);
           const isMarkdownNote = Boolean(
@@ -462,7 +464,7 @@ export function WorkspaceFolderTree({
                 <WorkspaceNoteIcon note={note} className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors" />
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="truncate text-xs font-medium text-foreground">
-                    {fileName}
+                    {displayFileName}
                   </span>
                   {note.folderPath && (
                     <span className="text-[10px] text-muted-foreground truncate">{note.folderPath}</span>
@@ -491,6 +493,7 @@ export function WorkspaceFolderTree({
 
   const renderFile = (note: Note, depth: number) => {
     const fileName = note.fileName || note.title || "Untitled.md";
+    const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
     const isAttached = attachedFileNames.includes(fileName);
     const isMarkdownNote = Boolean(
       note.fileName?.toLowerCase().endsWith(".md") ||
@@ -515,7 +518,7 @@ export function WorkspaceFolderTree({
           <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <WorkspaceNoteIcon note={note} className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors" />
           <span className="truncate text-xs font-medium text-foreground">
-            {fileName}
+            {displayFileName}
           </span>
           {isMarkdownNote && (
             <span className="flex shrink-0 items-center gap-[1px] text-[10px] font-bold leading-none select-none text-muted-foreground/70">
@@ -1436,7 +1439,7 @@ export default function LunoAiView({
   useEffect(() => {
     try {
       const safeSessions = serializeSessionsForStorage(sessions);
-      localStorage.setItem(CHAT_SESSIONS_STORAGE_KEY, JSON.stringify(safeSessions));
+      safeSetLocalStorageItem(CHAT_SESSIONS_STORAGE_KEY, JSON.stringify(safeSessions));
     } catch {
       /* ignore */
     }
@@ -1724,7 +1727,9 @@ export default function LunoAiView({
     setIsWorkspacePickerOpen(false);
     toast({
       title: t("lunoAi.attachedTitle"),
-      description: t("lunoAi.attachedSuccess", { name: fileName }),
+      description: t("lunoAi.attachedSuccess", {
+        name: getNoteDisplayName(note, settings?.showFileExtensions !== false, fileName),
+      }),
     });
   };
 
@@ -2869,12 +2874,14 @@ export default function LunoAiView({
                   )}
                   {attachedFiles.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                      {attachedFiles.map((file, idx) => (
+                      {attachedFiles.map((file, idx) => {
+                        const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions !== false);
+                        return (
                         <Tooltip key={idx}>
                           <TooltipTrigger asChild>
                             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-xs font-medium text-foreground transition-all shadow-sm">
                               <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
-                              <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{file.name}</span>
+                              <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
                               <button
                                 type="button"
                                 onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -2884,9 +2891,10 @@ export default function LunoAiView({
                               </button>
                             </div>
                           </TooltipTrigger>
-                          <TooltipContent>{file.name}</TooltipContent>
+                          <TooltipContent>{displayChipName}</TooltipContent>
                         </Tooltip>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -3220,7 +3228,7 @@ export default function LunoAiView({
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-foreground font-medium text-xs shadow-sm"
                               >
                                 <AttachedFileChipIcon fileName={name} notes={notes} />
-                                <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{name}</span>
+                                <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{formatDisplayFileName(name, settings?.showFileExtensions !== false)}</span>
                               </div>
                             ))}
                           </div>
@@ -3604,12 +3612,14 @@ export default function LunoAiView({
               )}
               {attachedFiles.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                  {attachedFiles.map((file, idx) => (
+                  {attachedFiles.map((file, idx) => {
+                    const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions !== false);
+                    return (
                     <Tooltip key={idx}>
                       <TooltipTrigger asChild>
                         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-xs font-medium text-foreground transition-all shadow-sm">
                           <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
-                          <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{file.name}</span>
+                          <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
                           <button
                             type="button"
                             onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -3619,9 +3629,10 @@ export default function LunoAiView({
                           </button>
                         </div>
                       </TooltipTrigger>
-                      <TooltipContent>{file.name}</TooltipContent>
+                      <TooltipContent>{displayChipName}</TooltipContent>
                     </Tooltip>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 

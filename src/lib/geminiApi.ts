@@ -376,7 +376,11 @@ export function getExhaustedModelsMap(): Record<string, number> {
       }
     }
     if (changed) {
-      localStorage.setItem(EXHAUSTED_MODELS_KEY, JSON.stringify(active));
+      try {
+        localStorage.setItem(EXHAUSTED_MODELS_KEY, JSON.stringify(active));
+      } catch {
+        /* ignore quota errors */
+      }
     }
     return active;
   } catch {

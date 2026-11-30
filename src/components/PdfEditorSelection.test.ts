@@ -291,7 +291,7 @@ describe('Universal PDF Editor Tools, Interactions & Luno UI Consistency', () =>
 
     // 2. Delete (Trash) button uses normal foreground color (no text-destructive)
     expect(editorSrc).toContain(
-      'className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full transition-colors text-foreground hover:bg-muted/80 disabled:opacity-40 cursor-pointer"'
+      'className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"'
     );
 
     // 3. PointText selection frame shows rotation + all 8 resize handles & resizes fontSize proportionally

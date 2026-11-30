@@ -66,3 +66,35 @@ export function openExternalUrl(url: string): void {
     window.open(target, "_blank", "noopener,noreferrer");
   }
 }
+
+/**
+ * Builds a Chromium standard-scheme safe `luno-asset://local/...` URL so
+ * Chromium GURL never strips the colon from Windows drive letters (`C:`).
+ */
+export function buildLunoAssetUrl(fullPath: string): string {
+  const norm = fullPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  return `luno-asset://local/${encodeURI(norm).replace(/#/g, "%23").replace(/\?/g, "%3F")}`;
+}
+
+/**
+ * Extracts the filesystem or relative path from a `luno-asset://` URL, supporting
+ * both `luno-asset://local/...` and legacy `luno-asset:///...` formats.
+ */
+export function extractLunoAssetPath(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.startsWith("luno-asset://")) return rawUrl;
+  let rel = rawUrl.replace(/^luno-asset:\/\//i, "");
+  if (/^local\//i.test(rel)) {
+    rel = rel.slice("local".length);
+  } else {
+    rel = rel.replace(/^\/+/, "/");
+  }
+  try {
+    rel = decodeURIComponent(rel);
+  } catch {
+    /* ignore malformed percent encoding */
+  }
+  if (/^\/[a-zA-Z]:[\\/]/.test(rel)) {
+    rel = rel.slice(1);
+  }
+  return rel;
+}

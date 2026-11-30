@@ -308,6 +308,11 @@ export const TOOLBAR_ICON_MAP: Record<string, { lucide: any; tabler: any; phosph
     tabler: TablerIcons.IconGitFork,
     phosphor: PhosphorIcons.GitFork,
   },
+  canvas: {
+    lucide: LucideIcons.LayoutDashboard,
+    tabler: TablerIcons.IconLayoutGrid,
+    phosphor: PhosphorIcons.SquaresFour,
+  },
   graph: {
     lucide: LucideIcons.GitFork,
     tabler: TablerIcons.IconGitFork,

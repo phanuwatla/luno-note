@@ -13,8 +13,6 @@ import {
   ShieldAlert,
   FileCode,
   Check,
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   RotateCw,
   Cookie,
@@ -26,6 +24,7 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";
+import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   AlertDialog,
@@ -709,59 +708,42 @@ export default function BrowserRightPanel({
 
               <div className="flex items-center justify-between p-2 rounded-xl border border-border/60 bg-muted/20">
                 <span className="text-muted-foreground font-medium pl-1">
-                  {Math.round((zoomFactor / 0.9) * 100)}%
+                  {t("webViewer.zoom")}
                 </span>
-                <div className="flex items-center gap-1">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const currentScale = Math.round((zoomFactor / 0.9) * 10) / 10;
-                          const newScale = Math.max(0.5, Math.round((currentScale - 0.1) * 10) / 10);
-                          onZoomChange?.(Math.round(newScale * 0.9 * 100) / 100);
-                        }}
-                        className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        aria-label={t("webViewer.zoomOut")}
-                      >
-                        <ZoomOut className="h-3.5 w-3.5" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("webViewer.zoomOut")}</TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => onZoomChange?.(0.9)}
-                        className="px-2 py-1 text-[11px] rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer font-medium"
-                        aria-label={t("webViewer.zoomReset")}
-                      >
-                        100%
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("webViewer.zoomReset")}</TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const currentScale = Math.round((zoomFactor / 0.9) * 10) / 10;
-                          const newScale = Math.min(2.0, Math.round((currentScale + 0.1) * 10) / 10);
-                          onZoomChange?.(Math.round(newScale * 0.9 * 100) / 100);
-                        }}
-                        className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        aria-label={t("webViewer.zoomIn")}
-                      >
-                        <ZoomIn className="h-3.5 w-3.5" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("webViewer.zoomIn")}</TooltipContent>
-                  </Tooltip>
-                </div>
+                {(() => {
+                  const webZoomPct = Math.round((zoomFactor / 0.9) * 100);
+                  return (
+                    <StatusZoomControl
+                      displayLabel={`${webZoomPct}%`}
+                      activePercent={webZoomPct}
+                      onZoomOut={() => {
+                        const currentScale = Math.round((zoomFactor / 0.9) * 10) / 10;
+                        const newScale = Math.max(0.5, Math.round((currentScale - 0.1) * 10) / 10);
+                        onZoomChange?.(Math.round(newScale * 0.9 * 100) / 100);
+                      }}
+                      onZoomIn={() => {
+                        const currentScale = Math.round((zoomFactor / 0.9) * 10) / 10;
+                        const newScale = Math.min(2.0, Math.round((currentScale + 0.1) * 10) / 10);
+                        onZoomChange?.(Math.round(newScale * 0.9 * 100) / 100);
+                      }}
+                      onSelectPreset={(pct) =>
+                        onZoomChange?.(Math.round((pct / 100) * 0.9 * 100) / 100)
+                      }
+                      topAction={{
+                        label: t("webViewer.zoomReset"),
+                        onSelect: () => onZoomChange?.(0.9),
+                      }}
+                      iconPack={pack}
+                      zoomOutLabel={t("webViewer.zoomOut")}
+                      zoomInLabel={t("webViewer.zoomIn")}
+                      zoomOutTooltip={t("webViewer.zoomOut")}
+                      zoomInTooltip={t("webViewer.zoomIn")}
+                      optionsTooltip={t("editor.zoomOptions")}
+                      menuSide="bottom"
+                      menuWidthClassName="w-44"
+                    />
+                  );
+                })()}
               </div>
 
               {onHardReload && (

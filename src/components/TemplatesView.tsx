@@ -18,11 +18,13 @@ import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
-import { Check, Copy, Plus, Code, Eye, Monitor, Smartphone, Tablet, RotateCcw, X, LayoutTemplate, ArrowLeft, ChevronRight } from "lucide-react";
+import { Check, Copy, Plus, Code, Eye, Monitor, Smartphone, Tablet, RotateCcw, X, ArrowLeft, ChevronRight } from "lucide-react";
 import { marked } from "marked";
 import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import { renderMarkdownToEditorHtml, EDITOR_CLASSES } from "@/components/Editor";
 import NoteEditorPreview from "@/components/NoteEditorPreview";
+import { parseCanvasDocument } from "@/lib/canvas/canvasSchema";
+import { generateCanvasSvg } from "@/lib/canvas/canvasExporter";
 
 export {
   type TemplateItemDef,
@@ -43,7 +45,7 @@ import {
 interface TemplatesViewProps {
   onCreateWithTemplate: (
     templateType: NoteTemplateType,
-    format?: "markdown" | "html" | "plain",
+    format?: "markdown" | "html" | "plain" | "canvas",
     templateIcon?: string,
     templateColor?: string
   ) => void;
@@ -216,13 +218,14 @@ export default function TemplatesView({
       { id: "md", label: "Markdown" },
       { id: "html", label: "HTML" },
       { id: "txt", label: t("favorites.text") },
+      { id: "canvas", label: t("canvas.label") },
       { id: "study", label: t("templates.studyResearch") },
       { id: "dev", label: t("templates.devTech") },
       { id: "work", label: t("templates.workBusiness") },
       { id: "daily", label: t("templates.dailyWellness") },
       { id: "web", label: t("templates.webUi") },
     ],
-    [isTh]
+    [t]
   );
 
   const categoryCounts = useMemo(() => {
@@ -231,6 +234,7 @@ export default function TemplatesView({
       md: 0,
       html: 0,
       txt: 0,
+      canvas: 0,
       study: 0,
       dev: 0,
       work: 0,
@@ -242,6 +246,7 @@ export default function TemplatesView({
       if (item.formatExt === "md") counts.md++;
       if (item.formatExt === "html") counts.html++;
       if (item.formatExt === "txt") counts.txt++;
+      if (item.formatExt === "canvas") counts.canvas++;
       if (item.category === "study") counts.study++;
       if (item.category === "dev") counts.dev++;
       if (item.category === "work") counts.work++;
@@ -256,6 +261,7 @@ export default function TemplatesView({
     if (selectedCategory === "md" && item.formatExt !== "md") return false;
     if (selectedCategory === "html" && item.formatExt !== "html") return false;
     if (selectedCategory === "txt" && item.formatExt !== "txt") return false;
+    if (selectedCategory === "canvas" && item.formatExt !== "canvas") return false;
     if (selectedCategory === "study" && item.category !== "study") return false;
     if (selectedCategory === "dev" && item.category !== "dev") return false;
     if (selectedCategory === "work" && item.category !== "work") return false;
@@ -275,6 +281,7 @@ export default function TemplatesView({
   const mdGroup = useMemo(() => TEMPLATE_DEFINITIONS.filter((item) => item.formatExt === "md" && filterItem(item)), [selectedCategory, searchQuery]);
   const htmlGroup = useMemo(() => TEMPLATE_DEFINITIONS.filter((item) => item.formatExt === "html" && filterItem(item)), [selectedCategory, searchQuery]);
   const txtGroup = useMemo(() => TEMPLATE_DEFINITIONS.filter((item) => item.formatExt === "txt" && filterItem(item)), [selectedCategory, searchQuery]);
+  const canvasGroup = useMemo(() => TEMPLATE_DEFINITIONS.filter((item) => item.formatExt === "canvas" && filterItem(item)), [selectedCategory, searchQuery]);
 
   const allFiltered = useMemo(() => TEMPLATE_DEFINITIONS.filter(filterItem), [selectedCategory, searchQuery]);
 
@@ -595,6 +602,8 @@ export default function TemplatesView({
                         <span className="hidden sm:inline">
                           {previewItem.format === "html"
                             ? t("templates.liveWebsite")
+                            : previewItem.format === "canvas"
+                            ? t("canvas.boardPreview")
                             : previewItem.format === "markdown"
                             ? t("templates.formattedDoc")
                             : t("favorites.text")}
@@ -604,6 +613,8 @@ export default function TemplatesView({
                     <TooltipContent side="bottom" sideOffset={4}>
                       {previewItem.format === "html"
                         ? t("templates.liveWebsite")
+                        : previewItem.format === "canvas"
+                        ? t("canvas.boardPreview")
                         : previewItem.format === "markdown"
                         ? t("templates.formattedDoc")
                         : t("favorites.text")}
@@ -767,14 +778,9 @@ export default function TemplatesView({
 
             {/* Scrollable Content Container */}
             <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4">
-              {/* Template Info Section: Icon, Title, Format badge, Category badge & Description */}
+              {/* Template Info Section: Title, Format badge, Category badge & Description */}
               <div className="space-y-1.5 shrink-0 pb-1">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  {renderCustomIcon(
-                    getTemplateIcon(previewItem.type, pack) || NOTE_TEMPLATE_METADATA[previewItem.type]?.icon || previewItem.icon,
-                    "h-6 w-6 shrink-0",
-                    { color: NOTE_TEMPLATE_METADATA[previewItem.type]?.iconColor || previewItem.color }
-                  )}
                   <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">
                     {isTh ? previewItem.titleTh : previewItem.titleEn}
                   </h1>
@@ -872,6 +878,20 @@ export default function TemplatesView({
                       )}
                     </div>
                   </div>
+                ) : previewItem.format === "canvas" ? (
+                  <div className="w-full h-full flex items-center justify-center p-4 overflow-auto bg-muted/20">
+                    <img
+                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+                        generateCanvasSvg(parseCanvasDocument(previewContent).doc, {
+                          isDark:
+                            typeof document !== "undefined" &&
+                            document.documentElement.classList.contains("dark"),
+                        })
+                      )}`}
+                      alt={t("canvas.boardPreview")}
+                      className="max-w-full max-h-full object-contain rounded-xl border border-border/60 shadow-sm"
+                    />
+                  </div>
                 ) : (
                   // 100% Editor-Matching Realistic Preview using live TipTap Editor Renderer for Markdown and Plain Text (.txt)
                   <NoteEditorPreview
@@ -916,12 +936,9 @@ export default function TemplatesView({
             {/* 1. Header Section (Matching HomeView Style) */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
               <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <LayoutTemplate className="h-6 w-6 text-primary shrink-0" />
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                    {t("templates.allTemplates")}
-                  </h1>
-                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                  {t("templates.allTemplates")}
+                </h1>
                 <p className="text-xs text-muted-foreground">
                   {t("templates.choosePreBuiltTemplatesTo")}
                 </p>
@@ -1045,6 +1062,21 @@ export default function TemplatesView({
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                       {txtGroup.map((item) => renderTemplateCard(item))}
+                    </div>
+                  </div>
+
+                  {/* Canvas (.canvas) Section */}
+                  <div className="space-y-3 pt-1">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xs font-semibold text-foreground">
+                        <span>{t("canvas.templatesSection")}</span>
+                      </h2>
+                      <span className="text-[11px] text-muted-foreground font-medium">
+                        {canvasGroup.length} {t("templates.templates")}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {canvasGroup.map((item) => renderTemplateCard(item))}
                     </div>
                   </div>
                 </>

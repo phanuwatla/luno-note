@@ -8,7 +8,6 @@ import {
   PieChart,
   Filter,
   MoreHorizontal,
-  Folder,
   FileText,
   FileCode,
   FileImage,
@@ -34,6 +33,7 @@ import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
 import { getTagColorClass } from "@/lib/tagColors";
 import { stripHtmlAndMarkdown } from "@/lib/snippetUtils";
 import { isEncryptedNote } from "@/lib/noteCrypto";
+import { getNoteDisplayName, getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 
 interface TrashViewProps {
   trashedNotes: TrashedNote[];
@@ -66,9 +66,10 @@ export default function TrashView({
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const isTh = settings.language === "th";
+  const pack = settings?.iconPack || "lucide";
 
   const [query, setQuery] = useState("");
-  const [filterType, setFilterType] = useState<"all" | "md" | "txt" | "html" | "other">("all");
+  const [filterType, setFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "other">("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<TrashSortBy>(() => {
     try {
@@ -197,12 +198,14 @@ export default function TrashView({
       // Type filter
       if (filterType !== "all") {
         const name = (note.fileName || "").toLowerCase();
+        const isCanvas = name.endsWith(".canvas") || note.contentFormat === "canvas";
         if (filterType === "md" && !name.endsWith(".md") && !name.endsWith(".markdown")) return false;
         if (filterType === "txt" && !name.endsWith(".txt")) return false;
         if (filterType === "html" && !name.endsWith(".html") && !name.endsWith(".htm")) return false;
+        if (filterType === "canvas" && !isCanvas) return false;
         if (filterType === "other") {
-          const isDoc = name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt") || name.endsWith(".html") || name.endsWith(".htm");
-          if (isDoc) return false;
+          const isKnown = name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt") || name.endsWith(".html") || name.endsWith(".htm") || isCanvas;
+          if (isKnown) return false;
         }
       }
 
@@ -308,8 +311,33 @@ export default function TrashView({
   };
 
   const renderNoteIcon = (note: TrashedNote, cls = "h-4 w-4") => (
-    <SharedNoteIcon note={note} className={cls} colorClassName="text-muted-foreground/80" />
+    <SharedNoteIcon
+      note={{
+        ...note,
+        folderPath: note.originalFolderPath || note.folderPath,
+        fileName: note.originalFileName || note.fileName,
+      }}
+      className={cls}
+      colorClassName="text-muted-foreground/80"
+      iconPack={pack}
+    />
   );
+
+  const renderFolderIcon = (folderPath?: string, cls = "h-3.5 w-3.5 shrink-0") => {
+    if (settings?.showFileIcons === false) return null;
+    const customFolder = folderPath ? settings?.folderIcons?.[folderPath] : undefined;
+    if (customFolder?.icon) {
+      const custom = renderCustomIcon(customFolder.icon, `${cls} shrink-0`, { color: customFolder.color });
+      if (custom) return <span className="inline-flex items-center justify-center shrink-0">{custom}</span>;
+    }
+    const FolderIcon = getToolbarIcon("folder", pack);
+    return (
+      <FolderIcon
+        className={`${cls} shrink-0 ${customFolder?.color ? "" : "text-muted-foreground/70"}`}
+        style={customFolder?.color ? { color: customFolder.color } : undefined}
+      />
+    );
+  };
 
   const getNoteSnippet = (content?: string, isLocked?: boolean) => {
     if (isLocked || isEncryptedNote(content)) {
@@ -326,12 +354,9 @@ export default function TrashView({
           {/* 1. Header Section */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5 min-w-0">
-              <div className="flex items-center gap-2">
-                <Trash2 className="h-6 w-6 text-primary shrink-0" />
-                <h1 className="text-2xl font-bold tracking-tight text-foreground truncate">
-                  {t("trash.title")}
-                </h1>
-              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground truncate">
+                {t("trash.title")}
+              </h1>
               <p className="text-xs text-muted-foreground truncate">
                 {retentionDays > 0
                   ? (t("trash.filesInTrashArePermanently", { retentionDays }))
@@ -430,6 +455,17 @@ export default function TrashView({
                         {filterType === "html" && <Check className="h-4 w-4 text-primary stroke-[2.5]" />}
                       </span>
                       <span>{t("trash.filterHtml")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setFilterType("canvas")}
+                      className={`py-1.5 px-3 rounded-lg flex items-center gap-2.5 cursor-pointer text-[13px] ${
+                        filterType === "canvas" ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : "text-foreground hover:bg-primary/[0.08] hover:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
+                      }`}
+                    >
+                      <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                        {filterType === "canvas" && <Check className="h-4 w-4 text-primary stroke-[2.5]" />}
+                      </span>
+                      <span>{t("trash.filterCanvas")}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => setFilterType("other")}
@@ -664,7 +700,8 @@ export default function TrashView({
                     const isSelected = selectedIds.includes(note.id);
                     const exp = getExpirationInfo(note.deletedAt);
                     const snippet = getNoteSnippet(note.content, note.isLocked);
-                    const originalLoc = note.originalFolderPath || note.folderPath || (t("trash.root"));
+                    const originalFolderPath = note.originalFolderPath || note.folderPath;
+                    const originalLoc = originalFolderPath || (t("trash.root"));
 
                     return (
                       <div
@@ -694,7 +731,7 @@ export default function TrashView({
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <div className="flex items-center gap-1.5 truncate">
                               <span className="font-semibold text-foreground text-xs truncate">
-                                {note.title || note.fileName || (t("editor.untitled"))}
+                                {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
                               </span>
                               {note.tags && note.tags.length > 0 && (
                                 note.tags.slice(0, 3).map((tag, idx) => (
@@ -722,7 +759,7 @@ export default function TrashView({
 
                         {/* Original Location (without >) */}
                         <div className="w-44 lg:w-56 hidden md:flex items-center gap-1.5 px-2 text-muted-foreground overflow-hidden shrink-0">
-                          <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                          {renderFolderIcon(originalFolderPath, "h-3.5 w-3.5")}
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <span className="truncate text-xs font-normal cursor-default">
@@ -806,7 +843,7 @@ export default function TrashView({
                 {pendingDeleteIds.length === 1
                   ? (() => {
                       const note = trashedNotes.find((n) => n.id === pendingDeleteIds[0]);
-                      const name = note?.fileName || note?.title;
+                      const name = getNoteDisplayName(note, settings?.showFileExtensions !== false);
                       return name
                         ? (t("trash.deletePermanentDesc", { file: name }))
                         : (t("trash.thisFileWillBePermanently"));

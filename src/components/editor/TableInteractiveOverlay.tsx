@@ -214,13 +214,13 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         id: "toggleHeaderRow",
         label: t("editor.toggleHeaderRow"),
         icon: <TableIcon className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().toggleHeaderRow().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run(),
       },
       {
         id: "toggleHeaderColumn",
         label: t("editor.toggleHeaderColumn"),
         icon: <Columns className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().toggleHeaderColumn().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderColumn().run(),
       },
       ...(isMultiSelection || canMerge
         ? [
@@ -228,7 +228,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
               id: "mergeCells",
               label: t("editor.mergeCells"),
               icon: <Layers className="h-4 w-4 shrink-0" />,
-              action: () => editor.chain().focus().mergeCells().run(),
+              action: () => editor.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run(),
             },
           ]
         : []),
@@ -238,7 +238,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
               id: "splitCell",
               label: t("editor.splitCell"),
               icon: <Layers className="h-4 w-4 shrink-0" />,
-              action: () => editor.chain().focus().splitCell().run(),
+              action: () => editor.chain().focus(undefined, { scrollIntoView: false }).splitCell().run(),
             },
           ]
         : []),
@@ -246,25 +246,25 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         id: "addColumnBefore",
         label: t("editor.addColumnLeft"),
         icon: <ArrowLeft className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().addColumnBefore().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run(),
       },
       {
         id: "addColumnAfter",
         label: t("editor.addColumnRight"),
         icon: <ArrowRight className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().addColumnAfter().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run(),
       },
       {
         id: "addRowBefore",
         label: t("editor.addRowAbove"),
         icon: <ArrowUp className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().addRowBefore().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run(),
       },
       {
         id: "addRowAfter",
         label: t("editor.addRowBelow"),
         icon: <ArrowDown className="h-4 w-4 shrink-0" />,
-        action: () => editor.chain().focus().addRowAfter().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run(),
       },
       {
         id: "clearContents",
@@ -273,7 +273,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         action: () => {
           const { state, view } = editor;
           if (!state.selection.empty) {
-            editor.chain().focus().deleteSelection().run();
+            editor.chain().focus(undefined, { scrollIntoView: false }).deleteSelection().run();
             return;
           }
           const $from = state.selection.$from;
@@ -285,7 +285,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
               const paragraph = state.schema.nodes.paragraph?.create();
               if (paragraph) {
                 view.dispatch(state.tr.replaceWith(start, end, paragraph));
-                editor.commands.focus(start + 1);
+                editor.commands.focus(start + 1, { scrollIntoView: false });
               }
               return;
             }
@@ -297,21 +297,21 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         label: t("editor.deleteRow"),
         icon: <DeleteRowIcon className="h-4 w-4 shrink-0" />,
         danger: true,
-        action: () => editor.chain().focus().deleteRow().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run(),
       },
       {
         id: "deleteColumn",
         label: t("editor.deleteColumn"),
         icon: <DeleteColumnIcon className="h-4 w-4 shrink-0" />,
         danger: true,
-        action: () => editor.chain().focus().deleteColumn().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run(),
       },
       {
         id: "deleteTable",
         label: t("editor.deleteTable"),
         icon: <DeleteTableIcon className="h-4 w-4 shrink-0" />,
         danger: true,
-        action: () => editor.chain().focus().deleteTable().run(),
+        action: () => editor.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run(),
       },
     ];
   }, [editor, isMultiSelection, canMerge, canSplit, t]);
@@ -325,11 +325,11 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         const rowAfterPos = $from.after(d);
         const clonedRow = node.type.create(node.attrs, node.content, node.marks);
         view.dispatch(state.tr.insert(rowAfterPos, clonedRow));
-        editor.commands.focus();
+        editor.commands.focus(undefined, { scrollIntoView: false });
         return;
       }
     }
-    editor.chain().focus().addRowAfter().run();
+    editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run();
   }, [editor]);
 
   const duplicateActiveColumn = useCallback(() => {
@@ -368,11 +368,11 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       });
       if (tr.docChanged) {
         view.dispatch(tr);
-        editor.commands.focus();
+        editor.commands.focus(undefined, { scrollIntoView: false });
         return;
       }
     }
-    editor.chain().focus().addColumnAfter().run();
+    editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run();
   }, [editor]);
 
   const normalItems = useMemo(() => items.filter((item) => !item.danger), [items]);

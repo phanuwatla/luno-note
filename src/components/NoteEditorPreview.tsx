@@ -16,6 +16,10 @@ import {
   navigateFootnoteOrAnchor,
 } from "@/components/Editor";
 import {
+  hashtagPluginKey,
+  inlineCodeHighlightPluginKey,
+} from "@/components/editor/extensions/editorExtensions";
+import {
   Underline,
   Highlight,
   Superscript,
@@ -27,7 +31,7 @@ import {
   TextAlign,
 } from "@/lib/tiptapCustomMarks";
 import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
+import { CustomTaskItem } from "@/components/editor/extensions/editorExtensions";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
@@ -47,7 +51,8 @@ export interface NoteEditorPreviewProps {
   content: string;
   title?: string;
   tags?: string[];
-  format?: "markdown" | "html" | "plain" | "css";
+  format?: "markdown" | "html" | "plain" | "css" | "javascript" | "code" | "docx-html";
+  codeLanguage?: string;
   fontSize?: number;
   lineHeight?: string;
   fontFamily?: string;
@@ -57,11 +62,14 @@ export interface NoteEditorPreviewProps {
   editorWidth?: "compact" | "standard" | "normal" | "full";
   showCodeLineNumbers?: boolean;
   assetBlobUrlMap?: Map<string, string>;
+  variant?: "default" | "card";
   className?: string;
   containerClassName?: string;
   scrollable?: boolean;
   onScroll?: (e: React.UIEvent<HTMLDivElement>) => void;
   scrollRef?: React.RefObject<HTMLDivElement | null>;
+  onOpenWikilink?: (target: string) => void;
+  onOpenWebUrl?: (url: string, title?: string) => void;
 }
 
 export default function NoteEditorPreview({
@@ -69,6 +77,7 @@ export default function NoteEditorPreview({
   title,
   tags,
   format = "markdown",
+  codeLanguage,
   fontSize,
   lineHeight,
   fontFamily,
@@ -78,18 +87,22 @@ export default function NoteEditorPreview({
   editorWidth,
   showCodeLineNumbers,
   assetBlobUrlMap,
+  variant = "default",
   className,
   containerClassName,
   scrollable = true,
   onScroll,
   scrollRef,
+  onOpenWikilink,
+  onOpenWebUrl,
 }: NoteEditorPreviewProps) {
   const { settings } = useAppSettings();
+  const isCard = variant === "card";
+  const isCodeOnlyCard =
+    isCard && (format === "code" || format === "css" || format === "javascript");
 
   const resolvedFontSize = fontSize ?? settings.editorFontSize ?? 15;
-  const resolvedLineHeight =
-    lineHeight ??
-    (settings.lineHeight === "1.4" ? 1.4 : settings.lineHeight === "1.8" ? 1.8 : 1.6);
+  const resolvedLineHeight = lineHeight ?? settings.lineHeight ?? 1.6;
   const resolvedFontFamily =
     fontFamily || (settings.editorFontFamily ? FONT_FAMILY_CSS[settings.editorFontFamily] : undefined) || (settings.fontFamily ? FONT_FAMILY_CSS[settings.fontFamily] : undefined) || "var(--editor-font-family, var(--app-font-family))";
   const resolvedTheme = theme || settings.theme;
@@ -174,6 +187,19 @@ export default function NoteEditorPreview({
       return `<pre><code class="language-css">${escapeHtml(content)}</code></pre>`;
     }
 
+    if (format === "javascript") {
+      return `<pre><code class="language-javascript">${escapeHtml(content)}</code></pre>`;
+    }
+
+    if (format === "code") {
+      const safeLang = (codeLanguage || "plaintext").replace(/[^a-zA-Z0-9_-]/g, "") || "plaintext";
+      return `<pre><code class="language-${safeLang}">${escapeHtml(content)}</code></pre>`;
+    }
+
+    if (format === "docx-html") {
+      return collapseBlockWhitespace(content);
+    }
+
     let cleanText = content;
     const parsedFm = parseFrontmatterAndTags(cleanText);
     if (parsedFm.hasFrontmatter) {
@@ -199,7 +225,7 @@ export default function NoteEditorPreview({
     }
 
     return collapseBlockWhitespace(editorHtml);
-  }, [content, format, title, resolvedTheme, resolvedTagColorStyle, assetBlobUrlMap]);
+  }, [content, format, codeLanguage, title, resolvedTheme, resolvedTagColorStyle, assetBlobUrlMap]);
 
   const editor = useEditor({
     editable: false,
@@ -213,6 +239,8 @@ export default function NoteEditorPreview({
         lang: settings.language || "en",
         style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};`,
         class: `${EDITOR_CLASSES} luno-reading-view ${
+          isCard ? `!cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
+        } ${
           resolvedAccentHeadings
             ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
             : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
@@ -230,10 +258,23 @@ export default function NoteEditorPreview({
         }
 
         const href = target.getAttribute("href") || (target.querySelector("a")?.getAttribute("href") || "");
+        const dataWiki = target.getAttribute("data-wikilink") || target.querySelector("[data-wikilink]")?.getAttribute("data-wikilink");
+        const wikilinkTarget = dataWiki || (href.startsWith("wikilink:") ? decodeURIComponent(href.replace(/^wikilink:/, "")) : null);
+        if (wikilinkTarget) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenWikilink?.(wikilinkTarget.trim());
+          return true;
+        }
+
         if (href && (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("mailto:") || href.startsWith("tel:"))) {
           event.preventDefault();
           event.stopPropagation();
-          window.open(href, "_blank", "noopener,noreferrer");
+          if ((href.startsWith("http://") || href.startsWith("https://")) && onOpenWebUrl) {
+            onOpenWebUrl(href, target.textContent || href);
+          } else {
+            window.open(href, "_blank", "noopener,noreferrer");
+          }
           return true;
         }
 
@@ -271,7 +312,7 @@ export default function NoteEditorPreview({
         enabled: settings.highlightInlineCode === true,
       }),
       HeadingToggle.configure({
-        enabled: (settings as any).toggleHeading !== false,
+        enabled: (settings as { toggleHeading?: boolean }).toggleHeading !== false,
       }),
       Underline,
       Highlight,
@@ -284,7 +325,7 @@ export default function NoteEditorPreview({
       Kbd,
       Toggle,
       TaskList,
-      TaskItem,
+      CustomTaskItem,
       AudioExtension,
       VideoExtension,
       Table.configure({
@@ -487,6 +528,16 @@ export default function NoteEditorPreview({
                 };
               },
             },
+            "data-wikilink-embed": {
+              default: null,
+              parseHTML: (element) => element.getAttribute("data-wikilink-embed"),
+              renderHTML: (attributes) => {
+                if (!attributes["data-wikilink-embed"]) return {};
+                return {
+                  "data-wikilink-embed": attributes["data-wikilink-embed"],
+                };
+              },
+            },
           };
         },
         addNodeView() {
@@ -505,6 +556,26 @@ export default function NoteEditorPreview({
     }
   }, [editor, parsedHtml]);
 
+  // Keep hashtag badges and inline code highlighting synchronized with theme/settings changes
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    try {
+      const tagExt = editor.extensionManager.extensions.find((e) => e.name === "hashtagDecoration");
+      if (tagExt) {
+        tagExt.options.theme = resolvedTheme;
+        tagExt.options.tagColorStyle = resolvedTagColorStyle;
+        editor.view.dispatch(editor.state.tr.setMeta(hashtagPluginKey, { recompute: true }));
+      }
+      const codeExt = editor.extensionManager.extensions.find((e) => e.name === "inlineCodeHighlight");
+      if (codeExt) {
+        codeExt.options.enabled = settings.highlightInlineCode === true;
+        editor.view.dispatch(editor.state.tr.setMeta(inlineCodeHighlightPluginKey, { recompute: true }));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [editor, resolvedTheme, resolvedTagColorStyle, settings.highlightInlineCode]);
+
   // Keep options in sync when typography or styling settings change
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -515,6 +586,8 @@ export default function NoteEditorPreview({
           lang: settings.language || "en",
           style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};`,
           class: `${EDITOR_CLASSES} luno-reading-view ${
+            isCard ? `!cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
+          } ${
             resolvedAccentHeadings
               ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
               : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
@@ -522,7 +595,7 @@ export default function NoteEditorPreview({
         },
       },
     });
-  }, [editor, resolvedFontSize, resolvedLineHeight, resolvedFontFamily, resolvedAccentHeadings, settings.language]);
+  }, [editor, resolvedFontSize, resolvedLineHeight, resolvedFontFamily, resolvedAccentHeadings, isCard, isCodeOnlyCard, settings.language]);
 
   const widthClass =
     resolvedEditorWidth === "compact"
@@ -561,12 +634,14 @@ export default function NoteEditorPreview({
       }}
       className={`editor-scroll-container ${
         scrollable ? "overflow-y-auto overflow-x-hidden flex-1 h-full" : ""
-      } w-full select-text bg-background ${className || ""}`}
+      } w-full ${isCard ? "select-text bg-transparent" : "select-text bg-background"} ${className || ""}`}
     >
       <div
-        className={`flex w-full min-w-0 flex-col ${widthClass} px-4 pt-6 pb-12 sm:px-6 sm:pt-8 md:px-8 md:pt-10 lg:px-12 lg:pt-12 mx-auto min-h-full ${
-          resolvedShowCodeLineNumbers ? "show-code-line-numbers" : ""
-        } ${containerClassName || ""}`}
+        className={`flex w-full min-w-0 flex-col ${
+          isCard
+            ? "max-w-none px-0 pt-0 pb-1 min-h-0"
+            : `${widthClass} px-4 pt-6 pb-12 sm:px-6 sm:pt-8 md:px-8 md:pt-10 lg:px-12 lg:pt-12 mx-auto min-h-full`
+        } ${resolvedShowCodeLineNumbers ? "show-code-line-numbers" : ""} ${containerClassName || ""}`}
       >
         {((Array.isArray(displayTags) && displayTags.length > 0) || frontmatterProperties.length > 0) && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5">

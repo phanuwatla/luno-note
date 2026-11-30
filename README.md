@@ -6,33 +6,34 @@
 
 ### Modern, High-Performance Note-Taking Application
 
-[![Version](https://img.shields.io/badge/version-1.5.0-26A295.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/tag/v1.5.0)
+[![Version](https://img.shields.io/badge/version-1.6.0-26A295.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/tag/v1.6.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Desktop%20%7C%20Web-06B6D4.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note)
-[![Release](https://img.shields.io/badge/release-v1.5.0-14B8A6.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.6.0-14B8A6.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/latest)
 [![Tests](https://img.shields.io/badge/tests-passing-10B981.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note)
 [![License](https://img.shields.io/badge/license-MIT-0EA5E9.svg?labelColor=64748B)](LICENSE)
 
-Luno Note is a robust, lightweight, and modern note-taking application engineered for productivity, structured thinking, and knowledge management. It integrates rich-text and Markdown editing, a dual Cloud & Local AI assistant (Google Gemini + offline Ollama), hierarchical folder organization, visual version history with split-diff comparison, interactive PDF annotations, and automated desktop release updates.
+Luno Note is a robust, lightweight, and modern note-taking application engineered for productivity, structured thinking, and knowledge management. It integrates rich-text and Markdown editing, infinite visual Canvas boards (`.canvas`), a dual Cloud & Local AI assistant (Google Gemini + offline Ollama), hierarchical folder organization, visual version history with split-diff comparison, interactive PDF annotations, and automated desktop release updates.
 
-[Download Version 1.5.0](https://github.com/phanuwatla/luno-note/releases/latest) | [Key Features](#key-features) | [What Is New in Version 1.5.0](#what-is-new-in-version-150) | [Automatic Updates](#in-app-automatic-updates) | [Development](#development)
+[Download Version 1.6.0](https://github.com/phanuwatla/luno-note/releases/latest) | [Key Features](#key-features) | [What Is New in Version 1.6.0](#what-is-new-in-version-160) | [Automatic Updates](#in-app-automatic-updates) | [Development](#development)
 
 </div>
 
 ---
 
-## What Is New in Version 1.5.0
+## What Is New in Version 1.6.0
 
-- <img src="./assets/icons/sparkles.svg" width="16" height="16" align="center" /> **100% Offline Local AI via Ollama & One-Click Setup**: Run Luno AI chat and all 10 Editor AI writing actions privately on your device with Ollama—complete with one-click Windows installation, daemon startup, serialized model downloads (`Qwen 2.5`, `Gemma 3`, `Llama 3.2`), progress bars, cancel/uninstall controls, and automatic model warm-up.
-- <img src="./assets/icons/refresh.svg" width="16" height="16" align="center" /> **Live Streaming Responses & Gemini → Ollama Auto-Fallback**: Watch Ollama answers stream token-by-token with a Stop button anytime, and optionally let Luno Note automatically fall back to local Ollama whenever Gemini reaches quota limits, loses network access, or hits server errors.
-- <img src="./assets/icons/shield-check.svg" width="16" height="16" align="center" /> **Built-in Luno Product Knowledge & Confidentiality Guardrails**: Topic-matched product documentation injected cleanly into AI conversations to answer Luno Note usage questions accurately while enforcing strict privacy and SSRF protections.
-- <img src="./assets/icons/eye.svg" width="16" height="16" align="center" /> **Unified System-Wide Motion Design Engine**: Smooth, GPU-composited view/section transitions, tree reveals, rotating folder chevrons, tactile press feedback, and consistent Reduced Motion support across every control.
-- <img src="./assets/icons/check.svg" width="16" height="16" align="center" /> **Editor Typing Stability & Rename Queue Hardening**: Resolved heading cursor jumps when typing in H1–H6, deferred active-word spell underlines during typing, eliminated English false positives in Wrong-Language detection, and hardened file rename queues against disk watcher races.
+- <img src="./assets/icons/git-fork.svg" width="16" height="16" align="center" /> **Luno Infinite Canvas (`.canvas`)**: Build spatial diagrams, mind maps, and research boards with Text & Sticky cards, 12 Flowchart/Basic SVG shapes, Group frames, freehand Pen/Highlighter/Eraser strokes, directional connectors, live workspace previews (Markdown, Code, PDF, DOCX, Audio, Video, Web links), Minimap, Outline/Backlinks inspector, 4 starter templates, and SVG / 2x PNG export.
+- <img src="./assets/icons/eye.svg" width="16" height="16" align="center" /> **Global Show File Extensions Toggle**: Toggle `.md`, `.txt`, `.canvas`, and media extensions cleanly across the Sidebar, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Notes, and AI citations from **Settings → General**.
+- <img src="./assets/icons/typography.svg" width="16" height="16" align="center" /> **Auto-Switch Keyboard Layout in System Fix Language**: Built-in Win32 `LunoFixLang` helper converts mistyped Thai/English text system-wide and automatically switches the active Windows keyboard layout with live tray/status monitoring.
+- <img src="./assets/icons/device-desktop.svg" width="16" height="16" align="center" /> **Unified Status Zoom Control (`StatusZoomControl`)**: Shared accessible `ZoomOut | % Preset Dropdown | ZoomIn` control aligned identically across the Rich-Text Editor, Relations Graph, and Web Viewer right panel.
+- <img src="./assets/icons/check.svg" width="16" height="16" align="center" /> **Scroll-Stable Editing, HTTP 206 Media Seeking & Quota-Resilient Storage**: Keeps cursor/scroll steady during Undo/Redo and Task Item interactions, adds HTTP `206` Byte-Range seeking for local video/audio over `luno-asset://`, adds one-click note Share Link copying, and protects `localStorage` with 4-tier quota eviction.
 
 ---
 
 ## Key Features
 
 - <img src="./assets/icons/file-text.svg" width="16" height="16" align="center" /> **Rich-Text and Markdown Editing**: Full formatting support including headings, lists, tables, checklists, task items, and code blocks with syntax highlighting.
+- <img src="./assets/icons/git-fork.svg" width="16" height="16" align="center" /> **Infinite Visual Canvas (`.canvas`)**: JSON Canvas 1.0 compatible boards with shape nodes, freehand ink, live document/web embeds, minimap navigation, and PNG/SVG export.
 - <img src="./assets/icons/sparkles.svg" width="16" height="16" align="center" /> **Integrated Luno AI Assistant**: Context-aware artificial intelligence assistant supporting note attachments, voice dictation, automated summarization, language translation, and editing refinements.
 - <img src="./assets/icons/folders.svg" width="16" height="16" align="center" /> **Hierarchical Workspaces and Folders**: Multi-level folder structuring with workspace separation and quick workspace switching.
 - <img src="./assets/icons/tags.svg" width="16" height="16" align="center" /> **Tags and Quick Switcher**: Organize content using tags and jump directly to any document with the keyboard-driven Quick Switcher (`Ctrl+P` / `Cmd+P`).
@@ -53,7 +54,7 @@ Download the production installer directly from [GitHub Releases](https://github
 
 | Package | Description | Link |
 | :--- | :--- | :--- |
-| **`luno-note-setup-1.5.0.exe`** | Automated Windows installer with differential update support | [![Download v1.5.0](https://img.shields.io/badge/Download-v1.5.0-26A295?style=flat-square&logo=windows&logoColor=white)](https://github.com/phanuwatla/luno-note/releases/download/v1.5.0/luno-note-setup-1.5.0.exe) |
+| **`luno-note-setup-1.6.0.exe`** | Automated Windows installer with differential update support | [![Download v1.6.0](https://img.shields.io/badge/Download-v1.6.0-26A295?style=flat-square&logo=windows&logoColor=white)](https://github.com/phanuwatla/luno-note/releases/download/v1.6.0/luno-note-setup-1.6.0.exe) |
 
 <img src="./assets/callout-note.svg" alt="Note: Users running an earlier desktop installation can apply this update automatically by navigating to Settings > Check for Updates without manual re-installation." width="100%" />
 
@@ -82,7 +83,7 @@ Luno Note Desktop includes integrated update distribution powered by `electron-u
 ## Development
 
 ### Prerequisites
-- Node.js (version 20 or higher recommended)
+- Node.js (version 22.12 or higher recommended)
 - npm
 
 ### Local Environment Setup

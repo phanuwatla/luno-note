@@ -16,6 +16,7 @@ describe("mediaContextMenuUtils", () => {
       expect(getCleanRelPath("./attachments/photo%201.png")).toBe("attachments/photo 1.png");
       expect(getCleanRelPath("../../assets/video.mp4")).toBe("assets/video.mp4");
       expect(getCleanRelPath("luno-asset:///C:/workspace/video.webm")).toBe("C:/workspace/video.webm");
+      expect(getCleanRelPath("luno-asset://local/C:/workspace/video.webm")).toBe("C:/workspace/video.webm");
     });
 
     it("should return empty string for empty input", () => {

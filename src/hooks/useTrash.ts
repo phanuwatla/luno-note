@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import type { Note } from "@/hooks/useNotes";
 import { isEncryptedNote } from "@/lib/noteCrypto";
 import { formatFileSize } from "@/lib/fileIconUtils";
+import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 
 export interface TrashedNote extends Note {
   deletedAt: number;
@@ -67,7 +68,7 @@ function sanitizeTrashForStorage(trash: TrashedNote[]): TrashedNote[] {
 function saveTrash(trash: TrashedNote[]) {
   try {
     if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(sanitizeTrashForStorage(trash)));
+      safeSetLocalStorageItem(TRASH_STORAGE_KEY, JSON.stringify(sanitizeTrashForStorage(trash)), { critical: true });
     }
   } catch (err) {
     console.warn("Failed to save trash to localStorage:", err);

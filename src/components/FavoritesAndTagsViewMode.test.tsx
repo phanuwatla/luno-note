@@ -192,4 +192,34 @@ describe("FavoritesTabView & TagsTabView viewMode toggle", () => {
 
     unmountTags();
   });
+
+  it("renders FavoritesTabView and TagsTabView page headings without inline icons", () => {
+    const { unmount: unmountFav } = render(
+      <AppSettingsProvider>
+        <FavoritesTabView
+          notes={mockNotes}
+          onOpenNote={vi.fn()}
+          onToggleFavorite={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    const favHeading = screen.getByRole("heading", { level: 1 });
+    expect(favHeading.parentElement?.querySelector("svg")).toBeNull();
+    unmountFav();
+
+    const { unmount: unmountTags } = render(
+      <AppSettingsProvider>
+        <TagsTabView
+          notes={mockNotes}
+          onOpenNote={vi.fn()}
+          onToggleFavorite={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    const tagsHeading = screen.getByRole("heading", { level: 1 });
+    expect(tagsHeading.parentElement?.querySelector("svg")).toBeNull();
+    unmountTags();
+  });
 });

@@ -11,6 +11,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { formatDisplayFileName } from "@/lib/fileIconUtils";
 
 export interface MediaPickerItemBase {
   id: string;
@@ -81,6 +83,8 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
   renderThumbnail,
 }: WorkspaceMediaPickerShellProps<T>) {
   const { t } = useTranslation();
+  const appSettings = useAppSettingsSafe();
+  const showFileExtensions = appSettings?.settings?.showFileExtensions !== false;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -199,7 +203,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                       </div>
                       <div className="mt-1 space-y-0.5 min-w-0">
                         <p className="text-xs font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors min-w-0">
-                          {item.fileName}
+                          {formatDisplayFileName(item.fileName, showFileExtensions)}
                         </p>
                         <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate leading-none min-w-0">
                           <Folder className="h-2.5 w-2.5 shrink-0 opacity-70" />
@@ -231,7 +235,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                         </div>
                         <div className="space-y-0.5 min-w-0 flex-1 pr-2 overflow-hidden">
                           <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors min-w-0">
-                            {item.fileName}
+                            {formatDisplayFileName(item.fileName, showFileExtensions)}
                           </p>
                           <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate min-w-0">
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-medium bg-muted text-muted-foreground border border-border/60 min-w-0 truncate">

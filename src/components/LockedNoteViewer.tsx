@@ -5,6 +5,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";
 import { Note } from "@/hooks/useNotes";
+import { getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 import {
   getRemainingLockoutSeconds,
   recordFailedPinAttempt,
@@ -208,7 +209,7 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
 
         {/* Note Name & Heading */}
         <h2 className="text-base font-semibold text-foreground line-clamp-1 mb-1">
-          {note.title || note.fileName || t("pinLock.unlockTitle") || "Protected Note"}
+          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("pinLock.unlockTitle"))}
         </h2>
         <p className="text-xs text-muted-foreground max-w-xs mb-5">
           {t("pinLock.unlockDesc")}

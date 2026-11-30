@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, memo, lazy, Suspense } from "react";
 import { Note } from "@/hooks/useNotes";
 import { isEncryptedNote, isLockableTextFile } from "@/lib/noteCrypto";
-import { getDefaultFileIconKey } from "@/lib/fileIconUtils";
+import { getDefaultFileIconKey, getNoteDisplayName, getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import {
   Plus,
@@ -72,6 +72,7 @@ import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import { getTagColorClass } from "@/lib/tagColors";
 import { isMarkdownNote } from "@/lib/frontmatter";
 import { stripHtmlAndMarkdown } from "@/lib/snippetUtils";
+import { extractCanvasSearchableText } from "@/lib/canvas/canvasSchema";
 import type { CreateNoteOptions, OpenFolderPending } from "@/lib/fileHandles";
 import { renderCustomIcon, getToolbarIcon, getAutoFolderIconAndColor } from "@/lib/iconPacks";
 const IconPickerDialog = lazy(() => import("@/components/IconPickerDialog"));
@@ -445,10 +446,11 @@ function getPreview(content: string, title: string, noContentLabel: string, isLo
   return cleanText.length > 85 ? cleanText.slice(0, 85) + "…" : cleanText;
 }
 
-function getFileType(note: Note): "txt" | "md" | "html" | "css" | "image" | "binary" | "zip" | "unknown" {
+function getFileType(note: Note): "txt" | "md" | "html" | "css" | "canvas" | "image" | "binary" | "zip" | "unknown" {
   if (note.fileType === "image") return "image";
   if (note.fileType === "binary") return "binary";
   const name = note.fileName?.toLowerCase() || "";
+  if (name.endsWith(".canvas") || note.contentFormat === "canvas") return "canvas";
   if (name.endsWith(".txt")) return "txt";
   if (name.endsWith(".md") || name.endsWith(".markdown")) return "md";
   if (name.endsWith(".html") || name.endsWith(".htm")) return "html";
@@ -661,7 +663,7 @@ function SidebarComponent({
   const deletePermanently = onDeleteTrashPermanently ?? trashHook.deletePermanently;
   const emptyTrash = onEmptyTrash ?? trashHook.emptyTrash;
 
-  const [trashFilterType, setTrashFilterType] = useState<"all" | "md" | "txt" | "html" | "other">("all");
+  const [trashFilterType, setTrashFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "other">("all");
   const [trashSortBy, setTrashSortBy] = useState<WorkspaceSortBy>(() => {
     try {
       const storage = getLocalStorage();
@@ -707,8 +709,9 @@ function SidebarComponent({
         if (trashFilterType === "md" && !name.endsWith(".md") && !name.endsWith(".markdown")) return false;
         if (trashFilterType === "txt" && !name.endsWith(".txt")) return false;
         if (trashFilterType === "html" && !name.endsWith(".html") && !name.endsWith(".htm")) return false;
+        if (trashFilterType === "canvas" && !name.endsWith(".canvas")) return false;
         if (trashFilterType === "other") {
-          const isDoc = name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt") || name.endsWith(".html") || name.endsWith(".htm");
+          const isDoc = name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt") || name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".canvas");
           if (isDoc) return false;
         }
       }
@@ -750,7 +753,7 @@ function SidebarComponent({
     });
   }, [currentTrashList, trashFilterType, trashSortBy]);
 
-  const [favoritesFilterType, setFavoritesFilterType] = useState<"all" | "md" | "txt" | "html" | "image">("all");
+  const [favoritesFilterType, setFavoritesFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "image">("all");
   const [favoritesSortBy, setFavoritesSortBy] = useState<WorkspaceSortBy>(() => {
     try {
       const storage = getLocalStorage();
@@ -784,7 +787,7 @@ function SidebarComponent({
     }
   };
 
-  const [tagsFilterType, setTagsFilterType] = useState<"all" | "md" | "txt" | "html" | "image" | "other">("all");
+  const [tagsFilterType, setTagsFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "image" | "other">("all");
   const [tagsSortBy, setTagsSortBy] = useState<WorkspaceSortBy>(() => {
     try {
       const storage = getLocalStorage();
@@ -818,7 +821,7 @@ function SidebarComponent({
     }
   };
 
-  const [searchFilterType, setSearchFilterType] = useState<"all" | "md" | "txt" | "html" | "image" | "other">("all");
+  const [searchFilterType, setSearchFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "image" | "other">("all");
   const [searchSortBy, setSearchSortBy] = useState<WorkspaceSortBy>(() => {
     try {
       const storage = getLocalStorage();
@@ -852,7 +855,7 @@ function SidebarComponent({
     }
   };
 
-  const [templatesFilterType, setTemplatesFilterType] = useState<"all" | "md" | "txt" | "html" | "image" | "other">("all");
+  const [templatesFilterType, setTemplatesFilterType] = useState<"all" | "md" | "txt" | "html" | "canvas" | "image" | "other">("all");
   const [templatesSortBy, setTemplatesSortBy] = useState<WorkspaceSortBy>(() => {
     try {
       const storage = getLocalStorage();
@@ -1016,7 +1019,7 @@ function SidebarComponent({
   };
   const [createFileDialogOpen, setCreateFileDialogOpen] = useState(false);
   const [createFolderDialogOpen, setCreateFolderDialogOpen] = useState(false);
-  const [pendingCreate, setPendingCreate] = useState<null | { kind: "file" | "folder"; fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js"; folderName?: string }>(null);
+  const [pendingCreate, setPendingCreate] = useState<null | { kind: "file" | "folder"; fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "js" | "canvas"; folderName?: string }>(null);
 
   const openFolderBeforeCreation = () => {
     if (!openedFolderName && onOpenFolder) {
@@ -1047,7 +1050,7 @@ function SidebarComponent({
   const [renameFileDialogOpen, setRenameFileDialogOpen] = useState(false);
   const [renameFolderDialogOpen, setRenameFolderDialogOpen] = useState(false);
   const [newFileName, setNewFileName] = useState("");
-  const [newFileExt, setNewFileExt] = useState<"txt" | "md" | "html" | "css" | "js">(() => settings.defaultExtension);
+  const [newFileExt, setNewFileExt] = useState<"txt" | "md" | "html" | "css" | "js" | "canvas">(() => settings.defaultExtension);
   const [newFolderName, setNewFolderName] = useState("");
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(new Set());
   const [lastSelectedNoteId, setLastSelectedNoteId] = useState<string | null>(null);
@@ -1138,6 +1141,7 @@ function SidebarComponent({
         if (favoritesFilterType === "md" && !isMd) return false;
         if (favoritesFilterType === "txt" && !isTxt) return false;
         if (favoritesFilterType === "html" && !isHtml) return false;
+        if (favoritesFilterType === "canvas" && !(name.endsWith(".canvas") || note.contentFormat === "canvas")) return false;
         if (favoritesFilterType === "image" && !isImg) return false;
       }
       return true;
@@ -1203,7 +1207,8 @@ function SidebarComponent({
             const titleMatch = n.title?.toLowerCase().includes(q);
             const fileNameMatch = n.fileName?.toLowerCase().includes(q);
             const isNoteLocked = Boolean(n.isLocked || isEncryptedNote(n.content));
-            const contentMatch = isNoteLocked ? false : n.content?.toLowerCase().includes(q);
+            const isCanvas = n.contentFormat === "canvas" || n.fileName?.toLowerCase().endsWith(".canvas");
+            const contentMatch = isNoteLocked ? false : isCanvas ? extractCanvasSearchableText(n.content).toLowerCase().includes(q) : n.content?.toLowerCase().includes(q);
             const tagMatch = n.tags?.some((t) => t.toLowerCase().includes(q));
             return titleMatch || fileNameMatch || contentMatch || tagMatch;
           });
@@ -1228,7 +1233,8 @@ function SidebarComponent({
           const titleMatch = n.title?.toLowerCase().includes(q);
           const fileNameMatch = n.fileName?.toLowerCase().includes(q);
           const isNoteLocked = Boolean(n.isLocked || isEncryptedNote(n.content));
-          const contentMatch = isNoteLocked ? false : n.content?.toLowerCase().includes(q);
+          const isCanvas = n.contentFormat === "canvas" || n.fileName?.toLowerCase().endsWith(".canvas");
+          const contentMatch = isNoteLocked ? false : isCanvas ? extractCanvasSearchableText(n.content).toLowerCase().includes(q) : n.content?.toLowerCase().includes(q);
           const tagMatch = n.tags?.some((t) => t.toLowerCase().includes(q));
           return titleMatch || fileNameMatch || contentMatch || tagMatch;
         });
@@ -1242,13 +1248,15 @@ function SidebarComponent({
         const isMd = ext === "md" || ext === "markdown" || note.contentFormat === "markdown";
         const isTxt = ext === "txt" || note.contentFormat === "plain";
         const isHtml = ext === "html" || ext === "htm" || note.contentFormat === "html";
+        const isCanvas = ext === "canvas" || note.contentFormat === "canvas";
         const isImg = note.fileType === "image" || /\.(png|jpe?g|gif|webp|svg|ico)$/i.test(name);
 
         if (searchFilterType === "md") return isMd;
         if (searchFilterType === "txt") return isTxt;
         if (searchFilterType === "html") return isHtml;
+        if (searchFilterType === "canvas") return isCanvas;
         if (searchFilterType === "image") return isImg;
-        if (searchFilterType === "other") return !isMd && !isTxt && !isHtml && !isImg;
+        if (searchFilterType === "other") return !isMd && !isTxt && !isHtml && !isCanvas && !isImg;
         return true;
       });
     }
@@ -1262,6 +1270,7 @@ function SidebarComponent({
       if (templatesFilterType === "md") return item.formatExt === "md";
       if (templatesFilterType === "txt") return item.formatExt === "txt";
       if (templatesFilterType === "html") return item.formatExt === "html";
+      if (templatesFilterType === "canvas") return item.formatExt === "canvas";
       return false;
     }).length;
   }, [templatesFilterType]);
@@ -1597,12 +1606,12 @@ function SidebarComponent({
     const dotIdx = base.lastIndexOf(".");
     if (dotIdx > 0) {
       const typedExt = base.slice(dotIdx + 1).toLowerCase();
-      if (["js", "mjs", "cjs", "css", "html", "htm", "md", "markdown", "txt"].includes(typedExt)) {
-        ext = (typedExt === "markdown" ? "md" : typedExt === "htm" ? "html" : typedExt) as "txt" | "md" | "html" | "css" | "js";
+      if (["js", "mjs", "cjs", "css", "html", "htm", "md", "markdown", "txt", "canvas"].includes(typedExt)) {
+        ext = (typedExt === "markdown" ? "md" : typedExt === "htm" ? "html" : typedExt) as "txt" | "md" | "html" | "css" | "js" | "canvas";
         base = base.slice(0, dotIdx);
       }
     }
-    const contentFormat = ext === "md" ? "markdown" : ext === "html" ? "html" : ext === "css" ? "css" : ext === "js" ? "javascript" : "plain";
+    const contentFormat = ext === "md" ? "markdown" : ext === "html" ? "html" : ext === "css" ? "css" : ext === "js" ? "javascript" : ext === "canvas" ? "canvas" : "plain";
 
     const dateStr = formatDateForFileName(new Date(), settings.dateFormat);
     let defaultBaseName = "Untitled";
@@ -1725,8 +1734,11 @@ function SidebarComponent({
   };
 
   const renderNote = (note: Note, depth = 0, hasSpacer = true) => {
-    // In directory mode, show actual file name to match folder structure.
-    const noteLabel = hasTreeView ? (note.fileName?.trim() || t("editor.untitled")) : (note.title || t("editor.untitled"));
+    const showFileExtensions = settings?.showFileExtensions !== false;
+    // In directory mode, show file name (respecting showFileExtensions) to match folder structure.
+    const noteLabel = hasTreeView
+      ? getNoteDisplayName(note, showFileExtensions, t("editor.untitled"))
+      : getTitleOrFileDisplayName(note, showFileExtensions, t("editor.untitled"));
     const isMarkdownNote = Boolean(
       note.fileName?.toLowerCase().endsWith(".md") ||
       note.fileName?.toLowerCase().endsWith(".markdown") ||
@@ -1762,6 +1774,7 @@ function SidebarComponent({
                 setDraggedItem({ kind: "file", note, notes: dragNotes });
                 if (event.dataTransfer) {
                   event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("application/x-luno-note-ids", JSON.stringify(dragNotes.map((n) => n.id)));
                   event.dataTransfer.setData("text/plain", dragNotes.map((n) => n.fileName || n.title).join("\n"));
                   if (dragNotes.length > 1) {
                     const badge = document.createElement("div");
@@ -1967,6 +1980,7 @@ function SidebarComponent({
               setDraggedItem({ kind: "file", note, notes: dragNotes });
               if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("application/x-luno-note-ids", JSON.stringify(dragNotes.map((n) => n.id)));
                 event.dataTransfer.setData("text/plain", dragNotes.map((n) => n.fileName || n.title).join("\n"));
                 if (dragNotes.length > 1) {
                   const badge = document.createElement("div");
@@ -2547,6 +2561,17 @@ function SidebarComponent({
         <span>{t("trash.filterHtml")}</span>
       </DropdownMenuItem>
       <DropdownMenuItem
+        onClick={() => onFilterChange("canvas")}
+        className={`py-1.5 px-3 rounded-lg flex items-center gap-2.5 cursor-pointer text-[13px] ${
+          currentFilter === "canvas" ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : "text-foreground hover:bg-primary/[0.08] hover:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
+        }`}
+      >
+        <span className="w-4 h-4 flex items-center justify-center shrink-0">
+          {currentFilter === "canvas" && <Check className="h-4 w-4 text-primary stroke-[2.5]" />}
+        </span>
+        <span>{t("fileFormats.canvas")}</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
         onClick={() => onFilterChange("image")}
         className={`py-1.5 px-3 rounded-lg flex items-center gap-2.5 cursor-pointer text-[13px] ${
           currentFilter === "image" ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]" : "text-foreground hover:bg-primary/[0.08] hover:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
@@ -2956,6 +2981,23 @@ function SidebarComponent({
                               {renderIcon("fileText", "h-4 w-4")}
                               <span>{t("sidebar.createFileAction")}</span>
                             </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={async () => {
+                                if (!openedFolderName && onOpenFolder) {
+                                  const pending = { kind: "file" as const, fileName: "Untitled.canvas", contentFormat: "canvas" as const };
+                                  setPendingCreate(pending);
+                                  onOpenFolder(pending);
+                                  if (isMobile) onClose?.();
+                                  return;
+                                }
+                                const created = await onCreate(selectedFolderPath || currentFolderPath, { contentFormat: "canvas" });
+                                if (created?.id) onSelect(created.id);
+                                if (isMobile) onClose?.();
+                              }}
+                            >
+                              {renderIcon("canvas", "h-4 w-4")}
+                              <span>{t("sidebar.newCanvas")}</span>
+                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={openCreateFolderDialog}>
                               {renderIcon("folderPlus", "h-4 w-4")}
                               <span>{t("sidebar.createFolderAction")}</span>
@@ -3152,6 +3194,7 @@ function SidebarComponent({
                                 if (templatesFilterType === "md") return item.formatExt === "md";
                                 if (templatesFilterType === "txt") return item.formatExt === "txt";
                                 if (templatesFilterType === "html") return item.formatExt === "html";
+                                if (templatesFilterType === "canvas") return item.formatExt === "canvas";
                                 return false;
                               });
                             }
@@ -3382,7 +3425,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: targetNote.fileName || targetNote.title || "Note",
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, "Note"),
                               }),
                             });
                           }}
@@ -3417,7 +3460,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: targetNote.fileName || targetNote.title || "Note",
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, "Note"),
                               }),
                             });
                           }}
@@ -3566,8 +3609,9 @@ function SidebarComponent({
                               if (tagsFilterType === "md") return ext === "md";
                               if (tagsFilterType === "txt") return ext === "txt";
                               if (tagsFilterType === "html") return ext === "html";
+                              if (tagsFilterType === "canvas") return ext === "canvas" || note.contentFormat === "canvas";
                               if (tagsFilterType === "image") return ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext) || note.fileType === "image";
-                              if (tagsFilterType === "other") return !["md", "txt", "html", "png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext);
+                              if (tagsFilterType === "other") return !["md", "txt", "html", "canvas", "png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext);
                               return true;
                             });
                             const sortedTagNotes = sortNotesList(filteredTagNotes, tagsSortBy);
@@ -3755,7 +3799,7 @@ function SidebarComponent({
                         <div className="space-y-0.5 flex-1">
                           {filteredTrashList.map((item) => {
                             const isSelected = selectedTrashIds.includes(item.id);
-                            const noteLabel = item.fileName || item.title || (t("editor.untitled"));
+                            const noteLabel = getNoteDisplayName(item, settings?.showFileExtensions !== false, t("editor.untitled"));
 
                             return (
                               <ContextMenu key={item.id}>
@@ -4503,7 +4547,7 @@ function SidebarComponent({
               <label htmlFor="new-file-ext" className="mb-2 block text-sm font-medium text-foreground">
                 {t("sidebar.fileTypeLabel")}
               </label>
-              <Select value={newFileExt} onValueChange={(v) => setNewFileExt(v as "txt" | "md" | "html" | "css" | "js")}>
+              <Select value={newFileExt} onValueChange={(v) => setNewFileExt(v as "txt" | "md" | "html" | "css" | "js" | "canvas")}>
                 <SelectTrigger id="new-file-ext" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -4513,6 +4557,7 @@ function SidebarComponent({
                   <SelectItem value="html">{t("sidebar.fileTypeHtml")}</SelectItem>
                   <SelectItem value="css">{t("sidebar.fileTypeCss")}</SelectItem>
                   <SelectItem value="js">{t("sidebar.fileTypeJs")}</SelectItem>
+                  <SelectItem value="canvas">{t("sidebar.fileTypeCanvas")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -4648,7 +4693,7 @@ function SidebarComponent({
           <AlertDialogDescription>
             {deleteConfirmTargets.length === 1
               ? t("editor.moveSingleFileToTrashConfirm", {
-                  name: deleteConfirmTargets[0].fileName || deleteConfirmTargets[0].title || t("editor.untitled"),
+                  name: getNoteDisplayName(deleteConfirmTargets[0], settings?.showFileExtensions !== false, t("editor.untitled")),
                 })
               : (t("sidebar.areYouSureYouWant", { v0: deleteConfirmTargets.length }))}
           </AlertDialogDescription>
@@ -4721,7 +4766,7 @@ function SidebarComponent({
             {pendingDeleteTrashIds.length === 1
               ? (() => {
                   const note = currentTrashList.find((n) => n.id === pendingDeleteTrashIds[0]);
-                  const name = note?.fileName || note?.title;
+                  const name = getNoteDisplayName(note, settings?.showFileExtensions !== false);
                   return name
                     ? (t("trash.deleteConfirmDesc", { file: name }))
                     : (t("trash.thisFileWillBePermanently"));

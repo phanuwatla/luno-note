@@ -2,6 +2,7 @@ import { isVirtualTabId } from "@/lib/systemTabs";
 import { useState, useCallback, useRef } from "react";
 import type { Note } from "@/hooks/useNotes";
 import { APP_VERSION } from "@/lib/appVersion";
+import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 
 export const LUNO_LAST_SEEN_VERSION_KEY = "luno_last_seen_version";
 
@@ -18,7 +19,7 @@ export function isFirstLaunchOnVersion(): boolean {
 export function markVersionAsSeen(): void {
   try {
     if (typeof window !== "undefined") {
-      localStorage.setItem(LUNO_LAST_SEEN_VERSION_KEY, APP_VERSION);
+      safeSetLocalStorageItem(LUNO_LAST_SEEN_VERSION_KEY, APP_VERSION);
     }
   } catch {
     // ignore
@@ -225,14 +226,14 @@ function saveTabs(
   rootDirHandle?: FileSystemDirectoryHandle | null
 ) {
   try {
-    localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(openTabIds));
-    localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, JSON.stringify(activeTabId));
+    safeSetLocalStorageItem(TABS_STORAGE_KEY, JSON.stringify(openTabIds), { critical: true });
+    safeSetLocalStorageItem(ACTIVE_TAB_STORAGE_KEY, JSON.stringify(activeTabId), { critical: true });
 
     if (notes && notes.length > 0) {
       const paths = openTabIds.map((id) => getTabPath(id, notes));
       const activePath = activeTabId ? getTabPath(activeTabId, notes) : null;
-      localStorage.setItem(TAB_PATHS_STORAGE_KEY, JSON.stringify(paths));
-      localStorage.setItem(ACTIVE_TAB_PATH_STORAGE_KEY, JSON.stringify(activePath));
+      safeSetLocalStorageItem(TAB_PATHS_STORAGE_KEY, JSON.stringify(paths), { critical: true });
+      safeSetLocalStorageItem(ACTIVE_TAB_PATH_STORAGE_KEY, JSON.stringify(activePath), { critical: true });
       scheduleSaveWorkspaceSession(rootDirHandle ?? null, paths, activePath);
     }
   } catch {

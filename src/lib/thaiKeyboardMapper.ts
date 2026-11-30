@@ -50,6 +50,50 @@ export function swapKeyboardLayout(text: string): string {
   return result;
 }
 
+/**
+ * Determines the intended target keyboard layout ("th" or "en") after swapping
+ * mistyped characters from `originalText` to `convertedText`.
+ * Returns `null` when no characters were converted or direction is ambiguous.
+ */
+export function detectSwappedTargetLanguage(
+  originalText: string,
+  convertedText?: string
+): "th" | "en" | null {
+  if (!originalText) return null;
+  const swapped = convertedText ?? swapKeyboardLayout(originalText);
+  if (!swapped || swapped === originalText) return null;
+
+  let toThCount = 0;
+  let toEnCount = 0;
+  for (const ch of originalText) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0e01 && code <= 0x0e5b && TH_TO_EN_MAP[ch] !== undefined) {
+      toEnCount++;
+    } else if (EN_TO_TH_MAP[ch] !== undefined) {
+      toThCount++;
+    }
+  }
+
+  if (toThCount === 0 && toEnCount === 0) return null;
+  if (toThCount > toEnCount) return "th";
+  if (toEnCount > toThCount) return "en";
+
+  let thaiChars = 0;
+  let asciiLetters = 0;
+  for (const ch of swapped) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0e01 && code <= 0x0e5b) {
+      thaiChars++;
+    } else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      asciiLetters++;
+    }
+  }
+
+  if (thaiChars > asciiLetters) return "th";
+  if (asciiLetters > thaiChars) return "en";
+  return null;
+}
+
 export function mapTextToLanguage(text: string, targetLang: "th" | "en" | "system"): string {
   if (targetLang === "system" || !text) return text;
 

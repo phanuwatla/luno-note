@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mapTextToLanguage, swapKeyboardLayout } from "./thaiKeyboardMapper";
+import { detectSwappedTargetLanguage, mapTextToLanguage, swapKeyboardLayout } from "./thaiKeyboardMapper";
 
 describe("thaiKeyboardMapper", () => {
   it("maps English keys to Thai Kedmanee characters correctly", () => {
@@ -48,6 +48,24 @@ describe("thaiKeyboardMapper", () => {
       expect(swapKeyboardLayout("")).toBe("");
       expect(swapKeyboardLayout("   \n\t  ")).toBe("   \n\t  ");
       expect(swapKeyboardLayout("l;ylfu 123 😊 ธ้ฟรสฟืก")).toBe("สวัสดี ๅ/- 😊 Thailand");
+    });
+  });
+
+  describe("detectSwappedTargetLanguage", () => {
+    it("identifies Thai target when English keys were converted to Thai", () => {
+      expect(detectSwappedTargetLanguage("l;ylfu", "สวัสดี")).toBe("th");
+      expect(detectSwappedTargetLanguage("hello 😊")).toBe("th");
+    });
+
+    it("identifies English target when Thai keys were converted to English", () => {
+      expect(detectSwappedTargetLanguage("้ำสสน", "hello")).toBe("en");
+      expect(detectSwappedTargetLanguage("ธ้ฟรสฟืก")).toBe("en");
+    });
+
+    it("returns null when text cannot be swapped or is empty", () => {
+      expect(detectSwappedTargetLanguage("", "")).toBeNull();
+      expect(detectSwappedTargetLanguage("😊", "😊")).toBeNull();
+      expect(detectSwappedTargetLanguage("   ", "   ")).toBeNull();
     });
   });
 });

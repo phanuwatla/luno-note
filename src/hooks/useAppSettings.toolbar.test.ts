@@ -266,6 +266,21 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
     const loaded = normalizeSettings({ showFileIcons: true });
     expect(loaded.showFileIcons).toBe(true);
   });
+
+  it("defaults showFileExtensions to true in normalized settings", () => {
+    const loaded = normalizeSettings({});
+    expect(loaded.showFileExtensions).toBe(true);
+  });
+
+  it("respects showFileExtensions when explicitly set to false", () => {
+    const loaded = normalizeSettings({ showFileExtensions: false });
+    expect(loaded.showFileExtensions).toBe(false);
+  });
+
+  it("respects showFileExtensions when set to true", () => {
+    const loaded = normalizeSettings({ showFileExtensions: true });
+    expect(loaded.showFileExtensions).toBe(true);
+  });
 });
 
 

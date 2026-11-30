@@ -14,6 +14,9 @@ describe("WhatsNewView Component", () => {
     expect(screen.getAllByText(new RegExp(`Luno Note v${APP_VERSION}`)).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/HTML/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Tooltip/i).length).toBeGreaterThanOrEqual(1);
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.parentElement?.querySelector("img, svg")).toBeNull();
   });
 
   it("calls onOpenHelp when help button is clicked", () => {

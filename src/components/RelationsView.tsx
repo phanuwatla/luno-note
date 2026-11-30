@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   GitFork,
   Search,
-  ZoomIn,
-  ZoomOut,
   Shuffle,
   Link,
   Unlink,
@@ -18,10 +16,12 @@ import {
 } from "lucide-react";
 import type { Note } from "@/hooks/useNotes";
 import { buildNoteGraph, wrapNodeText, getNodeBaseRadius, type GraphNode, type GraphEdge } from "@/lib/graphUtils";
+import { formatDisplayFileName } from "@/lib/fileIconUtils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings, APP_THEMES, hexToHsl } from "@/hooks/useAppSettings";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -590,7 +590,7 @@ export function RelationsView({
   }, []);
 
   // Zoom controls
-  const handleZoom = useCallback((factor: number) => {
+  const applyZoomScale = useCallback((computeNewK: (currentK: number, baseK: number) => number) => {
     const container = containerRef.current;
     if (!container) return;
     const { clientWidth, clientHeight } = container;
@@ -600,7 +600,7 @@ export function RelationsView({
     const baseK = baseFitScaleRef.current > 0 ? baseFitScaleRef.current : 1.0;
     const minK = 0.08 * baseK;
     const maxK = 35.0 * baseK;
-    const newK = Math.max(minK, Math.min(maxK, current.k * factor));
+    const newK = Math.max(minK, Math.min(maxK, computeNewK(current.k, baseK)));
 
     const newX = cx - (cx - current.x) * (newK / current.k);
     const newY = cy - (cy - current.y) * (newK / current.k);
@@ -612,6 +612,16 @@ export function RelationsView({
     setZoomLevel(newK / baseK);
     wakeLoopRef.current();
   }, [enableAnimations]);
+
+  const handleZoom = useCallback(
+    (factor: number) => applyZoomScale((currentK) => currentK * factor),
+    [applyZoomScale]
+  );
+
+  const handleSetZoomRatio = useCallback(
+    (targetRatio: number) => applyZoomScale((_currentK, baseK) => targetRatio * baseK),
+    [applyZoomScale]
+  );
 
   // Re-organize/Rearrange graph: in case user moved nodes around, resets back to pristine initial layout like when opened
   const handleRearrange = useCallback(() => {
@@ -950,7 +960,11 @@ export function RelationsView({
           const textY = node.y + radiusWorld + labelGapWorld;
           const maxLabelWidthScreen = Math.min(360, 140 + Math.log2(Math.max(1, currentZoomRatio)) * 36);
           const maxLabelWidthWorld = maxLabelWidthScreen / k;
-          const lines = wrapNodeText(ctx, node.label, maxLabelWidthWorld, 2);
+          const displayLabel =
+            node.nodeType && node.nodeType !== "note"
+              ? formatDisplayFileName(node.label, settings?.showFileExtensions !== false)
+              : node.label;
+          const lines = wrapNodeText(ctx, displayLabel, maxLabelWidthWorld, 2);
           const lineHeightWorld = worldFontSize * 1.24;
 
           if (isDimmed) {
@@ -985,7 +999,7 @@ export function RelationsView({
         cancelAnimationFrame(simAnimFrameRef.current);
       }
     };
-  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.theme, settings?.customAccentColor, rawGraph, centerGraph, enableAnimations]);
+  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.theme, settings?.customAccentColor, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
 
   // Mouse / Pointer Event Handlers
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
@@ -1510,53 +1524,31 @@ export function RelationsView({
             </span>
           </div>
 
-          {/* Right side: Zoom Out | % / Reset | Zoom In | Fit */}
+          {/* Right side: Zoom Out | % Dropdown | Zoom In | Fit */}
           <div className="flex items-center gap-1 shrink-0">
-            {/* Zoom Out button */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => handleZoom(0.8)}
-                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                  <span className="sr-only">{t("relations.zoomOut")}</span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{t("relations.zoomOut2")}</TooltipContent>
-            </Tooltip>
-
-            {/* Zoom Level / Reset Toggle */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={centerGraph}
-                  className="tabular-nums font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60"
-                >
-                  {Math.round(zoomLevel * 100)}%
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                {t("relations.resetZoomCenter")}
-              </TooltipContent>
-            </Tooltip>
-
-            {/* Zoom In button */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => handleZoom(1.25)}
-                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                  <span className="sr-only">{t("relations.zoomIn")}</span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{t("relations.zoomIn2")}</TooltipContent>
-            </Tooltip>
+            {(() => {
+              const zoomPct = Math.round(zoomLevel * 100);
+              return (
+                <StatusZoomControl
+                  displayLabel={`${zoomPct}%`}
+                  activePercent={zoomPct}
+                  onZoomOut={() => handleZoom(0.8)}
+                  onZoomIn={() => handleZoom(1.25)}
+                  onSelectPreset={(pct) => handleSetZoomRatio(pct / 100)}
+                  topAction={{
+                    label: t("relations.resetZoomCenter"),
+                    onSelect: centerGraph,
+                  }}
+                  iconPack={settings.iconPack}
+                  zoomOutLabel={t("relations.zoomOut")}
+                  zoomInLabel={t("relations.zoomIn")}
+                  zoomOutTooltip={t("relations.zoomOut2")}
+                  zoomInTooltip={t("relations.zoomIn2")}
+                  optionsTooltip={t("editor.zoomOptions")}
+                  menuWidthClassName="w-44"
+                />
+              );
+            })()}
 
             <div className="h-3 w-[1px] bg-border/60 mx-0.5" />
 

@@ -75,6 +75,32 @@ describe("SettingsTabView - Single-Source Setting Placement", () => {
     expect(screen.queryByTestId("sidebar-guide-lines-switch")).not.toBeInTheDocument();
   });
 
+  it("renders Show file extensions exclusively in Files & Trash settings (not in Appearance or Editor)", () => {
+    const { rerender } = render(
+      <AppSettingsProvider>
+        <SettingsTabView initialCategory="files" />
+      </AppSettingsProvider>
+    );
+
+    expect(screen.getByTestId("show-file-extensions-switch")).toBeInTheDocument();
+
+    rerender(
+      <AppSettingsProvider>
+        <SettingsTabView initialCategory="appearance" />
+      </AppSettingsProvider>
+    );
+
+    expect(screen.queryByTestId("show-file-extensions-switch")).not.toBeInTheDocument();
+
+    rerender(
+      <AppSettingsProvider>
+        <SettingsTabView initialCategory="editor" />
+      </AppSettingsProvider>
+    );
+
+    expect(screen.queryByTestId("show-file-extensions-switch")).not.toBeInTheDocument();
+  });
+
   it("never duplicates any updateSetting(key) control across multiple categories in SettingsTabView.tsx", () => {
     const filePath = path.resolve(__dirname, "SettingsTabView.tsx");
     const source = fs.readFileSync(filePath, "utf-8");

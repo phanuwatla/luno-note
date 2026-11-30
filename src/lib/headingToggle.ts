@@ -3,6 +3,7 @@ import { Plugin, PluginKey, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import { safeSetLocalStorageItem } from "./storageUtils";
 
 export interface HeadingToggleOptions {
   enabled: boolean | (() => boolean);
@@ -199,8 +200,8 @@ export function saveSavedFoldedHeadingKeys(
       if (fileName) window.localStorage.removeItem(`luno_folds_fn_${fileName}`);
     } else {
       const serialized = JSON.stringify(keys);
-      if (noteId) window.localStorage.setItem(`luno_folds_${noteId}`, serialized);
-      if (fileName) window.localStorage.setItem(`luno_folds_fn_${fileName}`, serialized);
+      if (noteId) safeSetLocalStorageItem(`luno_folds_${noteId}`, serialized);
+      if (fileName) safeSetLocalStorageItem(`luno_folds_fn_${fileName}`, serialized);
     }
   } catch {
     // Ignore quota issues

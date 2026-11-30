@@ -4,6 +4,7 @@ import { FONT_FAMILY_CSS, type FontFamilyOption, type AppTheme } from "@/hooks/u
 import { getTagColorClass } from "@/lib/tagColors";
 import { generateQrCodeDataUrl } from "./qrCode";
 import { sanitizeHtml } from "./sanitizeHtml";
+import { extractLunoAssetPath } from "./urlUtils";
 
 export interface GeneratePdfHtmlOptions {
   title?: string;
@@ -111,9 +112,9 @@ export async function inlineImagesForPdf(
               src.startsWith("blob:") && img.getAttribute("data-relative-src")
                 ? img.getAttribute("data-relative-src")!
                 : src;
-            let rel = decodeURIComponent(candidateSrc)
-              .replace(/^luno-asset:\/\/\/?/i, "")
-              .replace(/^file:\/\/\/?/i, "");
+            let rel = candidateSrc.startsWith("luno-asset://")
+              ? extractLunoAssetPath(candidateSrc)
+              : decodeURIComponent(candidateSrc).replace(/^file:\/\/\/?/i, "");
             while (rel.startsWith("../") || rel.startsWith("./")) {
               rel = rel.replace(/^(\.\.\/|\.\/)/, "");
             }

@@ -188,6 +188,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("native-spell-suggestions", subscription);
   },
   getNativeKeyboardLanguage: () => ipcRenderer.invoke("get-native-keyboard-language"),
+  switchKeyboardLayout: (targetLang) => ipcRenderer.invoke("switch-keyboard-layout", targetLang),
   configureGlobalFixLanguage: (config) => ipcRenderer.invoke("configure-global-fix-language", config),
   getGlobalFixLanguageStatus: () => ipcRenderer.invoke("get-global-fix-language-status"),
   restartGlobalFixLanguageHelper: () => ipcRenderer.invoke("restart-global-fix-language-helper"),

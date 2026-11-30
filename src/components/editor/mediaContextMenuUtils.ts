@@ -1,14 +1,13 @@
 import { toast } from "@/hooks/use-toast";
 import { copyToClipboard } from "@/lib/clipboardUtils";
+import { extractLunoAssetPath } from "@/lib/urlUtils";
 import { translate, getActiveAppLanguage } from "@/translation/translate";
 
 export function getCleanRelPath(rawCandidate: string): string {
   if (!rawCandidate) return "";
-  let cleanRel = decodeURIComponent(rawCandidate.trim());
-  if (cleanRel.startsWith("luno-asset://")) {
-    cleanRel = decodeURIComponent(cleanRel.replace(/^luno-asset:\/\//, ""));
-    if (/^\/[a-zA-Z]:[\\/]/.test(cleanRel)) cleanRel = cleanRel.slice(1);
-  }
+  let cleanRel = rawCandidate.trim().startsWith("luno-asset://")
+    ? extractLunoAssetPath(rawCandidate.trim())
+    : decodeURIComponent(rawCandidate.trim());
   while (cleanRel.startsWith("../") || cleanRel.startsWith("./")) {
     cleanRel = cleanRel.replace(/^(\.\.\/|\.\/)/, "");
   }

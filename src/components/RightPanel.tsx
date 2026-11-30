@@ -39,8 +39,9 @@ import {
 import { updateFrontmatterTags, removeTagFromMarkdown, parseFrontmatterAndTags, dedupeTags, normalizeTag, escapeRegExp, isTiptapJson, isMarkdownNote } from "@/lib/frontmatter";
 import { getTagColorClass } from "@/lib/tagColors";
 import { countWords, countCharacters, calculateReadingTime } from "@/lib/wordCount";
+import { extractCanvasLinkedTargets, parseCanvasDocument, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
-import { getFileCategory, formatFileSize, getFileFormatLabel } from "@/lib/fileIconUtils";
+import { getFileCategory, formatFileSize, getFileFormatLabel, getNoteDisplayName } from "@/lib/fileIconUtils";
 
 interface RightPanelProps {
   isOpen: boolean;
@@ -182,6 +183,32 @@ function RightPanelComponent({
 
   const outlineItems = useMemo(() => {
     if (!note || isNonTextMedia) return [];
+    if (fileCategory === "canvas") {
+      if ((note.isLocked && !note.isDecrypted) || !note.content) return [];
+      const { doc } = parseCanvasDocument(note.content);
+      const items: OutlineItem[] = [];
+      for (const grp of doc.nodes.filter((n) => n.type === "group")) {
+        items.push({
+          id: grp.id,
+          level: "h1",
+          text: grp.label?.trim() || t("canvas.untitledGroup"),
+        });
+      }
+      for (const n of doc.nodes.filter((nodeItem) => nodeItem.type !== "group")) {
+        const label =
+          n.type === "text"
+            ? (n.text || "").split(/\r?\n/)[0]?.replace(/^#{1,6}\s+/, "").trim() || t("canvas.emptyCard")
+            : n.type === "file"
+            ? n.file.split("/").pop() || n.file
+            : n.title || n.url;
+        items.push({
+          id: n.id,
+          level: "h2",
+          text: label,
+        });
+      }
+      return items;
+    }
     const isTxtFile = note.fileName?.toLowerCase().endsWith(".txt") || note.contentFormat === "plain";
     if (isTxtFile) return [];
     const items: OutlineItem[] = [];
@@ -221,7 +248,7 @@ function RightPanelComponent({
     }
 
     return items;
-  }, [editor, note, editorDocVersion, isNonTextMedia]);
+  }, [editor, note, editorDocVersion, isNonTextMedia, fileCategory, t]);
 
   // Backlinks (notes that link to or mention the current note title via Wikilinks or Markdown links)
   const backlinks = useMemo(() => {
@@ -233,8 +260,27 @@ function RightPanelComponent({
     const baseLower = baseName.toLowerCase();
     const fullLower = fullName.toLowerCase();
 
+    const noteRelPath = (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName || "")
+      .replace(/\\/g, "/")
+      .trim()
+      .toLowerCase();
+
     return notes.filter((other) => {
       if (other.id === note.id) return false;
+      if (other.contentFormat === "canvas" || other.fileName?.toLowerCase().endsWith(".canvas")) {
+        if (other.isLocked && !other.isDecrypted) return false;
+        const { files, wikilinks } = extractCanvasLinkedTargets(other.content);
+        return [...files, ...wikilinks].some((raw) => {
+          const clean = raw.replace(/\\/g, "/").trim().toLowerCase();
+          const cleanBase = clean.split("/").pop()?.replace(/\.[^/.]+$/, "") || "";
+          return (
+            clean === baseLower ||
+            clean === fullLower ||
+            (noteRelPath && clean === noteRelPath) ||
+            cleanBase === baseLower
+          );
+        });
+      }
       const content = other.content || "";
       const contentLower = content.toLowerCase();
 
@@ -302,6 +348,11 @@ function RightPanelComponent({
     };
   }, [isNonTextMedia, fileCategory, note?.contentFormat, note?.content, editorDocVersion, settings.language]);
 
+  const canvasSummary = useMemo(
+    () => (fileCategory === "canvas" ? summarizeCanvasDocument(note?.content) : null),
+    [fileCategory, note?.content]
+  );
+
   // Format Dates with localization & user settings
   const formattedDates = useMemo(() => {
     const formatDate = (val?: string | number) => {
@@ -316,6 +367,14 @@ function RightPanelComponent({
   }, [note?.createdAt, note?.updatedAt, settings.dateFormat, settings.timeFormat, settings.language]);
 
   const handleScrollToItem = (item: OutlineItem) => {
+    if (note && fileCategory === "canvas") {
+      window.dispatchEvent(
+        new CustomEvent("luno:canvas-focus-node", {
+          detail: { noteId: note.id, nodeId: item.id },
+        })
+      );
+      return;
+    }
     // 1. Resolve freshest node position from editor state to avoid stale memoized pos
     let targetPos = item.pos;
 
@@ -634,8 +693,12 @@ function RightPanelComponent({
                           onClick={() => handleScrollToItem(item)}
                           className={`flex w-full items-center gap-2 py-1.5 text-left rounded-md hover:bg-muted/60 transition-colors ${levelPadding}`}
                         >
-                          <span className="text-[10px] uppercase font-bold text-muted-foreground/60 shrink-0 w-4">
-                            {item.level === "table" ? "" : item.level.toUpperCase()}
+                          <span className="text-[10px] uppercase font-bold text-muted-foreground/60 shrink-0 w-6">
+                            {fileCategory === "canvas"
+                              ? (item.level === "h1" ? "GRP" : "CARD")
+                              : item.level === "table"
+                              ? ""
+                              : item.level.toUpperCase()}
                           </span>
                           {item.level === "table" && renderIcon("table", "h-3.5 w-3.5 text-muted-foreground shrink-0")}
                           <span className="truncate">{item.text}</span>
@@ -653,7 +716,7 @@ function RightPanelComponent({
                 <div className="space-y-2 text-xs luno-section-enter">
                   <div className="flex items-center justify-between py-0.5">
                     <span className="text-muted-foreground">{t("rightPanel.fileName")}</span>
-                    <span className="font-medium text-foreground">{note.fileName || t("editor.untitled")}</span>
+                    <span className="font-medium text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}</span>
                   </div>
                   <div className="flex items-center justify-between py-0.5">
                     <span className="text-muted-foreground">{t("rightPanel.fileType")}</span>
@@ -698,7 +761,7 @@ function RightPanelComponent({
                         className="flex w-full items-center gap-2 rounded-lg border border-border/60 p-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer"
                       >
                         {renderIcon("link", "h-3.5 w-3.5 text-primary shrink-0")}
-                        <span className="font-medium text-foreground truncate">{linkNote.fileName || linkNote.title}</span>
+                        <span className="font-medium text-foreground truncate">{getNoteDisplayName(linkNote, settings?.showFileExtensions !== false, t("editor.untitled"))}</span>
                       </button>
                     ))
                   ) : (
@@ -803,6 +866,26 @@ function RightPanelComponent({
                     </div>
                   )}
 
+                  {/* Canvas stats */}
+                  {fileCategory === "canvas" && canvasSummary && (
+                    <>
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span className="flex items-center gap-2">
+                          {renderIcon("canvas", "h-3.5 w-3.5 shrink-0")}
+                          <span>{t("canvas.nodesCountLabel")}</span>
+                        </span>
+                        <span className="font-medium text-foreground/80">{canvasSummary.nodeCount.toLocaleString()}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span className="flex items-center gap-2">
+                          {renderIcon("relations", "h-3.5 w-3.5 shrink-0")}
+                          <span>{t("canvas.edgesCountLabel")}</span>
+                        </span>
+                        <span className="font-medium text-foreground/80">{canvasSummary.edgeCount.toLocaleString()}</span>
+                      </div>
+                    </>
+                  )}
+
                   {/* Lines - Shown for code files */}
                   {fileCategory === "code" && (
                     <div className="flex items-center justify-between text-muted-foreground">
@@ -898,7 +981,7 @@ function RightPanelComponent({
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                ) : !isNonTextMedia && (
+                ) : !isNonTextMedia && fileCategory !== "canvas" && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button

@@ -242,7 +242,7 @@ export const SLASH_ITEMS: SlashMenuItem[] = [
     categoryKey: "settings.toolCategoryHistory",
     icon: <Undo2 className="mr-2 h-4 w-4" />,
     keywords: ["undo", "history", "ย้อนกลับ", "เลิกทำ", "ยกเลิก"],
-    action: (editor) => editor.chain().focus().undo().run(),
+    action: (editor) => editor.chain().focus(undefined, { scrollIntoView: false }).undo().run(),
   },
   {
     id: "redo",
@@ -250,7 +250,7 @@ export const SLASH_ITEMS: SlashMenuItem[] = [
     categoryKey: "settings.toolCategoryHistory",
     icon: <Redo2 className="mr-2 h-4 w-4" />,
     keywords: ["redo", "history", "ทำซ้ำ", "ทำอีกครั้ง"],
-    action: (editor) => editor.chain().focus().redo().run(),
+    action: (editor) => editor.chain().focus(undefined, { scrollIntoView: false }).redo().run(),
   },
 
   // 2. Headings

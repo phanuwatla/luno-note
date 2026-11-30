@@ -15,6 +15,7 @@ import { getNoteScrollPosition, setNoteScrollPosition, closedNoteIds } from "@/c
 import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
 import {
   FIX_LANGUAGE_EVENT,
+  applyKeyboardSwitchAfterFix,
   showSelectTextToFixToast,
   type FixLanguageEventDetail,
 } from "@/lib/fixLanguageSystem";
@@ -796,6 +797,7 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         selection: { anchor: from, head: from + convertedText.length },
       });
       view.focus();
+      void applyKeyboardSwitchAfterFix(selectedText, convertedText);
     };
 
     window.addEventListener(FIX_LANGUAGE_EVENT, onSystemFixLanguage);

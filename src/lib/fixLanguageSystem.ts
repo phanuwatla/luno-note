@@ -1,8 +1,9 @@
 import { toast } from "@/hooks/use-toast";
-import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
+import { detectSwappedTargetLanguage, swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
 import { getActiveAppLanguage, translate } from "@/translation/translate";
 
 export const FIX_LANGUAGE_EVENT = "luno:fix-language";
+export const KEYBOARD_LANGUAGE_SYNC_EVENT = "luno:sync-keyboard-language";
 
 export interface FixLanguageEventDetail {
   handled: boolean;
@@ -15,6 +16,57 @@ export type FixLanguageOutcome =
   | { status: "handled-by-listener" };
 
 const SELECTABLE_INPUT_TYPES = new Set(["", "text", "search", "url", "tel", "password"]);
+
+let fixLanguageSwitchKeyboardEnabled = true;
+
+/**
+ * Syncs whether Fix Language should also switch the active keyboard layout after conversion.
+ */
+export function setFixLanguageSwitchKeyboardEnabled(enabled: boolean): void {
+  fixLanguageSwitchKeyboardEnabled = Boolean(enabled);
+}
+
+/**
+ * Returns whether Fix Language currently switches the keyboard layout after conversion.
+ */
+export function isFixLanguageSwitchKeyboardEnabled(): boolean {
+  return fixLanguageSwitchKeyboardEnabled;
+}
+
+/**
+ * Switches the OS keyboard layout via Electron and syncs the in-app keyboard indicator
+ * to match the converted text language when the setting is enabled.
+ */
+export async function applyKeyboardSwitchAfterFix(
+  originalText: string,
+  convertedText: string,
+  options?: { enabled?: boolean }
+): Promise<"th" | "en" | null> {
+  const shouldSwitch = options?.enabled ?? fixLanguageSwitchKeyboardEnabled;
+  if (!shouldSwitch) return null;
+
+  const targetLang = detectSwappedTargetLanguage(originalText, convertedText);
+  if (!targetLang) return null;
+
+  const switchFn = window.electronAPI?.switchKeyboardLayout;
+  if (typeof switchFn !== "function") return null;
+
+  try {
+    const switched = await switchFn(targetLang);
+    if (switched) {
+      window.dispatchEvent(
+        new CustomEvent<{ lang: "th" | "en" }>(KEYBOARD_LANGUAGE_SYNC_EVENT, {
+          detail: { lang: targetLang },
+        })
+      );
+      return targetLang;
+    }
+  } catch {
+    // Non-fatal if OS layout switch fails or is unsupported
+  }
+
+  return null;
+}
 
 /**
  * Matches Ctrl+Shift+L (Windows/Linux) or Cmd+Shift+L (macOS),
@@ -229,6 +281,7 @@ export function fixLanguageInActiveElement(rootDoc: Document = document): FixLan
     }
 
     replaceTextInputSelection(element, start, end, convertedText, doc, win);
+    void applyKeyboardSwitchAfterFix(selectedText, convertedText);
     return { status: "converted", originalText: selectedText, convertedText };
   }
 
@@ -252,6 +305,7 @@ export function fixLanguageInActiveElement(rootDoc: Document = document): FixLan
     }
 
     replaceContentEditableSelection(htmlEl, selection, convertedText, doc, win);
+    void applyKeyboardSwitchAfterFix(selectedText, convertedText);
     return { status: "converted", originalText: selectedText, convertedText };
   }
 
