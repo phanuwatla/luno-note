@@ -19,9 +19,10 @@ import { buildNoteGraph, wrapNodeText, getNodeBaseRadius, type GraphNode, type G
 import { formatDisplayFileName } from "@/lib/fileIconUtils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings, APP_THEMES, hexToHsl } from "@/hooks/useAppSettings";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -198,7 +199,6 @@ export function RelationsView({
 }: RelationsViewProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
-  const isTh = settings?.language === "th";
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -704,7 +704,7 @@ export function RelationsView({
         : null;
     themeObserver?.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style"],
+      attributeFilter: ["class", "style", "data-app-style", "data-app-theme"],
     });
 
     const scheduleFrame = () => {
@@ -999,7 +999,7 @@ export function RelationsView({
         cancelAnimationFrame(simAnimFrameRef.current);
       }
     };
-  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.theme, settings?.customAccentColor, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
+  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.appearanceStyle, settings?.theme, settings?.customAccentColor, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
 
   // Mouse / Pointer Event Handlers
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
@@ -1203,91 +1203,91 @@ export function RelationsView({
   );
 
   return (
-    <TooltipProvider delayDuration={200}>
+    <div
+      data-relations-view="true"
+      className="relative flex-1 w-full h-full min-h-0 min-w-0 bg-background overflow-hidden select-none flex flex-col"
+    >
+      {/* Top Breadcrumb Toolbar (Matching Editor Breadcrumb Style) */}
       <div
-        data-relations-view="true"
-        className="relative flex-1 w-full h-full min-h-0 min-w-0 bg-background overflow-hidden select-none flex flex-col"
+        data-relations-header="true"
+        className="flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0"
       >
-        {/* Top Breadcrumb Toolbar (Matching Editor Breadcrumb Style) */}
-        <div
-          data-relations-header="true"
-          className="flex items-center justify-between bg-background px-3.5 h-[34px] text-[12px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0"
-        >
-          {/* Left: Breadcrumb Title */}
-          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden py-0.5">
-            <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none flex items-center gap-1.5 text-xs">
-              <GitFork className="h-3.5 w-3.5 text-primary shrink-0" />
-              <span className="truncate">{t("relations.title")}</span>
-            </span>
-          </div>
+        {/* Left: Breadcrumb Title */}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden py-0.5">
+          <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none flex items-center gap-1.5 text-[12.5px]">
+            <GitFork className="h-3.5 w-3.5 text-primary shrink-0" />
+            <span className="truncate">{t("relations.title")}</span>
+          </span>
+        </div>
 
-          {/* Right: Search & Actions */}
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Search Button with Floating Popover Menu */}
-            <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                      <span className="sr-only">{t("sidebar.searchShortPlaceholder")}</span>
-                    </Button>
-                  </PopoverTrigger>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {t("sidebar.searchShortPlaceholder")}
-                </TooltipContent>
-              </Tooltip>
+        {/* Right: Search & Actions */}
+        <div className="flex items-center gap-1 shrink-0">
+          {/* Search Button with Floating Popover Menu */}
+          <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span className="sr-only">{t("sidebar.searchShortPlaceholder")}</span>
+                  </Button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {t("sidebar.searchShortPlaceholder")}
+              </TooltipContent>
+            </Tooltip>
 
-              <PopoverContent
-                data-relations-search-popover="true"
-                align="end"
-                sideOffset={6}
-                className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
-              >
-                <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary/80 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
-                  <input
-                    ref={searchInputRef}
-                    data-relations-search="true"
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (e.shiftKey) {
-                          handlePrevMatch();
-                        } else {
-                          handleNextMatch();
-                        }
-                      } else if (e.key === "Escape") {
-                        if (searchQuery) {
-                          setSearchQuery("");
-                        } else {
-                          setIsSearchOpen(false);
-                        }
+            <PopoverContent
+              data-relations-search-popover="true"
+              align="end"
+              sideOffset={6}
+              className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
+            >
+              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-colors">
+                <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  data-relations-search="true"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (e.shiftKey) {
+                        handlePrevMatch();
+                      } else {
+                        handleNextMatch();
                       }
-                    }}
-                    placeholder={t("sidebar.searchPlaceholder")}
-                    className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
-                    autoFocus
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="p-0.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
+                    } else if (e.key === "Escape") {
+                      if (searchQuery) {
+                        setSearchQuery("");
+                      } else {
+                        setIsSearchOpen(false);
+                      }
+                    }
+                  }}
+                  placeholder={t("sidebar.searchPlaceholder")}
+                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
+                  autoFocus
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label={t("webViewer.clear")}
+                    className="p-0.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
 
                 {searchQuery.trim() && (
                   <div className="mt-2 px-1 text-[11px] text-muted-foreground flex items-center justify-between border-t border-border/40 pt-1.5">
@@ -1442,12 +1442,13 @@ export function RelationsView({
         >
           {/* Empty State when no notes */}
           {rawGraph.nodes.length === 0 && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-muted-foreground gap-2">
-              <GitFork className="h-10 w-10 opacity-30 text-primary" />
-              <p className="text-sm font-medium">{t("relations.noNotesInWorkspace")}</p>
-              <p className="text-xs text-muted-foreground/80 max-w-sm text-center">
-                {t("relations.createNotesAndLinkThem")}
-              </p>
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+              <EmptyState
+                icon={<GitFork className="text-primary/50" />}
+                title={t("relations.noNotesInWorkspace")}
+                description={t("relations.createNotesAndLinkThem")}
+                className="max-w-sm"
+              />
             </div>
           )}
 
@@ -1569,7 +1570,6 @@ export function RelationsView({
           </div>
         </div>
       </div>
-    </TooltipProvider>
   );
 }
 

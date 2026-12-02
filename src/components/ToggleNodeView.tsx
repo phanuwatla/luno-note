@@ -193,7 +193,7 @@ function ToggleNodeViewComponent({ editor, getPos, node, updateAttributes }: Tog
           event.preventDefault();
           inputRef.current?.focus();
         }}
-        className="relative flex items-center pl-0 pr-0 py-0 min-h-[28px] max-w-full font-normal text-foreground transition-colors duration-150 cursor-text"
+        className="relative flex items-center pl-0 pr-0 py-0 min-h-[1.6em] max-w-full font-normal text-foreground transition-colors duration-150 cursor-text"
       >
         <button
           type="button"
@@ -220,12 +220,13 @@ function ToggleNodeViewComponent({ editor, getPos, node, updateAttributes }: Tog
         <div className="inline-grid items-center max-w-full min-w-0 overflow-hidden">
           <span
             aria-hidden="true"
-            className="col-start-1 row-start-1 invisible whitespace-pre overflow-hidden px-0 font-normal leading-7 pointer-events-none"
+            className="col-start-1 row-start-1 invisible whitespace-pre overflow-hidden px-0 font-normal leading-[1.6] pointer-events-none"
           >
             {title || t("editor.toggle")}
           </span>
           <input
             ref={inputRef}
+            data-toggle-title-input="true"
             type="text"
             size={1}
             value={title}
@@ -295,7 +296,7 @@ function ToggleNodeViewComponent({ editor, getPos, node, updateAttributes }: Tog
             }}
             onClick={(event) => event.stopPropagation()}
             placeholder={title ? undefined : t("editor.toggle")}
-            className="col-start-1 row-start-1 w-full min-w-0 bg-transparent border-none p-0 text-left text-inherit outline-none focus:outline-none placeholder:text-muted-foreground/40 font-normal h-7 leading-7"
+            className="col-start-1 row-start-1 w-full min-w-0 bg-transparent border-none p-0 text-left text-inherit outline-none focus:outline-none placeholder:text-muted-foreground/40 font-normal h-[1.6em] leading-[1.6]"
             spellCheck={false}
             autoComplete="off"
           />
@@ -317,12 +318,12 @@ function ToggleNodeViewComponent({ editor, getPos, node, updateAttributes }: Tog
         {isOpen && isToggleBodyEmptySingleParagraph(node) && (
           <span
             aria-hidden="true"
-            className="pointer-events-none select-none absolute left-0 top-0 text-muted-foreground/40 leading-normal"
+            className="pointer-events-none select-none absolute left-0 top-0 text-muted-foreground/60 leading-normal"
           >
             {t("editor.startWriting")}
           </span>
         )}
-        <NodeViewContent as="div" className="min-h-[1.75rem]" />
+        <NodeViewContent as="div" className="min-h-[1.5em]" />
       </div>
     </NodeViewWrapper>
   );

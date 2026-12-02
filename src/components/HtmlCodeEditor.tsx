@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useMemo, useState, forwardRef, useImperativeHandle } from "react";
+import { createPortal } from "react-dom";
 import CodeMirror, { ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { EditorView, keymap, MatchDecorator, Decoration, ViewPlugin, WidgetType, scrollPastEnd } from "@codemirror/view";
 import { EditorState, Extension, Prec } from "@codemirror/state";
@@ -12,6 +13,10 @@ import { javascript } from "@codemirror/lang-javascript";
 import { uniformIndentGuides } from "./codemirror/indentGuides";
 import { documentWidthExtension } from "./codemirror/horizontalScroll";
 import { getNoteScrollPosition, setNoteScrollPosition, closedNoteIds } from "@/components/Editor";
+import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
+import { parseColorToHex } from "@/lib/colorUtils";
+import { ANNOTATION_STROKE_COLORS } from "@/lib/annotationPresets";
+import { getActiveAppLanguage, translate } from "@/translation/translate";
 import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
 import {
   FIX_LANGUAGE_EVENT,
@@ -45,39 +50,25 @@ export interface HtmlCodeEditorProps {
 }
 
 const lunoHighlightStyle = HighlightStyle.define([
-  { tag: t.comment, color: "var(--hl-comment)" },
-  { tag: [t.tagName, t.heading], color: "var(--hl-tag)" },
-  { tag: [t.attributeName, t.propertyName], color: "var(--hl-attr)" },
-  { tag: [t.string, t.special(t.string)], color: "var(--hl-string)" },
-  { tag: [t.keyword, t.definitionKeyword, t.modifier], color: "var(--hl-keyword)" },
+  { tag: [t.comment, t.meta, t.documentMeta], color: "var(--hl-comment)" },
+  { tag: [t.tagName, t.heading, t.typeName, t.namespace, t.className], color: "var(--hl-tag)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--hl-tag)" },
+  { tag: [t.attributeName, t.propertyName, t.definition(t.propertyName)], color: "var(--hl-attr)" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--hl-string)" },
+  { tag: [t.keyword, t.definitionKeyword, t.modifier, t.self, t.atom], color: "var(--hl-keyword)" },
   { tag: [t.number, t.bool, t.null], color: "var(--hl-number, var(--hl-string))" },
-  { tag: [t.punctuation, t.separator, t.bracket], color: "var(--hl-punct)" },
-  { tag: [t.operator, t.operatorKeyword], color: "var(--hl-punct)" },
+  { tag: [t.punctuation, t.separator, t.bracket, t.operator, t.operatorKeyword], color: "var(--hl-punct)" },
   { tag: [t.variableName, t.definition(t.variableName)], color: "hsl(var(--foreground))" },
-  { tag: t.className, color: "var(--hl-tag)" },
+  { tag: t.invalid, color: "hsl(var(--destructive))", textDecoration: "underline wavy" },
 ]);
 
-function toHex6(color: string): string | null {
-  const c = color.trim().toLowerCase();
-  if (c.startsWith("#")) {
-    const raw = c.slice(1);
-    if (raw.length === 3 || raw.length === 4) {
-      return `#${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`;
-    }
-    if (raw.length === 6 || raw.length === 8) {
-      return `#${raw.slice(0, 6)}`;
-    }
-    return null;
-  }
-  const rgbMatch = c.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (rgbMatch) {
-    const r = Math.min(255, parseInt(rgbMatch[1], 10)).toString(16).padStart(2, "0");
-    const g = Math.min(255, parseInt(rgbMatch[2], 10)).toString(16).padStart(2, "0");
-    const b = Math.min(255, parseInt(rgbMatch[3], 10)).toString(16).padStart(2, "0");
-    return `#${r}${g}${b}`;
-  }
-  return null;
+interface ColorSwatchMeta {
+  color: string;
+  from: number;
+  to: number;
 }
+
+const colorSwatchMetaMap = new WeakMap<HTMLElement, ColorSwatchMeta>();
 
 class ColorWidget extends WidgetType {
   constructor(
@@ -92,7 +83,7 @@ class ColorWidget extends WidgetType {
     return other.color === this.color && other.from === this.from && other.to === this.to;
   }
 
-  toDOM(view: EditorView): HTMLElement {
+  toDOM(): HTMLElement {
     const wrap = document.createElement("span");
     wrap.className = "cm-color-swatch-wrap";
     wrap.setAttribute("aria-hidden", "true");
@@ -100,59 +91,17 @@ class ColorWidget extends WidgetType {
     const swatch = document.createElement("span");
     swatch.className = "cm-color-swatch";
     swatch.style.backgroundColor = this.color;
-    swatch.title = `${this.color} (Click to pick color)`;
-
-    const input = document.createElement("input");
-    input.type = "color";
-    input.className = "cm-color-picker-input";
-    input.tabIndex = -1;
-    input.setAttribute("aria-label", `Color picker for ${this.color}`);
-
-    const hexVal = toHex6(this.color);
-    if (hexVal) {
-      input.value = hexVal;
-    }
-
-    swatch.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        if (typeof input.showPicker === "function") {
-          input.showPicker();
-        } else {
-          input.click();
-        }
-      } catch {
-        input.click();
-      }
+    swatch.dataset.cmColorSwatch = "true";
+    swatch.title = translate(getActiveAppLanguage(), "settings.colorClickToPick", {
+      color: this.color,
     });
-
-    input.addEventListener("input", (e) => {
-      e.stopPropagation();
-      const newColor = (e.target as HTMLInputElement).value;
-      if (!newColor) return;
-      let targetFrom = this.from;
-      let targetTo = this.to;
-      const currentDoc = view.state.doc;
-      if (currentDoc.sliceString(targetFrom, targetTo).toLowerCase() !== this.color.toLowerCase()) {
-        const searchStart = Math.max(0, this.from - 200);
-        const searchEnd = Math.min(currentDoc.length, this.to + 200);
-        const chunk = currentDoc.sliceString(searchStart, searchEnd);
-        const idx = chunk.toLowerCase().indexOf(this.color.toLowerCase());
-        if (idx !== -1) {
-          targetFrom = searchStart + idx;
-          targetTo = targetFrom + this.color.length;
-        }
-      }
-      if (currentDoc.sliceString(targetFrom, targetTo).toLowerCase() === this.color.toLowerCase()) {
-        view.dispatch({
-          changes: { from: targetFrom, to: targetTo, insert: newColor },
-        });
-      }
+    colorSwatchMetaMap.set(swatch, {
+      color: this.color,
+      from: this.from,
+      to: this.to,
     });
 
     wrap.appendChild(swatch);
-    wrap.appendChild(input);
     return wrap;
   }
 
@@ -355,22 +304,42 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
     );
   }, []);
 
-  // Dynamic dark mode tracking to keep CodeMirror and DOM perfectly synchronized
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof document === "undefined") return false;
-    return document.documentElement.classList.contains("dark");
+  // Dynamic dark mode & appearance theme tracking to keep CodeMirror and DOM perfectly synchronized
+  const [appearanceState, setAppearanceState] = useState(() => {
+    if (typeof document === "undefined") {
+      return { isDark: false, appStyle: "default", appTheme: "emerald" };
+    }
+    const root = document.documentElement;
+    return {
+      isDark: root.classList.contains("dark"),
+      appStyle: root.getAttribute("data-app-style") || "default",
+      appTheme: root.getAttribute("data-app-theme") || "emerald",
+    };
   });
+  const isDark = appearanceState.isDark;
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const checkDark = () => {
-      setIsDark(document.documentElement.classList.contains("dark"));
+    const syncAppearance = () => {
+      const root = document.documentElement;
+      const next = {
+        isDark: root.classList.contains("dark"),
+        appStyle: root.getAttribute("data-app-style") || "default",
+        appTheme: root.getAttribute("data-app-theme") || "emerald",
+      };
+      setAppearanceState((prev) =>
+        prev.isDark === next.isDark &&
+        prev.appStyle === next.appStyle &&
+        prev.appTheme === next.appTheme
+          ? prev
+          : next
+      );
     };
-    checkDark();
-    const observer = new MutationObserver(checkDark);
+    syncAppearance();
+    const observer = new MutationObserver(syncAppearance);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "data-app-style", "data-app-theme"],
     });
     return () => observer.disconnect();
   }, []);
@@ -556,10 +525,34 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         outline: "1px solid hsl(var(--primary))",
         borderRadius: "2px",
       },
+      "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": {
+        borderRadius: "2px",
+      },
+      "&.cm-focused .cm-matchingBracket": {
+        backgroundColor: "hsl(var(--primary) / 0.22) !important",
+        outline: "1px solid hsl(var(--primary) / 0.55)",
+      },
+      "&.cm-focused .cm-nonmatchingBracket": {
+        backgroundColor: "hsl(var(--destructive) / 0.22) !important",
+        outline: "1px solid hsl(var(--destructive) / 0.65)",
+      },
+      ".cm-panels": {
+        backgroundColor: "hsl(var(--popover))",
+        color: "hsl(var(--popover-foreground))",
+        borderColor: "hsl(var(--border))",
+      },
+      ".cm-tooltip": {
+        backgroundColor: "hsl(var(--popover))",
+        color: "hsl(var(--popover-foreground))",
+        border: "1px solid hsl(var(--border))",
+        borderRadius: "var(--radius, 0.5rem)",
+      },
       ".cm-gutters": {
-        backgroundColor: "hsl(var(--background))",
-        color: "hsl(var(--muted-foreground) / 0.5)",
-        borderRight: "1px solid hsl(var(--border) / 0.2)",
+        backgroundColor: "var(--cm-gutter-bg, hsl(var(--background) / 0.88))",
+        backdropFilter: "var(--cm-gutter-backdrop, blur(10px))",
+        WebkitBackdropFilter: "var(--cm-gutter-backdrop, blur(10px))",
+        color: "hsl(var(--muted-foreground) / 0.55)",
+        borderRight: "1px solid var(--cm-gutter-border, hsl(var(--border) / 0.3))",
         paddingLeft: "2px",
         paddingRight: "2px",
         userSelect: "none",
@@ -607,18 +600,22 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         opacity: "1",
       },
       ".cm-activeLine": {
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)",
+        backgroundColor: isDark
+          ? "var(--cm-active-line-bg, hsl(var(--foreground) / 0.045))"
+          : "var(--cm-active-line-bg, hsl(var(--foreground) / 0.03))",
       },
       ".cm-activeLineGutter": {
-        color: isDark ? "hsl(var(--foreground) / 0.9)" : "hsl(var(--primary))",
+        color: "var(--cm-active-gutter-color, hsl(var(--primary)))",
         fontWeight: "600",
         backgroundColor: "transparent",
       },
       "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.16) !important" : "hsl(var(--primary) / 0.25) !important",
+        backgroundColor: isDark
+          ? "var(--cm-selection-bg, hsl(var(--primary) / 0.28)) !important"
+          : "var(--cm-selection-bg, hsl(var(--primary) / 0.22)) !important",
       },
       ".cm-selectionMatch": {
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.08)" : "hsl(var(--primary) / 0.15)",
+        backgroundColor: "var(--cm-selection-match-bg, hsl(var(--primary) / 0.15))",
       },
       ".cm-color-swatch-wrap": {
         display: "inline-flex",
@@ -634,27 +631,15 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         width: "11px",
         height: "11px",
         borderRadius: "2px",
-        border: isDark ? "1px solid rgba(255, 255, 255, 0.45)" : "1px solid rgba(0, 0, 0, 0.35)",
+        border: "1px solid hsl(var(--foreground) / 0.35)",
         cursor: "pointer",
         boxSizing: "border-box",
-        boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.08)",
+        boxShadow: "0 0 0 1px hsl(var(--border) / 0.45)",
         transition: "transform 0.1s ease, border-color 0.1s ease",
       },
       ".cm-color-swatch:hover": {
         transform: "scale(1.15)",
         borderColor: "hsl(var(--foreground))",
-      },
-      ".cm-color-picker-input": {
-        position: "absolute",
-        top: "0",
-        left: "0",
-        width: "100%",
-        height: "100%",
-        opacity: "0",
-        pointerEvents: "none",
-        border: "none",
-        padding: "0",
-        margin: "0",
       },
       ".cm-indent-guides": {
         position: "absolute",
@@ -670,20 +655,26 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         position: "absolute",
         top: "0",
         bottom: "0",
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.12)",
+        backgroundColor: isDark
+          ? "var(--cm-indent-guide, hsl(var(--foreground) / 0.14))"
+          : "var(--cm-indent-guide, hsl(var(--foreground) / 0.12))",
         pointerEvents: "none",
         userSelect: "none",
         transition: "background-color 150ms ease, opacity 150ms ease",
       },
       ".cm-indent-guide.cm-indent-guide-active": {
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.50)" : "rgba(0, 0, 0, 0.42)",
+        backgroundColor: isDark
+          ? "var(--cm-indent-guide-active, hsl(var(--primary) / 0.50))"
+          : "var(--cm-indent-guide-active, hsl(var(--primary) / 0.42))",
         zIndex: "1",
       },
       "&.cm-focused .cm-indent-guide.cm-indent-guide-active": {
-        backgroundColor: isDark ? "rgba(255, 255, 255, 0.72)" : "rgba(0, 0, 0, 0.65)",
+        backgroundColor: isDark
+          ? "var(--cm-indent-guide-active-focused, hsl(var(--primary) / 0.78))"
+          : "var(--cm-indent-guide-active-focused, hsl(var(--primary) / 0.70))",
       },
     }, { dark: isDark });
-  }, [fontSize, isDark]);
+  }, [fontSize, isDark, appearanceState.appStyle, appearanceState.appTheme]);
 
   // Cursor position update listener
   const cursorListener = useMemo<Extension>(() => {
@@ -722,6 +713,126 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
     return detectIndentUnit(value);
   }, [value]);
 
+  const [activeColorPicker, setActiveColorPicker] = useState<{
+    color: string;
+    originalToken: string;
+    from: number;
+    to: number;
+    top: number;
+    left: number;
+  } | null>(null);
+  const colorPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const openColorPickerFromSwatch = useCallback((swatchEl: HTMLElement) => {
+    const meta = colorSwatchMetaMap.get(swatchEl);
+    if (!meta) return;
+    const rect = swatchEl.getBoundingClientRect();
+    const popoverWidth = 256;
+    const popoverHeight = 320;
+    const viewportW = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const viewportH = typeof window !== "undefined" ? window.innerHeight : 768;
+    const margin = 12;
+    const left = Math.max(margin, Math.min(rect.left, viewportW - popoverWidth - margin));
+    const preferBelow = rect.bottom + 8 + popoverHeight <= viewportH - margin;
+    const top = preferBelow
+      ? rect.bottom + 8
+      : Math.max(margin, rect.top - popoverHeight - 8);
+
+    setActiveColorPicker({
+      color: parseColorToHex(meta.color) ?? "#26a295",
+      originalToken: meta.color,
+      from: meta.from,
+      to: meta.to,
+      top,
+      left,
+    });
+  }, []);
+
+  const handleCodeColorCommit = useCallback((newColor: string) => {
+    const view = viewRef.current;
+    if (!view) return;
+    setActiveColorPicker((current) => {
+      if (!current) return null;
+      let targetFrom = current.from;
+      let targetTo = current.to;
+      const currentDoc = view.state.doc;
+      if (
+        targetFrom <= currentDoc.length &&
+        targetTo <= currentDoc.length &&
+        currentDoc.sliceString(targetFrom, targetTo).toLowerCase() !==
+          current.originalToken.toLowerCase()
+      ) {
+        const searchStart = Math.max(0, current.from - 200);
+        const searchEnd = Math.min(currentDoc.length, current.to + 200);
+        const chunk = currentDoc.sliceString(searchStart, searchEnd);
+        const idx = chunk.toLowerCase().indexOf(current.originalToken.toLowerCase());
+        if (idx !== -1) {
+          targetFrom = searchStart + idx;
+          targetTo = targetFrom + current.originalToken.length;
+        }
+      }
+      if (
+        targetFrom <= currentDoc.length &&
+        targetTo <= currentDoc.length &&
+        currentDoc.sliceString(targetFrom, targetTo).toLowerCase() ===
+          current.originalToken.toLowerCase()
+      ) {
+        view.dispatch({
+          changes: { from: targetFrom, to: targetTo, insert: newColor },
+        });
+        return {
+          ...current,
+          color: newColor,
+          originalToken: newColor,
+          from: targetFrom,
+          to: targetFrom + newColor.length,
+        };
+      }
+      return { ...current, color: newColor };
+    });
+  }, []);
+
+  // Dismiss inline code color picker on outside click or Escape
+  useEffect(() => {
+    if (!activeColorPicker) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (colorPopoverRef.current && target && colorPopoverRef.current.contains(target)) {
+        return;
+      }
+      if (target instanceof HTMLElement && target.dataset.cmColorSwatch === "true") {
+        return;
+      }
+      setActiveColorPicker(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActiveColorPicker(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeColorPicker]);
+
+  const colorSwatchClickHandler = useMemo<Extension>(() => {
+    return EditorView.domEventHandlers({
+      click: (event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.dataset.cmColorSwatch === "true") {
+          event.preventDefault();
+          event.stopPropagation();
+          openColorPickerFromSwatch(target);
+          return true;
+        }
+        return false;
+      },
+    });
+  }, [openColorPickerFromSwatch]);
+
   const extensions = useMemo<Extension[]>(() => {
     return [
       themeExtension,
@@ -731,6 +842,7 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
       searchKeymapExtension,
       foldGutterExtension,
       colorExtension,
+      colorSwatchClickHandler,
       ...indentGuidesExtension,
       cursorListener,
       contentAttributes,
@@ -745,6 +857,7 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
     langExtension,
     searchKeymapExtension,
     foldGutterExtension,
+    colorSwatchClickHandler,
     indentGuidesExtension,
     cursorListener,
     contentAttributes,
@@ -806,9 +919,10 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
 
   return (
     <div
-      className="relative flex h-full w-full overflow-hidden font-mono cursor-text"
+      className="relative flex h-full w-full overflow-hidden font-mono cursor-text bg-transparent"
       style={{ fontSize }}
       data-testid="code-editor"
+      data-html-editor="true"
       data-language={language}
     >
       <CodeMirror
@@ -847,6 +961,27 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
           }
         }}
       />
+      {activeColorPicker &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={colorPopoverRef}
+            data-popover-content="true"
+            data-testid="cm-color-picker-popover"
+            style={{ top: activeColorPicker.top, left: activeColorPicker.left }}
+            className="fixed z-[60] w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 text-popover-foreground backdrop-blur-md"
+          >
+            <ColorPickerPanel
+              title={translate(getActiveAppLanguage(), "settings.customColorPicker")}
+              value={activeColorPicker.color}
+              fallbackColor="#26a295"
+              onChange={handleCodeColorCommit}
+              presets={ANNOTATION_STROKE_COLORS}
+              showPresetsLabel
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 });

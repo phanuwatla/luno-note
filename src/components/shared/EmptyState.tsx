@@ -26,17 +26,19 @@ export function EmptyState({
 
   return (
     <div
+      data-empty-state="true"
       className={cn(
-        "flex flex-col items-center justify-center text-center select-none luno-section-enter",
-        isCompact ? "py-6 px-3 gap-1.5" : "py-12 px-6 gap-2.5",
+        "flex w-full flex-1 flex-col items-center justify-center text-center select-none luno-section-enter",
+        isCompact ? "py-6 px-3 gap-1.5" : "py-10 px-6 gap-2.5",
         className,
       )}
     >
       {icon && (
         <div
+          data-empty-state-icon="true"
           className={cn(
-            "flex items-center justify-center text-muted-foreground/50",
-            isCompact ? "[&_svg]:h-6 [&_svg]:w-6" : "h-12 w-12 rounded-2xl bg-muted/50 [&_svg]:h-6 [&_svg]:w-6",
+            "flex items-center justify-center text-muted-foreground/65",
+            isCompact ? "[&_svg]:h-6 [&_svg]:w-6" : "[&_svg]:h-7 [&_svg]:w-7",
           )}
         >
           {icon}

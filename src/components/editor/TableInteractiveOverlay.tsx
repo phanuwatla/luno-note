@@ -469,7 +469,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
     <>
       {/* Active Focused Cell Blue Outline */}
       <div
-        className="fixed pointer-events-none z-30 border-2 border-primary rounded-[2px]"
+        className="fixed pointer-events-none z-20 border-2 border-primary rounded-[2px]"
         style={{
           top: `${cellRect.top}px`,
           left: `${cellRect.left}px`,
@@ -482,7 +482,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            className="fixed z-40 cursor-pointer rounded-full bg-primary shadow-sm hover:scale-110 transition-transform -translate-x-1/2 -translate-y-1/2"
+            className="fixed z-20 cursor-pointer rounded-full bg-primary shadow-sm hover:scale-110 transition-transform -translate-x-1/2 -translate-y-1/2"
             style={{
               top: `${cellRect.top + 1}px`,
               left: `${cellRect.left + cellRect.width / 2}px`,
@@ -503,7 +503,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            className="fixed z-30 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
+            className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
             style={{
               top: `${tableRect.top}px`,
               left: `${tableRect.right + 10}px`,
@@ -525,7 +525,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            className="fixed z-30 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
+            className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
             style={{
               top: `${tableRect.bottom + 10}px`,
               left: `${tableRect.left}px`,
@@ -547,7 +547,8 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       {menuOpen && (
         <div
           ref={popoverRef}
-          className="fixed z-50 w-56 rounded-xl border border-border/80 bg-popover p-1.5 shadow-xl animate-in fade-in-80 zoom-in-95 flex flex-col max-h-80 overflow-hidden text-popover-foreground select-none"
+          data-slash-menu="true"
+          className="fixed z-[60] w-56 rounded-xl border border-border/80 bg-popover p-1.5 shadow-xl animate-in fade-in-80 zoom-in-95 flex flex-col max-h-80 overflow-hidden text-popover-foreground select-none"
           style={{
             top: `${Math.min(menuPos.top, window.innerHeight - 360)}px`,
             left: `${Math.min(menuPos.left, window.innerWidth - 240)}px`,
@@ -583,6 +584,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
                 <div
                   key={item.id}
                   data-flat-index={flatIndex}
+                  data-selected={isSelected ? "true" : undefined}
                   role="button"
                   tabIndex={0}
                   className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors select-none [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground ${
@@ -610,6 +612,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
                 <>
                   <div
                     data-flat-index={duplicateFlatIndex}
+                    data-selected={isDuplicateSelected ? "true" : undefined}
                     role="button"
                     tabIndex={0}
                     className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors select-none [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground ${
@@ -637,6 +640,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
                         return (
                           <div
                             data-flat-index={dupRowIndex}
+                            data-selected={isDupRowSelected ? "true" : undefined}
                             role="button"
                             tabIndex={0}
                             className={`ml-4 flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors select-none [&>svg]:text-muted-foreground ${
@@ -662,6 +666,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
                         return (
                           <div
                             data-flat-index={dupColIndex}
+                            data-selected={isDupColSelected ? "true" : undefined}
                             role="button"
                             tabIndex={0}
                             className={`ml-4 flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors select-none [&>svg]:text-muted-foreground ${
@@ -700,6 +705,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
                     <div
                       key={item.id}
                       data-flat-index={flatIndex}
+                      data-selected={isSelected ? "true" : undefined}
                       role="button"
                       tabIndex={0}
                       className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors select-none [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 ${

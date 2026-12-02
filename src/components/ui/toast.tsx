@@ -4,6 +4,8 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { translations } from "@/translation";
 
 const ToastProvider = ToastPrimitives.Provider;
 
@@ -13,8 +15,9 @@ const ToastViewport = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Viewport
     ref={ref}
+    data-toast-viewport="true"
     className={cn(
-      "fixed top-0 z-[80] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col sm:max-w-[420px] md:max-w-[440px]",
+      "fixed top-0 z-[80] flex max-h-screen w-full flex-col-reverse p-3.5 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col sm:max-w-[400px] md:max-w-[420px]",
       className,
     )}
     {...props}
@@ -41,7 +44,7 @@ const Toast = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Root>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Root> & VariantProps<typeof toastVariants>
 >(({ className, variant, ...props }, ref) => {
-  return <ToastPrimitives.Root ref={ref} className={cn(toastVariants({ variant }), className)} {...props} />;
+  return <ToastPrimitives.Root ref={ref} data-toast="true" className={cn(toastVariants({ variant }), className)} {...props} />;
 });
 Toast.displayName = ToastPrimitives.Root.displayName;
 
@@ -52,7 +55,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-background/80 px-3 text-xs font-semibold ring-offset-background transition-all hover:bg-accent hover:text-white focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 shadow-sm cursor-pointer whitespace-nowrap",
+      "inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background/80 px-3 text-xs font-semibold transition-all hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:border-primary focus-visible:ring-0 focus-visible:ring-offset-0 disabled:pointer-events-none disabled:opacity-50 shadow-sm cursor-pointer whitespace-nowrap",
       className,
     )}
     {...props}
@@ -63,26 +66,34 @@ ToastAction.displayName = ToastPrimitives.Action.displayName;
 const ToastClose = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Close>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Close>
->(({ className, ...props }, ref) => (
-  <ToastPrimitives.Close
-    ref={ref}
-    className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-muted-foreground opacity-70 transition-opacity hover:opacity-100 hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring",
-      className,
-    )}
-    toast-close=""
-    {...props}
-  >
-    <X className="h-3.5 w-3.5" />
-  </ToastPrimitives.Close>
-));
+>(({ className, ...props }, ref) => {
+  const appSettings = useAppSettingsSafe();
+  const lang = appSettings?.settings?.language || "en";
+  const closeLabel = translations[lang]?.common?.close || translations.en.common.close;
+
+  return (
+    <ToastPrimitives.Close
+      ref={ref}
+      aria-label={closeLabel}
+      className={cn(
+        "absolute right-2 top-2 rounded-md p-1 text-muted-foreground opacity-75 transition-opacity hover:opacity-100 hover:text-foreground focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
+      toast-close=""
+      {...props}
+    >
+      <X className="h-3.5 w-3.5" />
+      <span className="sr-only">{closeLabel}</span>
+    </ToastPrimitives.Close>
+  );
+});
 ToastClose.displayName = ToastPrimitives.Close.displayName;
 
 const ToastTitle = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Title>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Title>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Title ref={ref} className={cn("text-xs sm:text-sm font-bold text-foreground leading-tight whitespace-nowrap truncate", className)} {...props} />
+  <ToastPrimitives.Title ref={ref} className={cn("text-[13px] font-bold text-foreground leading-tight", className)} {...props} />
 ));
 ToastTitle.displayName = ToastPrimitives.Title.displayName;
 
@@ -90,7 +101,7 @@ const ToastDescription = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Description>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Description>
 >(({ className, ...props }, ref) => (
-  <ToastPrimitives.Description ref={ref} className={cn("text-xs text-muted-foreground mt-0.5 leading-relaxed truncate max-w-full", className)} {...props} />
+  <ToastPrimitives.Description ref={ref} className={cn("text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-2 max-w-full", className)} {...props} />
 ));
 ToastDescription.displayName = ToastPrimitives.Description.displayName;
 

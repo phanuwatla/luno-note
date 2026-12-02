@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -24,11 +23,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
-  TooltipProvider,
   Tooltip,
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { getContrastTextClass } from "@/lib/colorContrast";
+import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import {
   QrCode,
   Download,
@@ -426,7 +426,7 @@ export function QrCodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-[650px] rounded-2xl p-5 sm:p-6">
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-[624px] rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <DialogHeader>
           <DialogTitle>
@@ -442,8 +442,7 @@ export function QrCodeDialog({
         </DialogHeader>
 
         {/* Content Body */}
-        <TooltipProvider delayDuration={200}>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 py-1 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-5 py-1 min-w-0">
             {/* Left Column (Inputs & Controls) */}
             <div className="sm:col-span-7 space-y-3.5 min-w-0">
               {/* Text / URL Input */}
@@ -458,7 +457,7 @@ export function QrCodeDialog({
                     className="inline-flex items-center gap-1 text-xs text-primary hover:underline cursor-pointer font-medium"
                   >
                     <ClipboardPaste className="h-3.5 w-3.5" />
-                    <span>Paste</span>
+                    <span>{t("editor.paste")}</span>
                   </button>
                 </div>
                 <Textarea
@@ -472,7 +471,7 @@ export function QrCodeDialog({
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground px-0.5">
                   <span>{t("editor.qrCharCount", { count: text.length })}</span>
                   {text.length > 500 && (
-                    <span className="text-amber-500 font-medium">Large payload</span>
+                    <span className="text-amber-600 dark:text-amber-400 font-medium">{t("editor.qrLargePayload")}</span>
                   )}
                 </div>
               </div>
@@ -484,10 +483,11 @@ export function QrCodeDialog({
                     <Palette className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>{t("editor.qrFgColor")}</span>
                   </Label>
-                  <span
-                    className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-border/50 text-muted-foreground uppercase"
-                    style={{ color: selectedColor }}
-                  >
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded border border-border/60 text-foreground uppercase">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-border/60 shrink-0"
+                      style={{ backgroundColor: selectedColor || "#000000" }}
+                    />
                     {selectedColor || "#000000"}
                   </span>
                 </div>
@@ -499,8 +499,8 @@ export function QrCodeDialog({
                       type="button"
                       onClick={() => setColorPage((p) => Math.max(0, p - 1))}
                       disabled={colorPage === 0}
-                      className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-20 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
-                      aria-label="Previous color page"
+                      className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
+                      aria-label={t("uiMisc.previousColorPage")}
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -521,6 +521,7 @@ export function QrCodeDialog({
                               <TooltipTrigger asChild>
                                 <button
                                   type="button"
+                                  aria-label={label}
                                   onClick={() => setSelectedColor(item.color)}
                                   className={`w-5 h-5 rounded-full border transition-all cursor-pointer shrink-0 flex items-center justify-center relative ${
                                     isSelected
@@ -529,11 +530,11 @@ export function QrCodeDialog({
                                   }`}
                                   style={{
                                     backgroundColor: item.color || "#000000",
-                                    borderColor: item.color ? "transparent" : "var(--border)",
+                                    borderColor: item.color ? "transparent" : "hsl(var(--border))",
                                   }}
                                 >
                                   {isSelected && (
-                                    <Check className="w-3 h-3 text-white drop-shadow-sm" />
+                                    <Check className={`w-3 h-3 ${getContrastTextClass(item.color || "#000000")} drop-shadow-sm`} />
                                   )}
                                 </button>
                               </TooltipTrigger>
@@ -561,6 +562,7 @@ export function QrCodeDialog({
                                 <PopoverTrigger asChild>
                                   <button
                                     type="button"
+                                    aria-label={t("settings.themeCustom")}
                                     style={{
                                       backgroundColor: isCustomSelected
                                         ? selectedColor
@@ -575,7 +577,7 @@ export function QrCodeDialog({
                                         : "opacity-80 hover:opacity-100 hover:scale-105"
                                     }`}
                                   >
-                                    <Palette className="w-2.5 h-2.5 text-white drop-shadow-md" />
+                                    <Palette className={`w-2.5 h-2.5 ${isCustomSelected ? getContrastTextClass(selectedColor) : "text-white"} drop-shadow-md`} />
                                   </button>
                                 </PopoverTrigger>
                               </TooltipTrigger>
@@ -587,76 +589,31 @@ export function QrCodeDialog({
                               align="start"
                               className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md z-[60]"
                             >
-                              <div className="space-y-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                    <Palette className="w-3.5 h-3.5 text-primary" />
-                                    {t("settings.customAccentColor")}
-                                  </span>
-                                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                                    {selectedColor || "#26A295"}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                                    <input
-                                      type="color"
-                                      value={
-                                        selectedColor &&
-                                        /^#[0-9A-Fa-f]{6}$/.test(selectedColor)
-                                          ? selectedColor
-                                          : "#26A295"
-                                      }
-                                      onChange={(e) => setSelectedColor(e.target.value)}
-                                      className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                                    />
-                                  </div>
-                                  <Input
-                                    value={selectedColor || "#26A295"}
-                                    onChange={(e) => setSelectedColor(e.target.value)}
-                                    placeholder="#26A295"
-                                    className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                                    maxLength={7}
-                                  />
-                                </div>
-
-                                <div>
-                                  <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                                    {t("settings.quickPresets")}
-                                  </span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {[
-                                      "#000000",
-                                      "#26A295",
-                                      "#0ea5e9",
-                                      "#3b82f6",
-                                      "#6366f1",
-                                      "#8b5cf6",
-                                      "#d946ef",
-                                      "#ec4899",
-                                      "#f43f5e",
-                                      "#f97316",
-                                      "#eab308",
-                                      "#84cc16",
-                                      "#10b981",
-                                      "#14b8a6",
-                                    ].map((color) => (
-                                      <button
-                                        key={color}
-                                        type="button"
-                                        style={{ backgroundColor: color }}
-                                        onClick={() => setSelectedColor(color)}
-                                        className={`h-5 w-5 rounded-full transition-transform cursor-pointer ${
-                                          selectedColor.toLowerCase() === color.toLowerCase()
-                                            ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                            : "hover:scale-110 opacity-85 hover:opacity-100"
-                                        }`}
-                                      />
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
+                              <ColorPickerPanel
+                                title={t("settings.customAccentColor")}
+                                value={selectedColor || "#26A295"}
+                                fallbackColor="#26A295"
+                                commitMode="throttled"
+                                throttleMs={80}
+                                onChange={(hex) => setSelectedColor(hex)}
+                                presets={[
+                                  "#000000",
+                                  "#26A295",
+                                  "#0ea5e9",
+                                  "#3b82f6",
+                                  "#6366f1",
+                                  "#8b5cf6",
+                                  "#d946ef",
+                                  "#ec4899",
+                                  "#f43f5e",
+                                  "#f97316",
+                                  "#eab308",
+                                  "#84cc16",
+                                  "#10b981",
+                                  "#14b8a6",
+                                ]}
+                                showPresetsLabel
+                              />
                             </PopoverContent>
                           </Popover>
                         );
@@ -670,8 +627,8 @@ export function QrCodeDialog({
                         setColorPage((p) => Math.min(totalColorPages - 1, p + 1))
                       }
                       disabled={colorPage === totalColorPages - 1}
-                      className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-20 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
-                      aria-label="Next color page"
+                      className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
+                      aria-label={t("uiMisc.nextColorPage")}
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -689,7 +646,7 @@ export function QrCodeDialog({
                             ? "w-5 bg-primary"
                             : "w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/60"
                         }`}
-                        aria-label={`Color page ${idx + 1}`}
+                        aria-label={t("uiMisc.colorPage", { page: idx + 1 })}
                       />
                     ))}
                   </div>
@@ -706,7 +663,7 @@ export function QrCodeDialog({
                     value={bgType}
                     onValueChange={(val: "white" | "transparent" | "dark") => setBgType(val)}
                   >
-                    <SelectTrigger className="h-8.5 text-xs rounded-xl border-border bg-background px-3 text-left [&>span]:text-left [&>span]:truncate [&>span]:flex-1">
+                    <SelectTrigger className="h-9 text-[13px] rounded-xl border-border bg-background px-3 text-left [&>span]:text-left [&>span]:truncate [&>span]:flex-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
@@ -731,7 +688,7 @@ export function QrCodeDialog({
                     value={errorCorrectionLevel}
                     onValueChange={(val: QrErrorCorrectionLevel) => setErrorCorrectionLevel(val)}
                   >
-                    <SelectTrigger className="h-8.5 text-xs rounded-xl border-border bg-background px-3 text-left [&>span]:text-left [&>span]:truncate [&>span]:flex-1">
+                    <SelectTrigger className="h-9 text-[13px] rounded-xl border-border bg-background px-3 text-left [&>span]:text-left [&>span]:truncate [&>span]:flex-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
@@ -759,7 +716,7 @@ export function QrCodeDialog({
               <div className="w-full flex items-center justify-between min-w-0">
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   <Eye className="h-3.5 w-3.5" />
-                  <span>Preview</span>
+                  <span>{t("settings.previewExample")}</span>
                 </span>
 
                 {/* Header Action Buttons (Copy Image & Download PNG with clear spacing) */}
@@ -770,11 +727,11 @@ export function QrCodeDialog({
                         type="button"
                         disabled={!qrSvg}
                         onClick={handleCopyImage}
-                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background border border-transparent hover:border-border/60 disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer shadow-sm"
-                        aria-label="Copy QR Code Image"
+                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background border border-transparent hover:border-border/60 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shadow-sm"
+                        aria-label={t("editor.qrCopyImage")}
                       >
                         {copied ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -791,8 +748,8 @@ export function QrCodeDialog({
                         type="button"
                         disabled={!qrSvg}
                         onClick={handleDownload}
-                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background border border-transparent hover:border-border/60 disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer shadow-sm"
-                        aria-label="Download QR Code PNG"
+                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background border border-transparent hover:border-border/60 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shadow-sm"
+                        aria-label={t("editor.qrDownloadPng")}
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
@@ -805,16 +762,27 @@ export function QrCodeDialog({
               </div>
 
               {/* QR Preview Box - Square fitted and proportionate */}
-              <div className="w-full flex-1 flex items-center justify-center py-1 min-h-[170px]">
+              <div className="w-full flex-1 flex items-center justify-center py-1 min-h-[164px]">
                 {qrSvg ? (
                   <div
-                    className={`aspect-square w-full max-w-[200px] p-3 rounded-2xl border border-border/40 shadow-sm flex items-center justify-center transition-all ${
+                    className={`aspect-square w-full max-w-[192px] p-3 rounded-2xl border border-border/40 shadow-sm flex items-center justify-center transition-all ${
                       bgType === "transparent"
-                        ? "border-dashed bg-muted/20"
+                        ? "border-dashed"
                         : bgType === "dark"
                         ? "bg-zinc-950 text-white"
                         : "bg-white"
                     }`}
+                    style={
+                      bgType === "transparent"
+                        ? {
+                            backgroundColor: "#f4f4f5",
+                            backgroundImage:
+                              "linear-gradient(45deg, #e4e4e7 25%, transparent 25%), linear-gradient(-45deg, #e4e4e7 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e4e4e7 75%), linear-gradient(-45deg, transparent 75%, #e4e4e7 75%)",
+                            backgroundSize: "16px 16px",
+                            backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+                          }
+                        : undefined
+                    }
                   >
                     <div
                       className="w-full h-full [&>svg]:w-full [&>svg]:h-full flex items-center justify-center"
@@ -822,8 +790,8 @@ export function QrCodeDialog({
                     />
                   </div>
                 ) : (
-                  <div className="aspect-square w-full max-w-[200px] rounded-2xl border border-dashed border-border/50 flex flex-col items-center justify-center text-center p-4 text-muted-foreground/60 space-y-2 bg-background/50">
-                    <QrCode className="h-10 w-10 stroke-[1.2] opacity-40" />
+                  <div className="aspect-square w-full max-w-[192px] rounded-2xl border border-dashed border-border/60 flex flex-col items-center justify-center text-center p-4 text-muted-foreground/80 space-y-1.5 bg-background/60">
+                    <QrCode className="h-9 w-9 stroke-[1.2] opacity-55" />
                     <span className="text-[11px] leading-tight px-1">
                       {t("editor.qrContentPlaceholder")}
                     </span>
@@ -832,7 +800,6 @@ export function QrCodeDialog({
               </div>
             </div>
           </div>
-        </TooltipProvider>
 
         {/* Footer */}
         <DialogFooter className="gap-2 sm:justify-between pt-1">

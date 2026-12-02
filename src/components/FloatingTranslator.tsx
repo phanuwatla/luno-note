@@ -473,7 +473,7 @@ export default function FloatingTranslator({
       onFocusWindow={onFocusWindow}
       title={t("editor.translator")}
       defaultPosition={{ top: "20%", right: "18%" }}
-      widthClassName="w-[320px]"
+      widthClassName="w-[308px]"
       minimizeTooltip={t("editor.minimize")}
       expandTooltip={t("editor.expand")}
       closeTooltip={t("editor.close")}
@@ -488,7 +488,7 @@ export default function FloatingTranslator({
         <div className="space-y-3 pt-3 text-xs">
           {/* Language Selection Row */}
           <div className="flex items-center gap-2">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <Select
                 value={sourceLang}
                 onValueChange={(val) => {
@@ -523,7 +523,7 @@ export default function FloatingTranslator({
               <TooltipContent>{t("editor.swapLanguages")}</TooltipContent>
             </Tooltip>
 
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <Select
                 value={targetLang}
                 onValueChange={(val) => {
@@ -546,13 +546,13 @@ export default function FloatingTranslator({
           </div>
 
           {/* Source Text Input */}
-          <div className="rounded-xl border border-border/50 bg-foreground/[0.02] p-2.5 transition-all focus-within:border-primary/60 focus-within:ring-1 focus-within:ring-primary/20">
+          <div data-translator-input-wrap="true" className="rounded-xl border border-border/50 bg-foreground/[0.02] p-2.5 transition-all focus-within:border-primary shadow-none">
             <textarea
               value={inputText}
               onChange={(e) => handleInputChange(e.target.value)}
               placeholder={t("translator.typeOrPasteTextTo")}
               rows={2}
-              className="w-full resize-none bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground/60 outline-none leading-relaxed min-h-[50px]"
+              className="w-full resize-none bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground/60 outline-none leading-relaxed min-h-[48px]"
             />
             <div className="flex items-center justify-between pt-1.5 border-t border-border/30 text-[11px] text-muted-foreground">
               <span>
@@ -609,7 +609,7 @@ export default function FloatingTranslator({
 
           {/* Translation Result Output (Only shown when translating or result available) */}
           {(isLoading || translatedText) && (
-            <div className="rounded-xl border border-border/50 bg-foreground/[0.04] p-2.5 min-h-[64px] flex flex-col justify-between shadow-sm luno-section-enter">
+            <div className="rounded-xl border border-border/50 bg-foreground/[0.04] p-2.5 min-h-[60px] flex flex-col justify-between shadow-sm luno-section-enter">
               {isLoading ? (
                 <div className="flex items-center justify-center py-4 text-muted-foreground gap-2 text-xs">
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -617,7 +617,7 @@ export default function FloatingTranslator({
                 </div>
               ) : (
                 <>
-                  <div className="text-[13px] text-foreground leading-relaxed whitespace-pre-wrap select-text font-normal">
+                  <div className="text-[13px] text-foreground leading-relaxed whitespace-pre-wrap select-text font-normal max-h-48 overflow-y-auto no-scrollbar">
                     {translatedText}
                   </div>
 

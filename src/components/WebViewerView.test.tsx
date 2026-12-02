@@ -120,25 +120,25 @@ describe("WebViewerView Insert Link Functionality", () => {
     expect(menuBtn).toBeInTheDocument();
 
     // Initially panel is not open
-    expect(screen.queryByRole("button", { name: /^(History|ประวัติ)$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /^(History|ประวัติ)$/i })).not.toBeInTheDocument();
 
     // Click three-dots button to open right panel
     fireEvent.click(menuBtn);
 
     // Panel tabs should be visible
-    expect(screen.getByRole("button", { name: /^(History|ประวัติ)$/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Bookmarks|บุ๊กมาร์ก/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Privacy|ความเป็นส่วนตัว/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^(History|ประวัติ)$/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Bookmarks|บุ๊กมาร์ก/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Privacy|ความเป็นส่วนตัว/i })).toBeInTheDocument();
 
     // Switch to Privacy tab
-    const privacyTab = screen.getByRole("button", { name: /Privacy|ความเป็นส่วนตัว/i });
+    const privacyTab = screen.getByRole("tab", { name: /Privacy|ความเป็นส่วนตัว/i });
     fireEvent.click(privacyTab);
 
     expect(screen.getAllByText(/Clear Cookies|ล้างคุกกี้/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Clear Cache|ล้างแคช/i).length).toBeGreaterThan(0);
 
     // Switch to Bookmarks tab
-    const bookmarksTab = screen.getByRole("button", { name: /Bookmarks|บุ๊กมาร์ก/i });
+    const bookmarksTab = screen.getByRole("tab", { name: /Bookmarks|บุ๊กมาร์ก/i });
     fireEvent.click(bookmarksTab);
     expect(screen.getAllByText(/Bookmark This Page|บุ๊กมาร์กหน้านี้/i).length).toBeGreaterThan(0);
 

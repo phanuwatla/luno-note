@@ -76,14 +76,13 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
         await onConfirmSetPin(note.id, pin);
         onOpenChange(false);
       } catch (err: any) {
-        setError(err.message || "Failed to set PIN");
+        setError(err.message || t("pinLock.setPinFailed"));
       } finally {
         setLoading(false);
       }
     } else if (mode === "remove") {
       const remaining = getRemainingLockoutSeconds(note.id);
       if (remaining > 0) {
-        const isTh = settings?.language === "th";
         setError(
           t("pinLock.tooManyFailedAttemptsPlease", { remaining })
         );
@@ -103,7 +102,6 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
       } catch (err: any) {
         if (err.message === "INCORRECT_PIN") {
           const { lockoutSeconds: lockout } = recordFailedPinAttempt(note.id);
-          const isTh = settings?.language === "th";
           if (lockout > 0) {
             setError(
               t("pinLock.tooManyFailedAttemptsPlease2", { lockout })
@@ -112,7 +110,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
             setError(t("pinLock.incorrectPin"));
           }
         } else {
-          setError(err.message || "Failed to remove PIN");
+          setError(err.message || t("pinLock.removePinFailed"));
         }
       } finally {
         setLoading(false);
@@ -120,7 +118,6 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
     } else if (mode === "change") {
       const remaining = getRemainingLockoutSeconds(note.id);
       if (remaining > 0) {
-        const isTh = settings?.language === "th";
         setError(
           t("pinLock.tooManyFailedAttemptsPlease", { remaining })
         );
@@ -148,7 +145,6 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
       } catch (err: any) {
         if (err.message === "INCORRECT_PIN") {
           const { lockoutSeconds: lockout } = recordFailedPinAttempt(note.id);
-          const isTh = settings?.language === "th";
           if (lockout > 0) {
             setError(
               t("pinLock.tooManyFailedAttemptsPlease2", { lockout })
@@ -157,7 +153,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
             setError(t("pinLock.incorrectPin"));
           }
         } else {
-          setError(err.message || "Failed to change PIN");
+          setError(err.message || t("pinLock.changePinFailed"));
         }
       } finally {
         setLoading(false);
@@ -167,7 +163,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
+      <DialogContent className="sm:max-w-[424px] rounded-2xl">
         <DialogHeader>
           <DialogTitle>
             {mode === "set"
@@ -185,13 +181,14 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 py-1">
+        <form onSubmit={handleSubmit} className="space-y-3.5 py-1">
           {mode === "change" || mode === "remove" ? (
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="pin-lock-current" className="mb-2 block text-[13px] font-medium text-foreground">
                 {t("pinLock.currentPin")}
               </label>
               <input
+                id="pin-lock-current"
                 ref={inputRef}
                 type={showPin ? "text" : "password"}
                 inputMode="numeric"
@@ -200,7 +197,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
                 value={currentPin}
                 onChange={(e) => setCurrentPin(handleDigitsOnly(e.target.value))}
                 placeholder="••••••"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                 autoComplete="off"
               />
             </div>
@@ -209,10 +206,11 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
           {mode === "set" || mode === "change" ? (
             <>
               <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
+                <label htmlFor="pin-lock-pin" className="mb-2 block text-[13px] font-medium text-foreground">
                   {mode === "change" ? (t("pinLock.newPin")) : (t("pinLock.enterPin"))}
                 </label>
                 <input
+                  id="pin-lock-pin"
                   ref={mode === "set" ? inputRef : undefined}
                   type={showPin ? "text" : "password"}
                   inputMode="numeric"
@@ -221,16 +219,17 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
                   value={pin}
                   onChange={(e) => setPin(handleDigitsOnly(e.target.value))}
                   placeholder="••••••"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                  className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                   autoComplete="off"
                 />
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
+                <label htmlFor="pin-lock-confirm" className="mb-2 block text-[13px] font-medium text-foreground">
                   {mode === "change" ? (t("pinLock.confirmNewPin")) : (t("pinLock.confirmPin"))}
                 </label>
                 <input
+                  id="pin-lock-confirm"
                   type={showPin ? "text" : "password"}
                   inputMode="numeric"
                   pattern="[0-9]*"
@@ -238,7 +237,7 @@ export const PinLockModal: React.FC<PinLockModalProps> = ({
                   value={confirmPin}
                   onChange={(e) => setConfirmPin(handleDigitsOnly(e.target.value))}
                   placeholder="••••••"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                  className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground tracking-widest outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                   autoComplete="off"
                 />
               </div>

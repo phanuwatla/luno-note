@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -164,6 +165,7 @@ export interface PdfEditorViewHandle {
   setEraserWidth: (width: number) => void;
   setBrushWidth: (width: number) => void;
   setFontSize: (fontSize: number) => void;
+  setFontFamily: (fontFamily: string) => void;
   clearCurrentPageAnnotations: () => void;
   getBookmarks: () => PdfPageBookmark[];
   addBookmark: (page: number, title?: string) => PdfPageBookmark[];
@@ -278,6 +280,986 @@ export function normalizePdfCanvasData(raw: string | undefined | null): string {
   }
 }
 
+interface InkoStyleSurfaceSpec {
+  background: string;
+  pageCanvasBg: string;
+  card: string;
+  popover: string;
+  thumbnail: string;
+  border: string;
+  radius?: string;
+}
+
+function getInkoStyleSurfaceSpec(
+  appStyle: string,
+  isDark: boolean,
+  primary: string
+): InkoStyleSurfaceSpec | null {
+  switch (appStyle) {
+    case 'glass':
+      return {
+        background: 'transparent',
+        pageCanvasBg: 'transparent',
+        card: isDark ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.46)',
+        popover: isDark ? 'rgba(15, 23, 42, 0.68)' : 'rgba(255, 255, 255, 0.68)',
+        thumbnail: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(255, 255, 255, 0.44)',
+        border: isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.85)',
+        radius: '1.25rem',
+      };
+    case 'midnight':
+      return isDark
+        ? {
+            background: '#000000',
+            pageCanvasBg: '#000000',
+            card: '#050505',
+            popover: '#09090b',
+            thumbnail: '#0a0a0a',
+            border: '#1f1f1f',
+            radius: '0.25rem',
+          }
+        : {
+            background: '#ffffff',
+            pageCanvasBg: '#f5f5f5',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fafafa',
+            border: '#e0e0e0',
+            radius: '0.25rem',
+          };
+    case 'paper':
+      return isDark
+        ? {
+            background: '#1b1713',
+            pageCanvasBg: '#13100d',
+            card: '#231e19',
+            popover: '#231e19',
+            thumbnail: '#28221c',
+            border: 'rgba(180, 83, 9, 0.28)',
+            radius: '0.375rem',
+          }
+        : {
+            background: '#fbf7ee',
+            pageCanvasBg: '#f3ebd8',
+            card: '#fdfbf6',
+            popover: '#fdfbf6',
+            thumbnail: '#f6efe1',
+            border: 'rgba(180, 83, 9, 0.22)',
+            radius: '0.375rem',
+          };
+    case 'nord':
+      return isDark
+        ? {
+            background: '#242933',
+            pageCanvasBg: '#1e222a',
+            card: '#2e3440',
+            popover: '#2e3440',
+            thumbnail: '#3b4252',
+            border: '#434c5e',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#f2f4f8',
+            pageCanvasBg: '#e5e9f0',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e5e9f0',
+            border: '#d8dee9',
+            radius: '0.75rem',
+          };
+    case 'cyberpunk':
+      return isDark
+        ? {
+            background: '#06020a',
+            pageCanvasBg: '#06020a',
+            card: '#0b0514',
+            popover: '#0b0514',
+            thumbnail: '#120822',
+            border: `color-mix(in srgb, ${primary} 55%, #1e0b36)`,
+            radius: '0.1875rem',
+          }
+        : {
+            background: '#fdf4ff',
+            pageCanvasBg: '#fae8ff',
+            card: '#ffffff',
+            popover: '#fdf4ff',
+            thumbnail: '#fae8ff',
+            border: `color-mix(in srgb, ${primary} 45%, #e9d5ff)`,
+            radius: '0.1875rem',
+          };
+    case 'catppuccin':
+      return isDark
+        ? {
+            background: '#1e1e2e',
+            pageCanvasBg: '#181825',
+            card: '#313244',
+            popover: '#313244',
+            thumbnail: '#28293a',
+            border: '#45475a',
+            radius: '0.875rem',
+          }
+        : {
+            background: '#eff1f5',
+            pageCanvasBg: '#e6e9ef',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e6e9ef',
+            border: '#ccd0da',
+            radius: '0.875rem',
+          };
+    case 'neumorphism':
+      return isDark
+        ? {
+            background: '#242831',
+            pageCanvasBg: '#1e222a',
+            card: '#242831',
+            popover: '#242831',
+            thumbnail: '#282d37',
+            border: 'rgba(255, 255, 255, 0.08)',
+            radius: '0.875rem',
+          }
+        : {
+            background: '#e5e9ef',
+            pageCanvasBg: '#dce1e8',
+            card: '#e5e9ef',
+            popover: '#e5e9ef',
+            thumbnail: '#e5e9ef',
+            border: 'rgba(163, 170, 181, 0.45)',
+            radius: '0.875rem',
+          };
+    case 'matcha':
+      return isDark
+        ? {
+            background: '#141b16',
+            pageCanvasBg: '#101612',
+            card: '#1b241d',
+            popover: '#1b241d',
+            thumbnail: '#161f18',
+            border: '#2a382d',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#f6f8f4',
+            pageCanvasBg: '#edf2e9',
+            card: '#fcfdf9',
+            popover: '#fcfdf9',
+            thumbnail: '#edf2e9',
+            border: '#d6e0cf',
+            radius: '0.75rem',
+          };
+    case 'blueprint':
+      return isDark
+        ? {
+            background: '#0b192c',
+            pageCanvasBg: '#081424',
+            card: '#10233d',
+            popover: '#10233d',
+            thumbnail: '#0d1d33',
+            border: '#1f4168',
+            radius: '0.375rem',
+          }
+        : {
+            background: '#f2f6fc',
+            pageCanvasBg: '#e8effa',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e8effa',
+            border: '#c5d5eb',
+            radius: '0.375rem',
+          };
+    case 'sakura':
+      return isDark
+        ? {
+            background: '#1d141b',
+            pageCanvasBg: '#160f15',
+            card: '#281c25',
+            popover: '#281c25',
+            thumbnail: '#221720',
+            border: '#432e3e',
+            radius: '0.875rem',
+          }
+        : {
+            background: '#fff7f9',
+            pageCanvasBg: '#fceef2',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fceef2',
+            border: '#f1d2dc',
+            radius: '0.875rem',
+          };
+    case 'eink':
+      return isDark
+        ? {
+            background: '#161616',
+            pageCanvasBg: '#111111',
+            card: '#1c1c1c',
+            popover: '#1c1c1c',
+            thumbnail: '#181818',
+            border: '#383836',
+            radius: '0.25rem',
+          }
+        : {
+            background: '#f8f8f6',
+            pageCanvasBg: '#f0f0ec',
+            card: '#fcfcfa',
+            popover: '#fcfcfa',
+            thumbnail: '#f0f0ec',
+            border: '#d4d4d0',
+            radius: '0.25rem',
+          };
+    case 'solarized':
+      return isDark
+        ? {
+            background: '#002b36',
+            pageCanvasBg: '#00212b',
+            card: '#073642',
+            popover: '#073642',
+            thumbnail: '#042e39',
+            border: '#154e5d',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#fdf6e3',
+            pageCanvasBg: '#eee8d5',
+            card: '#fdf9ee',
+            popover: '#fdf9ee',
+            thumbnail: '#eee8d5',
+            border: '#d8d0ba',
+            radius: '0.5rem',
+          };
+    case 'terminal':
+      return isDark
+        ? {
+            background: '#040a06',
+            pageCanvasBg: '#020604',
+            card: '#08140c',
+            popover: '#08140c',
+            thumbnail: '#06100a',
+            border: `color-mix(in srgb, ${primary} 48%, #0a1f12)`,
+            radius: '0.125rem',
+          }
+        : {
+            background: '#ecebe4',
+            pageCanvasBg: '#e2e0d6',
+            card: '#f4f3ed',
+            popover: '#f4f3ed',
+            thumbnail: '#e2e0d6',
+            border: '#b8b6aa',
+            radius: '0.125rem',
+          };
+    case 'brutalism':
+      return isDark
+        ? {
+            background: '#141413',
+            pageCanvasBg: '#10100f',
+            card: '#1f1f1d',
+            popover: '#1f1f1d',
+            thumbnail: '#181816',
+            border: '#fef3c7',
+            radius: '0.375rem',
+          }
+        : {
+            background: '#fef9ef',
+            pageCanvasBg: '#fde68a',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fef3c7',
+            border: '#111111',
+            radius: '0.375rem',
+          };
+    case 'clay':
+      return isDark
+        ? {
+            background: '#1e2235',
+            pageCanvasBg: '#181b2b',
+            card: '#272c43',
+            popover: '#272c43',
+            thumbnail: '#22263b',
+            border: '#343b59',
+            radius: '1.25rem',
+          }
+        : {
+            background: '#eef2ff',
+            pageCanvasBg: '#e4e9fc',
+            card: '#f5f7ff',
+            popover: '#f5f7ff',
+            thumbnail: '#e4e9fc',
+            border: '#d6defc',
+            radius: '1.25rem',
+          };
+    case 'journal':
+      return isDark
+        ? {
+            background: '#1c1b18',
+            pageCanvasBg: '#161512',
+            card: '#22211d',
+            popover: '#22211d',
+            thumbnail: '#191815',
+            border: '#444038',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#faf8f3',
+            pageCanvasBg: '#f2efe6',
+            card: '#fdfcf8',
+            popover: '#fdfcf8',
+            thumbnail: '#f2efe6',
+            border: '#d6d0c0',
+            radius: '0.5rem',
+          };
+    case 'editorial':
+      return isDark
+        ? {
+            background: '#141413',
+            pageCanvasBg: '#0f0f0e',
+            card: '#1c1c1a',
+            popover: '#1c1c1a',
+            thumbnail: '#171715',
+            border: '#32322f',
+            radius: '0px',
+          }
+        : {
+            background: '#f6f4ef',
+            pageCanvasBg: '#ece9e1',
+            card: '#fbfaf6',
+            popover: '#fbfaf6',
+            thumbnail: '#ece9e1',
+            border: '#d2cec2',
+            radius: '0px',
+          };
+    case 'holo':
+      return isDark
+        ? {
+            background: '#0d0f14',
+            pageCanvasBg: '#090b0f',
+            card: '#14171f',
+            popover: '#14171f',
+            thumbnail: '#10121a',
+            border: '#2e3446',
+            radius: '0.625rem',
+          }
+        : {
+            background: '#f4f5f8',
+            pageCanvasBg: '#eceef4',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#eceef4',
+            border: '#d5d9e4',
+            radius: '0.625rem',
+          };
+    case 'pixel':
+      return isDark
+        ? {
+            background: '#17142b',
+            pageCanvasBg: '#120f24',
+            card: '#221e3e',
+            popover: '#221e3e',
+            thumbnail: '#1a1630',
+            border: '#4f4884',
+            radius: '0px',
+          }
+        : {
+            background: '#e4e4e7',
+            pageCanvasBg: '#d4d4d8',
+            card: '#f4f4f5',
+            popover: '#f4f4f5',
+            thumbnail: '#d4d4d8',
+            border: '#27272a',
+            radius: '0px',
+          };
+    case 'mecha':
+      return isDark
+        ? {
+            background: '#111520',
+            pageCanvasBg: '#0d111a',
+            card: '#171d2c',
+            popover: '#171d2c',
+            thumbnail: '#141926',
+            border: '#2b354b',
+            radius: '0.1875rem',
+          }
+        : {
+            background: '#f3f6fb',
+            pageCanvasBg: '#e2eaf6',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e8eef7',
+            border: '#cbd5e1',
+            radius: '0.1875rem',
+          };
+    case 'sunset':
+      return isDark
+        ? {
+            background: '#160d18',
+            pageCanvasBg: '#120a14',
+            card: '#211424',
+            popover: '#211424',
+            thumbnail: '#1b101e',
+            border: '#4b2a4f',
+            radius: '0.625rem',
+          }
+        : {
+            background: '#fffaf4',
+            pageCanvasBg: '#fef1e6',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fdf0e6',
+            border: '#f3c5b2',
+            radius: '0.625rem',
+          };
+    case 'watercolor':
+      return isDark
+        ? {
+            background: '#13111c',
+            pageCanvasBg: '#100e18',
+            card: '#1b1828',
+            popover: '#1b1828',
+            thumbnail: '#161321',
+            border: '#322d48',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#fcfbf9',
+            pageCanvasBg: '#f5f4f8',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f4f2f7',
+            border: '#e5e1ee',
+            radius: '0.75rem',
+          };
+    case 'aurora':
+      return isDark
+        ? {
+            background: '#060f14',
+            pageCanvasBg: '#050c10',
+            card: '#0b1920',
+            popover: '#0b1920',
+            thumbnail: '#08151b',
+            border: '#1f4b54',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#f0fdf8',
+            pageCanvasBg: '#e4f6f1',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e6f5f0',
+            border: '#bfe5da',
+            radius: '0.75rem',
+          };
+    case 'artdeco':
+      return isDark
+        ? {
+            background: '#0f0e0c',
+            pageCanvasBg: '#0a0908',
+            card: '#161411',
+            popover: '#161411',
+            thumbnail: '#12100d',
+            border: '#d4a853',
+            radius: '0.125rem',
+          }
+        : {
+            background: '#f8f4eb',
+            pageCanvasBg: '#efe8d8',
+            card: '#fbf8f1',
+            popover: '#fbf8f1',
+            thumbnail: '#f3ecdd',
+            border: '#b47d19',
+            radius: '0.125rem',
+          };
+    case 'chalkboard':
+      return isDark
+        ? {
+            background: '#15221c',
+            pageCanvasBg: '#101b16',
+            card: '#1c2c24',
+            popover: '#1c2c24',
+            thumbnail: '#18261f',
+            border: '#445c50',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#f0f3f0',
+            pageCanvasBg: '#e4eae5',
+            card: '#f7f9f7',
+            popover: '#f7f9f7',
+            thumbnail: '#e9efea',
+            border: '#94a398',
+            radius: '0.5rem',
+          };
+    case 'terracotta':
+      return isDark
+        ? {
+            background: '#1b1310',
+            pageCanvasBg: '#150f0c',
+            card: '#251a15',
+            popover: '#251a15',
+            thumbnail: '#1f1612',
+            border: '#4a3228',
+            radius: '0.625rem',
+          }
+        : {
+            background: '#f6ede3',
+            pageCanvasBg: '#ece0d3',
+            card: '#fbf7f2',
+            popover: '#fbf7f2',
+            thumbnail: '#efe3d6',
+            border: '#dfc6b0',
+            radius: '0.625rem',
+          };
+    case 'tape':
+      return isDark
+        ? {
+            background: '#17181c',
+            pageCanvasBg: '#121317',
+            card: '#1e2026',
+            popover: '#1e2026',
+            thumbnail: '#191b20',
+            border: '#323642',
+            radius: '0.25rem',
+          }
+        : {
+            background: '#ebe6dc',
+            pageCanvasBg: '#dfd8cc',
+            card: '#f4efe6',
+            popover: '#f4efe6',
+            thumbnail: '#e6dfd3',
+            border: '#a8a092',
+            radius: '0.25rem',
+          };
+    case 'stained':
+      return isDark
+        ? {
+            background: '#100f16',
+            pageCanvasBg: '#0c0b11',
+            card: '#181523',
+            popover: '#181523',
+            thumbnail: '#14121d',
+            border: '#2e2940',
+            radius: '0.375rem',
+          }
+        : {
+            background: '#f4f3f7',
+            pageCanvasBg: '#eae8f0',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#eceaf2',
+            border: '#474159',
+            radius: '0.375rem',
+          };
+    case 'velvet':
+      return isDark
+        ? {
+            background: '#140e10',
+            pageCanvasBg: '#0f0a0c',
+            card: '#201418',
+            popover: '#201418',
+            thumbnail: '#191013',
+            border: '#44262f',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#faf4ee',
+            pageCanvasBg: '#f2e7de',
+            card: '#fffdfb',
+            popover: '#fffdfb',
+            thumbnail: '#f5ece4',
+            border: '#e2cfc4',
+            radius: '0.75rem',
+          };
+    case 'lavalamp':
+      return isDark
+        ? {
+            background: '#110c1e',
+            pageCanvasBg: '#0d0917',
+            card: '#1a132c',
+            popover: '#1a132c',
+            thumbnail: '#150f24',
+            border: '#443066',
+            radius: '1rem',
+          }
+        : {
+            background: '#fbf7ff',
+            pageCanvasBg: '#f3ecf9',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f5effc',
+            border: '#dfcff5',
+            radius: '1rem',
+          };
+    case 'monoprint':
+      return isDark
+        ? {
+            background: '#13161f',
+            pageCanvasBg: '#0e1118',
+            card: '#1b202e',
+            popover: '#1b202e',
+            thumbnail: '#161b26',
+            border: '#60a5fa',
+            radius: '0.25rem',
+          }
+        : {
+            background: '#f7f4ec',
+            pageCanvasBg: '#eee9dc',
+            card: '#fcfaf4',
+            popover: '#fcfaf4',
+            thumbnail: '#f0ebe0',
+            border: '#1d4ed8',
+            radius: '0.25rem',
+          };
+    case 'manga':
+      return isDark
+        ? {
+            background: '#0c0d12',
+            pageCanvasBg: '#08090c',
+            card: '#14161e',
+            popover: '#14161e',
+            thumbnail: '#101218',
+            border: '#e2e8f0',
+            radius: '0.125rem',
+          }
+        : {
+            background: '#fafaf9',
+            pageCanvasBg: '#f1f0ee',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f4f4f3',
+            border: '#111827',
+            radius: '0.125rem',
+          };
+    case 'tactical':
+      return isDark
+        ? {
+            background: '#090e14',
+            pageCanvasBg: '#060a0f',
+            card: '#0f1722',
+            popover: '#0f1722',
+            thumbnail: '#0c121b',
+            border: '#d97706',
+            radius: '0px',
+          }
+        : {
+            background: '#eef2f6',
+            pageCanvasBg: '#e3e9f0',
+            card: '#f8fafc',
+            popover: '#f8fafc',
+            thumbnail: '#e6ecf3',
+            border: '#d97706',
+            radius: '0px',
+          };
+    case 'washi':
+      return isDark
+        ? {
+            background: '#151914',
+            pageCanvasBg: '#10140f',
+            card: '#1c221a',
+            popover: '#1c221a',
+            thumbnail: '#171c15',
+            border: '#6b8760',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#faf7ef',
+            pageCanvasBg: '#f1ece0',
+            card: '#fcfaf4',
+            popover: '#fcfaf4',
+            thumbnail: '#f2ede1',
+            border: '#c8bfa8',
+            radius: '0.5rem',
+          };
+    case 'engraved':
+      return isDark
+        ? {
+            background: '#161c26',
+            pageCanvasBg: '#121721',
+            card: '#11161f',
+            popover: '#1a2230',
+            thumbnail: '#141a24',
+            border: '#313d52',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#f1f5f9',
+            pageCanvasBg: '#ebf0f7',
+            card: '#eaeff6',
+            popover: '#f8fafc',
+            thumbnail: '#e2e8f0',
+            border: '#cbd5e1',
+            radius: '0.5rem',
+          };
+    case 'ruled':
+      return isDark
+        ? {
+            background: '#131722',
+            pageCanvasBg: '#0e121b',
+            card: '#171d2b',
+            popover: '#171d2b',
+            thumbnail: '#121622',
+            border: '#334155',
+            radius: '0.375rem',
+          }
+        : {
+            background: '#fdfcf8',
+            pageCanvasBg: '#e8edf6',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#edf1f9',
+            border: '#cbd8ee',
+            radius: '0.375rem',
+          };
+    case 'vellum':
+      return isDark
+        ? {
+            background: '#14110f',
+            pageCanvasBg: '#100d0b',
+            card: '#1a1513',
+            popover: '#1a1513',
+            thumbnail: '#161210',
+            border: '#7c4d35',
+            radius: '0.625rem',
+          }
+        : {
+            background: '#f8f5ef',
+            pageCanvasBg: '#efe9df',
+            card: '#fffcf6',
+            popover: '#fffcf6',
+            thumbnail: '#f3ede3',
+            border: '#d9b8a3',
+            radius: '0.625rem',
+          };
+    case 'kinetic':
+      return isDark
+        ? {
+            background: '#08101c',
+            pageCanvasBg: '#050b14',
+            card: '#0c1522',
+            popover: '#0c1522',
+            thumbnail: '#09121e',
+            border: '#2dd4bf',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#f2f9fc',
+            pageCanvasBg: '#e6f4f8',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#ebf6fa',
+            border: '#06b6d4',
+            radius: '0.75rem',
+          };
+    case 'honeybee':
+      return isDark
+        ? {
+            background: '#1e160d',
+            pageCanvasBg: '#161009',
+            card: '#291e12',
+            popover: '#291e12',
+            thumbnail: '#22180e',
+            border: '#d97706',
+            radius: '1.25rem',
+          }
+        : {
+            background: '#fffbeb',
+            pageCanvasBg: '#fef3c7',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fef9e3',
+            border: '#fcd34d',
+            radius: '1.25rem',
+          };
+    case 'milkshake':
+      return isDark
+        ? {
+            background: '#1f1218',
+            pageCanvasBg: '#170c11',
+            card: '#2a1820',
+            popover: '#2a1820',
+            thumbnail: '#23141b',
+            border: '#f472b6',
+            radius: '1.375rem',
+          }
+        : {
+            background: '#fff8fa',
+            pageCanvasBg: '#ffeaf1',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#fff1f5',
+            border: '#fbcfe8',
+            radius: '1.375rem',
+          };
+    case 'citrus':
+      return isDark
+        ? {
+            background: '#11160c',
+            pageCanvasBg: '#0c1008',
+            card: '#192112',
+            popover: '#192112',
+            thumbnail: '#141b0e',
+            border: '#a3e635',
+            radius: '0.25rem 1.25rem 0.25rem 1.25rem',
+          }
+        : {
+            background: '#f8feea',
+            pageCanvasBg: '#eefad2',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f3fcd9',
+            border: '#84cc16',
+            radius: '0.25rem 1.25rem 0.25rem 1.25rem',
+          };
+    case 'filetabs':
+      return isDark
+        ? {
+            background: '#151921',
+            pageCanvasBg: '#0f131a',
+            card: '#1d232e',
+            popover: '#1d232e',
+            thumbnail: '#181d27',
+            border: '#38bdf8',
+            radius: '0.5rem',
+          }
+        : {
+            background: '#f4f1ea',
+            pageCanvasBg: '#eae5da',
+            card: '#fdfbf7',
+            popover: '#fdfbf7',
+            thumbnail: '#f7f4ed',
+            border: '#0284c7',
+            radius: '0.5rem',
+          };
+    case 'reef':
+      return isDark
+        ? {
+            background: '#08182b',
+            pageCanvasBg: '#051120',
+            card: '#0c233d',
+            popover: '#0c233d',
+            thumbnail: '#091b30',
+            border: '#fb7185',
+            radius: '0.875rem',
+          }
+        : {
+            background: '#effbfc',
+            pageCanvasBg: '#dff5f7',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e7f8fa',
+            border: '#0ea5e9',
+            radius: '0.875rem',
+          };
+    case 'arcade':
+      return isDark
+        ? {
+            background: '#100a24',
+            pageCanvasBg: '#090517',
+            card: '#191036',
+            popover: '#191036',
+            thumbnail: '#130c2b',
+            border: '#38bdf8',
+            radius: '1rem',
+          }
+        : {
+            background: '#f7f3ff',
+            pageCanvasBg: '#ede4ff',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f2ebff',
+            border: '#a855f7',
+            radius: '1rem',
+          };
+    case 'twotone':
+      return isDark
+        ? {
+            background: '#141122',
+            pageCanvasBg: '#0e0b1a',
+            card: '#1d1930',
+            popover: '#1d1930',
+            thumbnail: '#171428',
+            border: '#a78bfa',
+            radius: '0.75rem',
+          }
+        : {
+            background: '#ecfdf5',
+            pageCanvasBg: '#dcfce7',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#f3e8ff',
+            border: '#8b5cf6',
+            radius: '0.75rem',
+          };
+    case 'jungle':
+      return isDark
+        ? {
+            background: '#071c15',
+            pageCanvasBg: '#04120d',
+            card: '#0c281e',
+            popover: '#0c281e',
+            thumbnail: '#092018',
+            border: '#34d399',
+            radius: '1.125rem 0.25rem 1.125rem 0.25rem',
+          }
+        : {
+            background: '#f1fbf5',
+            pageCanvasBg: '#e1f7ea',
+            card: '#ffffff',
+            popover: '#ffffff',
+            thumbnail: '#e9f9f0',
+            border: '#10b981',
+            radius: '1.125rem 0.25rem 1.125rem 0.25rem',
+          };
+    case 'honeyglass':
+      return {
+        background: 'transparent',
+        pageCanvasBg: 'transparent',
+        card: isDark ? 'rgba(34, 22, 10, 0.46)' : 'rgba(255, 251, 235, 0.50)',
+        popover: isDark ? 'rgba(34, 22, 10, 0.72)' : 'rgba(255, 252, 242, 0.72)',
+        thumbnail: isDark ? 'rgba(253, 224, 138, 0.10)' : 'rgba(255, 250, 235, 0.48)',
+        border: isDark ? 'rgba(253, 224, 138, 0.28)' : 'rgba(255, 250, 235, 0.88)',
+        radius: '1.25rem',
+      };
+    default:
+      return null;
+  }
+}
+
+function buildSyncedInkoThemeConfig() {
+  const config = extractLunoThemeConfig();
+  if (typeof document === 'undefined' || !config.cssVars) return config;
+
+  const root = document.documentElement;
+  const appStyle = root.getAttribute('data-app-style') || 'default';
+  const isDark = root.classList.contains('dark');
+  const vars = { ...config.cssVars };
+  const primary = vars['--luno-primary'] || config.primaryColor || '#3b82f6';
+  const spec = getInkoStyleSurfaceSpec(appStyle, isDark, primary);
+
+  if (spec) {
+    vars['--luno-background'] = spec.background;
+    vars['--luno-page-canvas-bg'] = spec.pageCanvasBg;
+    vars['--luno-card'] = spec.card;
+    vars['--luno-popover'] = spec.popover;
+    vars['--luno-border'] = spec.border;
+    if (spec.radius) {
+      vars['--luno-radius'] = spec.radius;
+    }
+    vars['--color-surface-app'] = spec.background;
+    vars['--color-surface-page-bg'] = spec.pageCanvasBg;
+    vars['--color-surface'] = spec.popover;
+    vars['--color-surface-subtle'] = spec.card;
+    vars['--color-surface-thumbnail'] = spec.thumbnail;
+    vars['--color-border'] = spec.border;
+    vars['--color-border-light'] = spec.border;
+    vars['--color-border-muted'] = spec.border;
+    vars['--color-border-subtle'] = spec.border;
+    vars['--color-border-strong'] = spec.border;
+    vars['--color-border-divider'] = spec.border;
+  }
+
+  return {
+    ...config,
+    cssVars: vars,
+  };
+}
+
 export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>(
   function PdfEditorView(
     {
@@ -322,6 +1304,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
     const cleanBase64Ref = useRef<{ noteId: string; base64: string } | null>(null);
     const hasStartedMountRef = useRef<boolean>(false);
     const didMountViewerRef = useRef<boolean>(false);
+    const isPdfLoadedRef = useRef<boolean>(false);
     const mountSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mountCancelledRef = useRef<boolean>(false);
     const onRequestSaveRef = useRef(onRequestSave);
@@ -553,6 +1536,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
       hasStartedMountRef.current = true;
       mountCancelledRef.current = false;
       didMountViewerRef.current = false;
+      isPdfLoadedRef.current = false;
       finalizedClosedNotesSet.delete(noteId);
 
       latestCanvasDataRef.current = '';
@@ -637,7 +1621,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
           readOnly,
           initialCanvasData: initialCanvasData || undefined,
           initialHistoryState: initialUndoRedo,
-          theme: extractLunoThemeConfig(),
+          theme: buildSyncedInkoThemeConfig(),
           locale: language === 'th' ? 'en' : language,
           messages: getInkoMessages(language),
           tools: {
@@ -667,6 +1651,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
               clearTimeout(mountSafetyTimerRef.current);
               mountSafetyTimerRef.current = null;
             }
+            isPdfLoadedRef.current = true;
             setIsPdfLoaded(true);
             onPdfLoadedProp?.();
             try {
@@ -733,6 +1718,18 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
             if (!isRestoringViewportRef.current && typeof state?.scale === 'number' && state.scale > 0) {
               pdfZoomScaleMap.set(noteId, state.scale);
             }
+            if (
+              isPdfLoadedRef.current &&
+              didMountViewerRef.current &&
+              !finalizedClosedNotesSet.has(noteId)
+            ) {
+              try {
+                const liveHistory = instanceRef.current?.getHistoryState();
+                if (liveHistory) {
+                  pdfDraftUndoRedoMap.set(noteId, liveHistory);
+                }
+              } catch { /* ignore */ }
+            }
             onViewerStateChange?.(state);
           },
           onHostShortcut: (shortcut) => {
@@ -754,8 +1751,8 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [noteId, hasPdfSource, isLoadingSource, sourceError]);
 
-    // Unmount cleanup (only runs when PdfEditorView unmounts or noteId changes)
-    useEffect(() => {
+    // Unmount cleanup (useLayoutEffect runs BEFORE React detaches the iframe from DOM so contentWindow is still live)
+    useLayoutEffect(() => {
       return () => {
         mountCancelledRef.current = true;
         hasStartedMountRef.current = false;
@@ -764,7 +1761,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
           mountSafetyTimerRef.current = null;
         }
         const wasClosedAndFinalized = finalizedClosedNotesSet.has(noteId);
-        if (didMountViewerRef.current && !wasClosedAndFinalized) {
+        if (didMountViewerRef.current && isPdfLoadedRef.current && !wasClosedAndFinalized) {
           try {
             const liveJson = instanceRef.current?.getCanvasJson();
             if (liveJson) {
@@ -779,6 +1776,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
             const scrollEl = iframe?.contentDocument?.querySelector('.scroll-viewer');
             if (scrollEl) {
               pdfScrollPositionMap.set(noteId, scrollEl.scrollTop);
+              pdfScrollLeftMap.set(noteId, scrollEl.scrollLeft);
             }
           } catch { /* ignore */ }
           if (latestCanvasDataRef.current) {
@@ -788,6 +1786,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
             pdfDraftHistoryMap.set(noteId, historyEntriesRef.current);
           }
         }
+        isPdfLoadedRef.current = false;
         if (wasClosedAndFinalized) {
           finalizedClosedNotesSet.delete(noteId);
         }
@@ -820,7 +1819,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
       const syncTheme = () => {
         if (!instanceRef.current) return;
         instanceRef.current.applyConfig({
-          theme: extractLunoThemeConfig(),
+          theme: buildSyncedInkoThemeConfig(),
         });
       };
 
@@ -832,7 +1831,16 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
 
       observer.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['class', 'style', 'data-theme', 'data-appearance'],
+        attributeFilter: [
+          'class',
+          'style',
+          'data-app-theme',
+          'data-app-style',
+          'data-app-font',
+          'data-theme',
+          'data-appearance',
+          'data-editor-bg',
+        ],
       });
 
       window.addEventListener('storage', syncTheme);
@@ -1438,6 +2446,18 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
       instanceRef.current?.sendCommand('setFontSize', { fontSize });
     }, []);
 
+    const setFontFamily = useCallback((fontFamily: string) => {
+      try {
+        const cw = (containerRef.current?.querySelector('iframe')?.contentWindow ||
+          instanceRef.current?.iframe?.contentWindow) as any;
+        if (typeof cw?.__inkoSetFontFamily === 'function') {
+          cw.__inkoSetFontFamily(fontFamily);
+          return;
+        }
+      } catch { /* ignore */ }
+      instanceRef.current?.sendCommand('setFontFamily', { fontFamily });
+    }, []);
+
     const clearCurrentPageAnnotations = useCallback(() => {
       instanceRef.current?.clearCurrentCanvas();
     }, []);
@@ -1506,6 +2526,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
         setEraserWidth,
         setBrushWidth,
         setFontSize,
+        setFontFamily,
         clearCurrentPageAnnotations,
         getBookmarks,
         addBookmark,
@@ -1534,6 +2555,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
         setEraserWidth,
         setBrushWidth,
         setFontSize,
+        setFontFamily,
         clearCurrentPageAnnotations,
         getBookmarks,
         addBookmark,
@@ -1545,10 +2567,14 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
     const displayError = sourceError || viewerError;
 
     return (
-      <div className="relative flex-1 w-full h-full flex flex-col overflow-hidden bg-background">
+      <div
+        data-pdf-editor="true"
+        className="relative flex-1 w-full h-full flex flex-col overflow-hidden bg-transparent"
+      >
         {/* Inko PDF Viewer Mount Container */}
         <div
           ref={containerRef}
+          data-pdf-viewport="true"
           className="flex-1 w-full h-full overflow-hidden"
         />
 
@@ -1569,9 +2595,15 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
 
         {/* Luno-styled Error Fallback */}
         {displayError && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-background p-8 select-none">
-            <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 text-center space-y-4 shadow-sm">
-              <div className="mx-auto h-12 w-12 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-center">
+          <div
+            data-pdf-error-overlay="true"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-background/80 backdrop-blur-md p-6 select-none"
+          >
+            <div
+              data-pdf-error-card="true"
+              className="max-w-md w-full rounded-2xl border border-border bg-card p-5 text-center space-y-3.5 shadow-sm"
+            >
+              <div className="mx-auto h-11 w-11 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-center">
                 <FileTextIcon className="h-6 w-6 text-destructive" />
               </div>
               <div className="space-y-1.5">

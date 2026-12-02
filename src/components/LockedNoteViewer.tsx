@@ -37,7 +37,6 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
     const remaining = getRemainingLockoutSeconds(note.id);
     setLockoutSeconds(remaining);
     if (remaining > 0) {
-      const isTh = settings?.language === "th";
       setError(
         t("pinLock.tooManyFailedAttemptsPlease", { remaining })
       );
@@ -60,7 +59,6 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
         setError(null);
         setTimeout(() => inputRefs.current[0]?.focus(), 50);
       } else {
-        const isTh = settings?.language === "th";
         setError(
           t("pinLock.tooManyFailedAttemptsPlease", { remaining })
         );
@@ -135,7 +133,6 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
     const remaining = getRemainingLockoutSeconds(note.id);
     if (remaining > 0) {
       setLockoutSeconds(remaining);
-      const isTh = settings?.language === "th";
       setError(
         t("pinLock.tooManyFailedAttemptsPlease", { remaining })
       );
@@ -168,7 +165,6 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
     const { lockoutSeconds: lockout } = recordFailedPinAttempt(note.id);
     setLockoutSeconds(lockout);
 
-    const isTh = settings?.language === "th";
     if (lockout > 0) {
       setError(
         t("pinLock.tooManyFailedAttemptsPlease2", { lockout })
@@ -199,11 +195,11 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
         }`}
       >
         {/* Lock Icon */}
-        <div className="text-primary flex items-center justify-center mb-3">
+        <div className="text-primary flex items-center justify-center mb-3.5">
           {(() => {
             const pack = settings?.iconPack || "lucide";
             const LockIcon = getToolbarIcon("lock", pack);
-            return <LockIcon className="w-7 h-7" />;
+            return <LockIcon className="w-8 h-8" />;
           })()}
         </div>
 
@@ -211,12 +207,12 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
         <h2 className="text-base font-semibold text-foreground line-clamp-1 mb-1">
           {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("pinLock.unlockTitle"))}
         </h2>
-        <p className="text-xs text-muted-foreground max-w-xs mb-5">
+        <p className="text-xs text-muted-foreground max-w-xs mb-4">
           {t("pinLock.unlockDesc")}
         </p>
 
         {/* 6 Digit Input Boxes */}
-        <form onSubmit={handleFormSubmit} className="w-full flex flex-col items-center gap-4">
+        <form onSubmit={handleFormSubmit} className="w-full flex flex-col items-center gap-3.5">
           <div className="flex items-center justify-center gap-2">
             {digits.map((digit, i) => (
               <input
@@ -226,11 +222,12 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={1}
+                aria-label={t("pinLock.pinDigit", { digit: i + 1 })}
                 value={digit}
                 onChange={(e) => handleDigitChange(i, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 disabled={loading || lockoutSeconds > 0}
-                className="w-9 h-11 sm:w-10 sm:h-12 text-center text-lg font-mono font-medium rounded-xl border border-border bg-background focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all cursor-text disabled:opacity-50"
+                className="w-9 h-10 text-center text-base font-mono font-medium rounded-xl border border-border bg-background focus:outline-none focus:border-primary focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 transition-all cursor-text disabled:opacity-50"
                 autoComplete="off"
               />
             ))}

@@ -74,7 +74,10 @@ export function StatusZoomControl({
   const ZoomInIconComp = getToolbarIcon("zoomIn", iconPack);
 
   return (
-    <div className={cn("flex items-center gap-1 shrink-0", className)}>
+    <div
+      data-status-zoom="true"
+      className={cn("flex items-center gap-1 shrink-0", className)}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -98,6 +101,7 @@ export function StatusZoomControl({
               <button
                 type="button"
                 data-testid="status-zoom-trigger"
+                data-status-zoom-trigger="true"
                 className="tabular-nums font-normal text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60 flex items-center gap-0.5"
               >
                 <span>{displayLabel}</span>
@@ -110,6 +114,7 @@ export function StatusZoomControl({
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent
+          data-status-zoom-menu="true"
           side={menuSide}
           align={menuAlign}
           className={cn(menuWidthClassName, "rounded-xl p-1.5 shadow-md")}

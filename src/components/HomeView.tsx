@@ -220,8 +220,8 @@ export default function HomeView({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
-      <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col justify-between gap-5 h-full min-h-0">
+      <div data-home-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+      <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0">
         {/* 1. Header Section */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
           <div className="space-y-0.5">
@@ -229,7 +229,7 @@ export default function HomeView({
               <span>{greeting.text}</span>
               {greeting.icon}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
               {t("home.welcomeToLuno")}
             </h1>
             <p className="text-xs text-muted-foreground">
@@ -238,8 +238,8 @@ export default function HomeView({
           </div>
 
           {/* Functional Search Input Box */}
-          <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 py-2 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
-            {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground group-focus-within:text-primary transition-colors")}
+          <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
+            {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
             <input
               ref={searchInputRef}
               data-home-search="true"
@@ -440,7 +440,59 @@ export default function HomeView({
                 },
               ];
 
-              const currentTemplates = ext === "html" ? htmlTemplates : ext === "txt" ? txtTemplates : mdTemplates;
+              const canvasTemplates: HomeTemplateItem[] = [
+                {
+                  type: "canvas-mindmap",
+                  title: t("settings.optCanvasMindmap"),
+                  description: t("home.captureAndDevelopYourIdeas"),
+                  icon: "lucide:GitFork",
+                  color: "#10b981",
+                },
+                {
+                  type: "canvas-kanban",
+                  title: t("settings.optCanvasKanban"),
+                  description: t("home.planProjectsAndTrackProgress"),
+                  icon: "lucide:LayoutDashboard",
+                  color: "#0ea5e9",
+                },
+                {
+                  type: "canvas-flowchart",
+                  title: t("settings.optCanvasFlowchart"),
+                  description: t("home.structureYourMeetingsAndTake"),
+                  icon: "lucide:Workflow",
+                  color: "#f59e0b",
+                },
+                {
+                  type: "canvas-study",
+                  title: t("settings.optCanvasStudy"),
+                  description: t("home.captureYourThoughtsAndReflect"),
+                  icon: "lucide:GraduationCap",
+                  color: "#8b5cf6",
+                },
+                {
+                  type: "canvas-weekly-planner",
+                  title: t("settings.optCanvasWeeklyPlanner"),
+                  description: t("home.stayOrganizedAndGetThings"),
+                  icon: "lucide:CalendarCheck",
+                  color: "#14b8a6",
+                },
+                {
+                  type: "blank",
+                  title: t("settings.optCanvasBlank"),
+                  description: t("home.startFromBlank"),
+                  icon: "lucide:Plus",
+                  isBlank: true,
+                },
+              ];
+
+              const currentTemplates =
+                ext === "canvas"
+                  ? canvasTemplates
+                  : ext === "html"
+                    ? htmlTemplates
+                    : ext === "txt"
+                      ? txtTemplates
+                      : mdTemplates;
 
               return currentTemplates.map((tmpl) => {
                 const isBlank = tmpl.isBlank;
@@ -471,11 +523,12 @@ export default function HomeView({
                         handleClick();
                       }
                     }}
+                    data-home-card="true"
                     className={`flex flex-col text-left p-3.5 rounded-xl bg-card border-[1.5px] ${
                       isBlank
                         ? "border-dashed border-border/80 hover:border-primary/60 hover:bg-muted/50 items-center justify-center text-center"
                         : "border-border/70 hover:border-primary/60 hover:bg-muted/50"
-                    } transition-all group shadow-sm cursor-pointer focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 outline-none`}
+                    } transition-all group shadow-sm cursor-pointer focus-visible:border-primary outline-none`}
                   >
                     {renderCustomIcon(
                       iconStr,
@@ -500,7 +553,7 @@ export default function HomeView({
         {/* 3. Two-Column Section (Recent Notes & Favorite Notes) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
           {/* Recent Notes Card */}
-          <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-border/30 shrink-0">
               <h3 className="text-xs font-semibold text-foreground flex items-center gap-2">
                 {query ? (
@@ -547,7 +600,7 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
@@ -580,7 +633,7 @@ export default function HomeView({
           </div>
 
           {/* Favorite Notes Card (User requested change from Pinned to Favorite) */}
-          <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-border/30 shrink-0">
               <h3 className="text-xs font-semibold text-foreground flex items-center gap-2">
                 {renderIcon("star", "h-3.5 w-3.5 text-amber-500 shrink-0")}
@@ -624,7 +677,7 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
@@ -672,7 +725,8 @@ export default function HomeView({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, height: 0, overflow: "hidden" }}
-              className="flex items-center justify-between gap-3 p-3 rounded-xl border border-primary/20 bg-primary/5 text-foreground shrink-0"
+              data-home-banner="true"
+              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-primary/20 bg-primary/5 text-foreground shrink-0"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {renderIcon("lightbulb", "h-4 w-4 text-primary shrink-0")}

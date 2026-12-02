@@ -9,6 +9,28 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./tests/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    deps: {
+      optimizer: {
+        client: {
+          enabled: true,
+          noDiscovery: true,
+          include: [
+            "iconoir-react/regular",
+            "@remixicon/react",
+            "@uiw/react-codemirror",
+            "@codemirror/state",
+            "@codemirror/view",
+            "@codemirror/language",
+            "@codemirror/commands",
+            "@codemirror/search",
+            "@codemirror/lang-html",
+            "@codemirror/lang-css",
+            "@codemirror/lang-javascript",
+            "@lezer/highlight",
+          ],
+        },
+      },
+    },
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

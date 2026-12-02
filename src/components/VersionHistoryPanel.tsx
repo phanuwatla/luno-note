@@ -8,14 +8,14 @@ import {
   Copy,
   Trash2,
   Columns2,
-  Clock,
   Check,
   Sparkles,
   AlertCircle,
   FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -250,18 +250,18 @@ function VersionHistoryPanelComponent({
     <motion.aside
       data-version-history-panel="true"
       initial={{ width: 0, opacity: 0 }}
-      animate={{ width: 280, opacity: 1 }}
+      animate={{ width: 268, opacity: 1 }}
       exit={{ width: 0, opacity: 0 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full w-[280px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
+      className="h-full w-[268px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
     >
       {/* Header Bar */}
       <div
         data-version-history-header="true"
         className="flex h-10 items-center justify-between border-b border-border/40 px-3.5 shrink-0"
       >
-        <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-          <HistoryIcon className="h-3.5 w-3.5 text-primary" />
+        <div className="flex items-center gap-2 text-[13px] font-bold text-foreground">
+          <HistoryIcon className="h-4 w-4 text-primary" />
           <span>{t("versionHistoryPanel.title")}</span>
         </div>
 
@@ -271,10 +271,10 @@ function VersionHistoryPanelComponent({
               <button
                 type="button"
                 onClick={handleManualSnapshot}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-0 [&_svg]:size-3.5"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
                 aria-label={t("versionHistoryPanel.saveSnapshot")}
               >
-                <PlusIcon className="h-3.5 w-3.5" />
+                <PlusIcon className="h-4 w-4" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.saveSnapshot")}</TooltipContent>
@@ -285,10 +285,10 @@ function VersionHistoryPanelComponent({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-0 [&_svg]:size-3.5"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
                 aria-label={t("common.close")}
               >
-                <CloseIcon className="h-3.5 w-3.5" />
+                <CloseIcon className="h-4 w-4" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={4}>{t("common.close")}</TooltipContent>
@@ -297,7 +297,7 @@ function VersionHistoryPanelComponent({
       </div>
 
       {/* Snapshot List */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 ${groupedHistory.length === 0 ? "flex flex-col" : ""}`}>
         {/* Current State Card */}
         <div className="rounded-xl border-[1.5px] border-primary/40 bg-primary/5 p-2.5 space-y-1">
           <div className="flex items-center justify-between">
@@ -319,7 +319,7 @@ function VersionHistoryPanelComponent({
           <div className="space-y-3 pt-1">
             <div className="px-1 text-[11px] font-semibold text-muted-foreground flex items-center justify-between">
               <span>{t("versionHistoryPanel.savedVersions")}</span>
-              <span className="text-[10px] text-muted-foreground/70 font-medium">
+              <span className="text-[10px] text-muted-foreground/85 font-medium">
                 {history.length} {t(history.length === 1 ? "versionHistory.versionSingular" : "versionHistory.versionPlural")}
               </span>
             </div>
@@ -328,7 +328,7 @@ function VersionHistoryPanelComponent({
               <div key={group.id} className="space-y-1.5">
                 <div className="px-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
                   <span>{group.title}</span>
-                  <span className="text-[9px] font-normal text-muted-foreground/60">({group.items.length})</span>
+                  <span className="text-[10px] font-normal text-muted-foreground/85">({group.items.length})</span>
                 </div>
 
                 {group.items.map((ver) => {
@@ -357,7 +357,7 @@ function VersionHistoryPanelComponent({
                         }
                       }}
                       onClick={() => onCompareVersion(ver)}
-                      className="group relative rounded-xl border-[1.5px] border-border/40 hover:border-primary/60 focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 hover:bg-muted/50 active:scale-[0.99] p-2.5 transition-all duration-150 cursor-pointer hover:shadow-sm outline-none"
+                      className="group relative rounded-xl border-[1.5px] border-border/40 hover:border-primary/60 focus-visible:border-primary hover:bg-muted/50 active:scale-[0.99] p-2.5 transition-all duration-150 cursor-pointer hover:shadow-sm outline-none"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -383,8 +383,8 @@ function VersionHistoryPanelComponent({
                           {ver.label || triggerLabel}
                         </span>
 
-                        {/* Action buttons on hover */}
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {/* Action buttons on hover or focus */}
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
@@ -395,7 +395,8 @@ function VersionHistoryPanelComponent({
                                   e.stopPropagation();
                                   onCompareVersion(ver);
                                 }}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                                aria-label={t("versionHistoryPanel.compare")}
+                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                               >
                                 <ColumnsIcon className="h-3.5 w-3.5" />
                               </Button>
@@ -410,9 +411,10 @@ function VersionHistoryPanelComponent({
                                 variant="ghost"
                                 size="icon"
                                 onClick={(e) => handleCopy(ver, e)}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                                aria-label={t("versionHistoryPanel.copyContent")}
+                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                               >
-                                {isCopied ? <CheckIcon className="h-3.5 w-3.5 text-emerald-500" /> : <CopyIcon className="h-3.5 w-3.5" />}
+                                {isCopied ? <CheckIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <CopyIcon className="h-3.5 w-3.5" />}
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.copyContent")}</TooltipContent>
@@ -428,7 +430,8 @@ function VersionHistoryPanelComponent({
                                   e.stopPropagation();
                                   setConfirmRestoreVersion(ver);
                                 }}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                                aria-label={t("versionHistoryPanel.restore")}
+                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                               >
                                 <RotateCcwIcon className="h-3.5 w-3.5" />
                               </Button>
@@ -446,7 +449,8 @@ function VersionHistoryPanelComponent({
                                   e.stopPropagation();
                                   setConfirmDeleteVersion(ver);
                                 }}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                                aria-label={t("versionHistoryPanel.deleteVersion")}
+                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                               >
                                 <TrashIcon className="h-3.5 w-3.5" />
                               </Button>
@@ -462,15 +466,12 @@ function VersionHistoryPanelComponent({
             ))}
           </div>
         ) : (
-          <div className="py-8 text-center px-4 space-y-2">
-            <ClockIcon className="h-8 w-8 text-muted-foreground/40 mx-auto" />
-            <p className="text-xs font-semibold text-foreground">
-              {t("versionHistoryPanel.noVersions")}
-            </p>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              {t("versionHistoryPanel.noVersionsDesc")}
-            </p>
-          </div>
+          <EmptyState
+            icon={<ClockIcon />}
+            title={t("versionHistoryPanel.noVersions")}
+            description={t("versionHistoryPanel.noVersionsDesc")}
+            variant="compact"
+          />
         )}
       </div>
 

@@ -35,9 +35,9 @@ export const VolumeHoverSlider: React.FC<VolumeHoverSliderProps> = ({
         )}
       >
         {/* Volume Background Track */}
-        <div className="relative w-full rounded-full bg-muted-foreground/20 dark:bg-white/20 overflow-hidden transition-all duration-150 h-1 group-hover/volbar:h-1.5">
+        <div className="relative w-full rounded-full bg-muted-foreground/20 overflow-hidden transition-all duration-150 h-1 group-hover/volbar:h-1.5">
           {/* Match buffered track tint of progress bar */}
-          <div className="absolute inset-0 bg-muted-foreground/35 dark:bg-white/30" />
+          <div className="absolute inset-0 bg-muted-foreground/35" />
           {/* Filled Volume */}
           <div
             className="absolute left-0 top-0 bottom-0 bg-primary rounded-full"
@@ -46,7 +46,7 @@ export const VolumeHoverSlider: React.FC<VolumeHoverSliderProps> = ({
         </div>
         {/* Volume Thumb */}
         <div
-          className="pointer-events-none absolute rounded-full bg-primary border-2 border-background dark:border-card shadow-md scale-0 group-hover/volbar:scale-100 transition-transform duration-150 h-2.5 w-2.5"
+          className="pointer-events-none absolute rounded-full bg-primary border-2 border-card shadow-md scale-0 group-hover/volbar:scale-100 transition-transform duration-150 h-2.5 w-2.5"
           style={{
             left: `calc(${volumePercent}% - ${effectiveVolume * 10}px)`,
           }}

@@ -26,14 +26,20 @@ export function PageLoader({
 
   return (
     <div
+      data-page-loader="true"
       className={cn(
-        "flex flex-1 min-h-0 w-full flex-col items-center justify-center bg-background text-foreground select-none",
-        compact ? "p-4" : "p-6",
+        "flex flex-1 min-h-0 w-full flex-col items-center justify-center text-foreground select-none",
+        compact ? "p-4 bg-background/80 backdrop-blur-sm" : "p-6 bg-background",
         className,
       )}
     >
-      <div className="flex flex-col items-center gap-4 text-center px-6 animate-in fade-in zoom-in-95 duration-300">
-        <div className="relative flex items-center justify-center py-2">
+      <div
+        className={cn(
+          "flex flex-col items-center text-center max-w-full min-w-0 animate-in fade-in zoom-in-95 duration-300",
+          compact ? "gap-2.5 px-4" : "gap-4 px-6",
+        )}
+      >
+        <div className={cn("relative flex items-center justify-center", compact ? "py-1" : "py-2")}>
           <Loader2
             className={cn(
               "text-primary animate-spin",
@@ -41,17 +47,17 @@ export function PageLoader({
             )}
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1 max-w-full min-w-0">
           <h2
             className={cn(
-              "font-semibold text-foreground tracking-tight",
+              "font-semibold text-foreground tracking-tight max-w-full truncate",
               compact ? "text-sm" : "text-base",
             )}
           >
             {displayTitle}
           </h2>
           {displayDescription && (
-            <p className="text-xs text-muted-foreground max-w-[320px]">
+            <p className="text-xs text-muted-foreground max-w-[320px] break-words">
               {displayDescription}
             </p>
           )}

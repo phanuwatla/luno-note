@@ -1,4 +1,4 @@
-import { Extension, getRenderedAttributes, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
+import { Extension, getRenderedAttributes, mergeAttributes, Node as TiptapNode, type Editor as CoreEditor } from "@tiptap/core";
 import Paragraph from "@tiptap/extension-paragraph";
 import TaskItem from "@tiptap/extension-task-item";
 import { ReactNodeViewRenderer, type Editor as TiptapEditor } from "@tiptap/react";
@@ -15,6 +15,7 @@ import {
   IGNORED_SPELL_WORDS,
 } from "@/lib/spellChecker";
 import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
+import { applyKeyboardSwitchAfterFix } from "@/lib/fixLanguageSystem";
 import { lowlight } from "@/lib/syntaxHighlighter";
 import ToggleNodeView from "@/components/ToggleNodeView";
 import { collapseBlockInTransaction, livePreviewPluginKey } from "./livePreview";
@@ -970,6 +971,16 @@ export const WrongLanguageSuggestion = Extension.create<WrongLanguageSuggestionO
   },
 });
 
+export function acceptWrongLanguageSuggestion(editor: CoreEditor): boolean {
+  const ghostState = wrongLanguageSuggestionPluginKey.getState(editor.state) as WrongLangPluginState | undefined;
+  if (!ghostState?.suggestion) return false;
+
+  const { from, to, original, replacement } = ghostState.suggestion;
+  editor.chain().focus().insertContentAt({ from, to }, replacement).setTextSelection(from + replacement.length).run();
+  void applyKeyboardSwitchAfterFix(original, replacement);
+  return true;
+}
+
 
 let pendingToggleTitleFocusAt = 0;
 
@@ -1789,6 +1800,7 @@ export const CustomParagraph = Paragraph.extend({
 export const CustomTaskItem = TaskItem.extend({
   addNodeView() {
     return ({ node, HTMLAttributes, getPos, editor }) => {
+      let latestNode = node;
       const listItem = document.createElement("li");
       const checkboxWrapper = document.createElement("label");
       const checkboxStyler = document.createElement("span");
@@ -1842,7 +1854,7 @@ export const CustomTaskItem = TaskItem.extend({
             .run();
         }
         if (!editor.isEditable && this.options.onReadOnlyChecked) {
-          if (!this.options.onReadOnlyChecked(node, checked)) {
+          if (!this.options.onReadOnlyChecked(latestNode, checked)) {
             checkbox.checked = !checkbox.checked;
           }
         }
@@ -1872,6 +1884,7 @@ export const CustomTaskItem = TaskItem.extend({
             return false;
           }
 
+          latestNode = updatedNode;
           listItem.dataset.checked = String(Boolean(updatedNode.attrs.checked));
           checkbox.checked = Boolean(updatedNode.attrs.checked);
           updateA11Y(updatedNode);

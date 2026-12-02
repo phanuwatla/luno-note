@@ -14,10 +14,10 @@ Luno Note's visual aesthetic is clean, calm, tactile, and desktop-native:
 | **Cards & Settings Groups** | `rounded-2xl border border-border/60 bg-card p-5 shadow-sm` | [SettingsTabView.tsx](../../src/components/SettingsTabView.tsx), [ShortcutsSection.tsx](../../src/components/shared/ShortcutsSection.tsx) |
 | **Buttons, Inputs, Menus, Toasts** | `rounded-xl` (small icon buttons inside compact toolbars: `rounded-lg`, pill badges/minimized floating pills: `rounded-full`) | [button.tsx](../../src/components/ui/button.tsx), [input.tsx](../../src/components/ui/input.tsx), [toast.tsx](../../src/components/ui/toast.tsx) |
 | **Input Focus Style** | Crisp primary border (`focus:border-primary`, `focus-visible:border-primary`), NO fuzzy outer ring glow on text fields | [input.tsx](../../src/components/ui/input.tsx), [textarea.tsx](../../src/components/ui/textarea.tsx) |
-| **Toasts** | Neutral `bg-card` surface with `text-foreground` title; semantic color lives on the **status icon** (never solid red backgrounds for destructive toasts) | [toast.tsx](../../src/components/ui/toast.tsx), [toaster.tsx](../../src/components/ui/toaster.tsx) |
+| **Toasts** | Neutral `bg-card` surface with `text-foreground` title; semantic color lives on the **status icon** (never solid red backgrounds for destructive toasts); **every toast MUST include a localized `description` (`<ToastDescription>`)** | [toast.tsx](../../src/components/ui/toast.tsx), [toaster.tsx](../../src/components/ui/toaster.tsx), [use-toast.ts](../../src/hooks/use-toast.ts) |
 | **Destructive Actions** | `bg-destructive text-destructive-foreground hover:bg-destructive/90` (never hardcoded `bg-red-600`) | [alert-dialog.tsx](../../src/components/ui/alert-dialog.tsx) |
 | **Accent Themes** | 19 built-in accent themes + Custom HSL accent, Light & Dark modes | [useAppSettings.ts](../../src/hooks/useAppSettings.ts), [index.css](../../src/index.css) |
-| **Appearance Styles** | 7 styles: `default`, `minimal`, `glass`, `neumorphism`, `midnight`, `cyberpunk`, `catppuccin` | [index.css](../../src/index.css) |
+| **Appearance Styles** | 8 styles: `default`, `paper`, `midnight`, `nord`, `glass`, `cyberpunk`, `catppuccin`, `neumorphism` | [index.css](../../src/index.css) |
 | **Icon Packs** | 3 curated packs: `lucide`, `tabler`, `phosphor` via `getToolbarIcon()` & `<NoteIcon />` | [iconRegistries.ts](../../src/lib/iconRegistries.ts), [iconPacks.ts](../../src/lib/iconPacks.ts) |
 
 ---
@@ -36,7 +36,7 @@ Luno Note uses **Tailwind CSS v3.4.17**. The following rules are mandatory:
 - Use `shadow-sm` (NEVER Tailwind v4 `shadow-2xs` or `shadow-xs`).
 - Use `rounded-sm` (NEVER Tailwind v4 `rounded-xs`).
 - Use `py-0.5` (NEVER `py-0.2`) and `z-20` (NEVER `z-15`).
-- In `src/index.css`, scope dark background overrides for `midnight` / `cyberpunk` strictly under `.dark[data-style="..."]` so light mode contrast is never broken.
+- In `src/index.css`, scope dark background overrides for `midnight` / `cyberpunk` strictly under `.dark:root[data-app-style="..."]` so light mode contrast is never broken.
 - Never override `.rounded-full` or `[role="switch"]` border-radius inside appearance-style button rules.
 
 ---
@@ -78,10 +78,11 @@ Choose the exact overlay primitive matching the user intent:
 
 1. **Buttons** (`src/components/ui/button.tsx`): Always use `<Button variant="default|outline|ghost|destructive|secondary">` in modals, forms, and action bars instead of raw styled `<button>` elements.
 2. **Inputs** (`src/components/ui/input.tsx`, `textarea.tsx`): Crisp border transitions (`focus:border-primary`), consistent padding, height (`h-9` / `h-10`), and `rounded-xl`.
-3. **Empty States** (`src/components/shared/EmptyState.tsx`): Use `<EmptyState icon={...} title={...} description={...} action={...} variant="default|compact" />` in all list/grid/panel empty states.
+3. **Empty States** (`src/components/shared/EmptyState.tsx`): Use `<EmptyState icon={...} title={...} description={...} action={...} variant="default|compact" />` in all list/grid/panel empty states. Always center empty and no-match states both vertically and horizontally inside their container (`flex flex-col` parent + `flex-1` / `min-h-full` centering), and render accompanying icons bare without background fills, borders, or rounded container circles.
 4. **Note Icons** (`src/components/shared/NoteIcon.tsx`): Always render file/system/custom/locked icons through `<NoteIcon />` so `showFileIcons`, custom colors, lock icons, and the active icon pack stay 100% synchronized.
 5. **Checkboxes** (`src/components/shared/EditorCheckbox.tsx`): Use `<EditorCheckbox />` for task-style checkboxes in `Sidebar` and `TrashView` (inherits `currentColor`, includes `focus-visible` ring and `aria-checked`).
-6. **Toasts** (`src/components/ui/toast.tsx`): Keep neutral `bg-card` background and `text-foreground` title text; communicate success/warning/error visually via the leading icon (`AppUpdateToastItem.test.tsx` guards this behavior).
+6. **Toasts** (`src/components/ui/toast.tsx`, `src/hooks/use-toast.ts`): Keep neutral `bg-card` background and `text-foreground` title text; communicate success/warning/error visually via the leading icon (`AppUpdateToastItem.test.tsx` guards this behavior). **Every toast MUST provide a meaningful, localized `description` (`<ToastDescription>`)** — never render title-only toasts (`description` is required on `ToasterToast` in `use-toast.ts`).
+7. **Tabs & Segmented Switchers** (`src/components/shared/AppTabs.tsx`): Always use `<AppTabs />` with `variant="underline"` for panel/navigation headers and any tab group with **4 or more tabs** (enforced automatically), and `variant="segmented"` strictly for **2–3** mode/source options inside dialogs or cards.
 
 ---
 

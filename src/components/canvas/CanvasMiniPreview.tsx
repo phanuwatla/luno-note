@@ -45,14 +45,20 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
 
   if (!viewBoxData || (nodes.length === 0 && strokes.length === 0)) {
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-xl bg-muted/25 px-3 text-center text-[11px] text-muted-foreground">
+      <div
+        data-canvas-mini-preview="true"
+        className="flex h-full w-full items-center justify-center rounded-xl bg-muted/25 px-3 text-center text-[11px] text-muted-foreground"
+      >
         {t("canvas.emptyCanvasPreview")}
       </div>
     );
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl bg-muted/25 border border-border/40">
+    <div
+      data-canvas-mini-preview="true"
+      className="relative h-full w-full overflow-hidden rounded-xl bg-muted/25 border border-border/40"
+    >
       <svg
         viewBox={`${viewBoxData.x} ${viewBoxData.y} ${viewBoxData.width} ${viewBoxData.height}`}
         className="h-full w-full select-none"
@@ -71,7 +77,7 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
                 width={n.width}
                 height={n.height}
                 rx={12}
-                fill={palette?.surface || (isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.04)")}
+                fill={palette?.surface || "hsl(var(--muted) / 0.45)"}
                 stroke={palette?.border || "hsl(var(--border))"}
                 strokeWidth={Math.max(2, viewBoxData.width * 0.004)}
                 strokeDasharray="8 6"
@@ -128,7 +134,10 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
                   width={n.width}
                   height={n.height}
                   rx={n.shape === "pill" ? Math.min(n.height / 2, 48) : 12}
-                  fill={palette?.surface || "hsl(var(--card))"}
+                  fill={
+                    palette?.surface ||
+                    (n.shape === "sticky" ? "var(--canvas-sticky-bg, hsl(var(--card)))" : "hsl(var(--card))")
+                  }
                   stroke={palette?.border || "hsl(var(--border))"}
                   strokeWidth={Math.max(2, viewBoxData.width * 0.004)}
                 />
@@ -147,9 +156,51 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
             );
           })}
 
-        {/* Freehand strokes */}
+        {/* Freehand strokes & drawn vector shapes */}
         {strokes.map((st) => {
           if (st.points.length < 2) return null;
+          const strokeCol = resolveCanvasColorToken(st.color, isDark)?.accent || "hsl(var(--primary))";
+          if (st.tool === "rectangle" || st.tool === "circle") {
+            const x = Math.min(st.points[0].x, st.points[1].x);
+            const y = Math.min(st.points[0].y, st.points[1].y);
+            const w = Math.max(2, Math.abs(st.points[1].x - st.points[0].x));
+            const h = Math.max(2, Math.abs(st.points[1].y - st.points[0].y));
+            const cx = x + w / 2;
+            const cy = y + h / 2;
+            const hasFill = Boolean(st.fillColor && st.fillColor !== "none");
+            const fillCol = hasFill
+              ? resolveCanvasColorToken(st.fillColor || undefined, isDark)?.accent || st.fillColor!
+              : "none";
+            const fillOp = hasFill ? Math.max(0.05, Math.min(1, (st.fillOpacity ?? 100) / 100)) : 0;
+            const transform = st.rotation ? `rotate(${st.rotation} ${cx} ${cy})` : undefined;
+            return st.tool === "rectangle" ? (
+              <rect
+                key={st.id}
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                fill={fillCol}
+                fillOpacity={fillOp}
+                stroke={st.noStroke ? "none" : strokeCol}
+                strokeWidth={Math.max(2, st.width)}
+                transform={transform}
+              />
+            ) : (
+              <ellipse
+                key={st.id}
+                cx={cx}
+                cy={cy}
+                rx={w / 2}
+                ry={h / 2}
+                fill={fillCol}
+                fillOpacity={fillOp}
+                stroke={st.noStroke ? "none" : strokeCol}
+                strokeWidth={Math.max(2, st.width)}
+                transform={transform}
+              />
+            );
+          }
           const d = st.points
             .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)
             .join(" ");
@@ -158,7 +209,7 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
               key={st.id}
               d={d}
               fill="none"
-              stroke={st.color || "hsl(var(--primary))"}
+              stroke={strokeCol}
               strokeOpacity={st.opacity ?? 0.85}
               strokeWidth={Math.max(2, st.width)}
               strokeLinecap="round"

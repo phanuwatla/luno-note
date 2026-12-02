@@ -100,14 +100,14 @@ export default function AiAssistantPanel({
     <motion.aside
       data-ai-panel="true"
       initial={{ width: 0, opacity: 0 }}
-      animate={{ width: 280, opacity: 1 }}
+      animate={{ width: 268, opacity: 1 }}
       exit={{ width: 0, opacity: 0 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full w-[280px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
+      className="h-full w-[268px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
     >
       {/* Header Bar */}
-      <div className="flex h-11 items-center justify-between border-b border-border/50 px-4 shrink-0">
-        <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+      <div className="flex h-10 items-center justify-between border-b border-border/50 px-3.5 shrink-0">
+        <div className="flex items-center gap-2 text-[13px] font-bold text-foreground">
           <SparklesIcon className="h-4 w-4 text-primary" />
           <span>{t("settings.aiAssistant")}</span>
         </div>
@@ -117,9 +117,10 @@ export default function AiAssistantPanel({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              aria-label={t("rightPanel.closePanel")}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("rightPanel.closePanel")}</TooltipContent>
@@ -127,7 +128,7 @@ export default function AiAssistantPanel({
       </div>
 
       {/* Content Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-xs">
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
         {/* Action Title & Model Badge */}
         <div className="flex items-center justify-between font-medium text-foreground gap-2">
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -154,9 +155,9 @@ export default function AiAssistantPanel({
           <div className="text-[11px] font-medium text-muted-foreground">
             {t("common.originalText")}
           </div>
-          <div className="rounded-lg bg-muted/60 p-2.5 text-muted-foreground border border-border/80 leading-relaxed max-h-48 overflow-y-auto">
+          <div className="rounded-lg bg-muted/60 p-2.5 text-foreground/80 border border-border/80 leading-relaxed max-h-48 overflow-y-auto">
             <div
-              className="editor-markdown-content text-xs leading-relaxed text-muted-foreground line-through break-words"
+              className="editor-markdown-content text-xs leading-relaxed text-foreground/75 line-through break-words"
               onClick={handleContentClick}
               onMouseOver={handleContentMouseOver}
               onMouseOut={handleContentMouseOut}
@@ -196,11 +197,11 @@ export default function AiAssistantPanel({
       </div>
 
       {/* Footer Action Buttons */}
-      <div className="border-t border-border/50 p-3 space-y-1.5 bg-background shrink-0">
+      <div className="border-t border-border/50 p-3 space-y-1.5 bg-transparent shrink-0">
         <Button
           type="button"
           onClick={onAccept}
-          className="w-full h-8 gap-1.5 rounded-lg bg-primary text-primary-foreground font-medium text-xs shadow-sm hover:opacity-90 active:scale-[0.98] transition-all"
+          className="w-full h-8 gap-1.5 rounded-lg bg-primary text-primary-foreground font-medium text-[12.5px] shadow-sm hover:opacity-90 active:scale-[0.98] transition-all"
         >
           <Check className="h-3.5 w-3.5" />
           <span>{t("settings.aiAccept")}</span>
@@ -209,7 +210,7 @@ export default function AiAssistantPanel({
           type="button"
           variant="outline"
           onClick={onReject}
-          className="w-full h-8 gap-1.5 rounded-lg font-medium text-xs border border-border/80 bg-background hover:bg-muted hover:text-foreground active:scale-[0.98] transition-all"
+          className="w-full h-8 gap-1.5 rounded-lg font-medium text-[12.5px] border border-border/80 bg-background hover:bg-muted hover:text-foreground active:scale-[0.98] transition-all"
         >
           <X className="h-3.5 w-3.5" />
           <span>{t("settings.aiReject")}</span>
@@ -218,7 +219,7 @@ export default function AiAssistantPanel({
           type="button"
           variant="ghost"
           onClick={onInsertBelow}
-          className="w-full h-8 gap-1.5 rounded-lg text-muted-foreground hover:bg-muted/70 hover:text-foreground font-medium text-[11px] active:scale-[0.98] transition-all"
+          className="w-full h-8 gap-1.5 rounded-lg text-muted-foreground hover:bg-muted/70 hover:text-foreground font-medium text-[12.5px] active:scale-[0.98] transition-all"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>{t("settings.aiInsertBelow")}</span>

@@ -34,7 +34,7 @@ import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import { parseFrontmatterAndTags, isMarkdownNote } from "@/lib/frontmatter";
 import { getNotePreviewSnippet } from "@/lib/snippetUtils";
 import { getTagColorClass } from "@/lib/tagColors";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
@@ -220,13 +220,12 @@ export default function FavoritesTabView({
   const getFormatBadge = (note: Note) => getNoteFormatBadge(note);
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <div className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
-        <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-5 h-full min-h-0 overflow-hidden">
+      <div data-favorites-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+        <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0 overflow-hidden">
           {/* 1. Header Section */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
                 {t("favorites.favorites")}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -236,8 +235,8 @@ export default function FavoritesTabView({
 
             {/* Functional Search Input Box & Controls */}
             <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 py-2 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
-                {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground group-focus-within:text-primary transition-colors")}
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
+                {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
                   data-favorites-search="true"
@@ -279,7 +278,8 @@ export default function FavoritesTabView({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-6 w-6 rounded-md shrink-0 transition-colors bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent ${
+                          aria-label={t("trash.filterTooltip")}
+                          className={`h-8 w-8 rounded-lg shrink-0 transition-colors bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent ${
                             selectedFormat !== "all"
                               ? "text-primary hover:text-primary hover:bg-sidebar-accent/50"
                               : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent"
@@ -359,9 +359,10 @@ export default function FavoritesTabView({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent shrink-0 transition-colors"
+                          aria-label={t("sidebar.sort")}
+                          className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent shrink-0 transition-colors"
                         >
-                          <ArrowUpDown className="h-3.5 w-3.5" />
+                          <ArrowUpDown className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
                     </TooltipTrigger>
@@ -456,7 +457,7 @@ export default function FavoritesTabView({
                       variant="ghost"
                       size="icon"
                       onClick={() => handleViewModeChange(viewMode === "list" ? "card" : "list")}
-                      className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent shrink-0 transition-colors"
+                      className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent shrink-0 transition-colors"
                       aria-label={
                         viewMode === "list"
                           ? (t("favorites.switchToCardView"))
@@ -526,10 +527,10 @@ export default function FavoritesTabView({
                 </div>
 
                 {/* Table Body (Scrollable rows matching TrashView) */}
-                <div className="no-scrollbar flex-1 overflow-y-auto divide-y divide-border/20 min-w-0">
+                <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto min-w-0 ${filteredNotes.length === 0 ? "flex flex-col" : "divide-y divide-border/20"}`}>
                   {filteredNotes.length === 0 ? (
                     <EmptyState
-                      className="h-full"
+                      className="min-h-full"
                       icon={favoriteNotes.length === 0 ? <Star /> : <Search />}
                       title={
                         favoriteNotes.length === 0
@@ -558,8 +559,16 @@ export default function FavoritesTabView({
                       return (
                         <div
                           key={note.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => onOpenNote(note.id)}
-                          className="group flex items-center px-4 py-2.5 text-xs transition-all duration-150 active:scale-[0.995] cursor-pointer min-w-0 hover:bg-muted/30 text-foreground/90"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              onOpenNote(note.id);
+                            }
+                          }}
+                          className="group flex items-center px-4 py-2.5 text-xs transition-all duration-150 active:scale-[0.995] cursor-pointer min-w-0 hover:bg-muted/30 text-foreground/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           {/* Star Toggle Button */}
                           <div className="w-8 flex items-center justify-center shrink-0">
@@ -647,7 +656,7 @@ export default function FavoritesTabView({
                           </div>
 
                           {/* Action Arrow */}
-                          <div className="w-8 px-1 flex justify-end shrink-0 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                          <div className="w-8 px-1 flex justify-end shrink-0 text-muted-foreground/65 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
                             <ArrowRight className="h-3.5 w-3.5" />
                           </div>
                         </div>
@@ -657,17 +666,17 @@ export default function FavoritesTabView({
                 </div>
 
                 {/* Table Footer */}
-                <div className="flex items-center justify-between px-4 py-2.5 border-t border-border/50 text-xs text-muted-foreground shrink-0 min-w-0 bg-card">
+                <div data-table-footer="true" className="flex items-center justify-between px-4 py-2.5 border-t border-border/50 text-xs text-muted-foreground shrink-0 min-w-0 bg-muted/40">
                   <span className="text-[11.5px] text-muted-foreground font-medium">
                     {t("trash.items", { v0: filteredNotes.length })}
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto w-full pr-1">
+              <div className={`flex-1 min-h-0 overflow-y-auto w-full pr-1 ${filteredNotes.length === 0 ? "flex flex-col" : ""}`}>
                 {filteredNotes.length === 0 ? (
                   <EmptyState
-                    className="h-full"
+                    className="min-h-full"
                     icon={favoriteNotes.length === 0 ? <Star /> : <Search />}
                     title={
                       favoriteNotes.length === 0
@@ -697,6 +706,8 @@ export default function FavoritesTabView({
                         return (
                           <motion.div
                             key={note.id}
+                            role="button"
+                            tabIndex={0}
                             layout
                             initial={{ opacity: 0, scale: 0.96 }}
                             animate={{ opacity: 1, scale: 1 }}
@@ -704,7 +715,13 @@ export default function FavoritesTabView({
                             whileHover={{ y: -2 }}
                             whileTap={{ scale: 0.98 }}
                             onClick={() => onOpenNote(note.id)}
-                            className="flex flex-col justify-between p-4 rounded-xl bg-card border-[1.5px] border-border/70 hover:border-primary/60 hover:bg-muted/40 transition-all group shadow-sm cursor-pointer relative text-left"
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                onOpenNote(note.id);
+                              }
+                            }}
+                            className="flex flex-col justify-between p-3.5 rounded-xl bg-card border-[1.5px] border-border/70 hover:border-primary/60 hover:bg-muted/40 focus:outline-none focus-visible:border-primary transition-all group shadow-sm cursor-pointer relative text-left"
                           >
                             {/* Top Row: Icon + Title + Format + Star Button */}
                             <div>
@@ -796,6 +813,5 @@ export default function FavoritesTabView({
           </div>
         </div>
       </div>
-    </TooltipProvider>
   );
 }

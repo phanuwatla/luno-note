@@ -9,6 +9,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { AppTabs } from "@/components/shared/AppTabs";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
@@ -88,7 +90,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -111,7 +113,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                     if (target) onConfirmItem(target);
                   }
                 }}
-                className="w-full rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-sm text-foreground outline-none focus:border-primary transition-colors min-w-0"
+                className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-[13px] text-foreground outline-none focus:border-primary transition-colors min-w-0"
               />
             </div>
             <Tooltip>
@@ -119,7 +121,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                 <button
                   type="button"
                   onClick={onToggleViewMode}
-                  className="p-2.5 rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
+                  className="h-9 w-9 flex items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
                 >
                   {viewMode === "list" ? (
                     <LayoutGrid className="h-4 w-4" />
@@ -138,51 +140,43 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
           </div>
 
           {/* Segmented Pill Toggle Switcher */}
-          <div className="flex rounded-xl bg-muted/60 p-1 text-xs font-semibold select-none border border-border/40 min-w-0">
-            <button
-              type="button"
-              onClick={() => onChangeTab("attachments")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
-                activeTab === "attachments"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Paperclip className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                {t("editor.tabAttachments")} ({attachmentsCount})
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeTab("all")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
-                activeTab === "all"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {allTabIcon}
-              <span className="truncate">
-                {allTabLabel} ({workspaceCount})
-              </span>
-            </button>
-          </div>
+          <AppTabs
+            variant="segmented"
+            size="md"
+            fit="auto"
+            ariaLabel={title}
+            value={activeTab}
+            onValueChange={onChangeTab}
+            layoutId="workspaceMediaPickerTab"
+            items={[
+              {
+                id: "attachments",
+                icon: <Paperclip className="h-3.5 w-3.5 shrink-0" />,
+                label: `${t("editor.tabAttachments")} (${attachmentsCount})`,
+                tooltip: `${t("editor.tabAttachments")} (${attachmentsCount})`,
+              },
+              {
+                id: "all",
+                icon: allTabIcon,
+                label: `${allTabLabel} (${workspaceCount})`,
+                tooltip: `${allTabLabel} (${workspaceCount})`,
+              },
+            ]}
+          />
 
           {/* Grid / List Container */}
-          <div className="max-h-[260px] min-h-[140px] overflow-y-auto rounded-xl border border-border bg-muted/10 p-2 min-w-0">
+          <div className={`max-h-[256px] min-h-[148px] overflow-y-auto rounded-xl border border-border bg-muted/10 p-2 min-w-0 ${(isLoading && !hasAnyScanned) || displayedItems.length === 0 ? "flex flex-col" : ""}`}>
             {isLoading && !hasAnyScanned ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground gap-2">
+              <div className="flex flex-1 flex-col items-center justify-center py-6 text-center text-muted-foreground gap-2">
                 <Loader2 className="h-5 w-5 animate-spin opacity-50" />
                 <p className="text-xs">{t("common.loading")}</p>
               </div>
             ) : displayedItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground gap-1.5">
-                {emptyIcon}
-                <p className="text-xs">
-                  {activeTab === "attachments" ? emptyAttachmentsLabel : emptyWorkspaceLabel}
-                </p>
-              </div>
+              <EmptyState
+                variant="compact"
+                icon={emptyIcon}
+                title={activeTab === "attachments" ? emptyAttachmentsLabel : emptyWorkspaceLabel}
+              />
             ) : viewMode === "grid" ? (
               <div className="grid grid-cols-3 gap-2 min-w-0">
                 {displayedItems.map((item) => {
@@ -229,7 +223,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                           : "border-border/60 bg-card hover:border-border hover:bg-muted/40"
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+                      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                         <div className="h-9 w-9 rounded-lg overflow-hidden bg-muted/30 border border-border/30 shrink-0 flex items-center justify-center relative">
                           {renderThumbnail(item, true)}
                         </div>
@@ -238,7 +232,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                             {formatDisplayFileName(item.fileName, showFileExtensions)}
                           </p>
                           <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate min-w-0">
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-medium bg-muted text-muted-foreground border border-border/60 min-w-0 truncate">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border/60 min-w-0 truncate">
                               <Folder className="h-2.5 w-2.5 shrink-0 opacity-70" />
                               <span className="truncate min-w-0">{getFolderDisplay(item.folderPath)}</span>
                             </span>

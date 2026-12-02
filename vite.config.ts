@@ -1010,6 +1010,8 @@ export default defineConfig(({ mode }) => ({
           if (id.includes("node_modules")) {
             if (id.includes("@tabler/icons-react")) return "tabler-icons";
             if (id.includes("@phosphor-icons/react")) return "phosphor-icons";
+            if (id.includes("@remixicon/react")) return "remix-icons";
+            if (id.includes("iconoir-react")) return "iconoir-icons";
             if (id.includes("lucide-react")) return "lucide-icons";
             if (id.includes("@tiptap") || id.includes("prosemirror")) return "tiptap";
             if (id.includes("@radix-ui")) return "radix-ui";

@@ -19,7 +19,7 @@ flowchart TB
         Index["pages/Index.tsx — Workspace shell, Sidebar, TabBar, Breadcrumb, renderPaneViews()"]
         Globals["Root Singletons — GlobalVideoPip, FloatingWidgetsHost, PinLockModal, Toaster"]
         Views["Tab Views — Editor, HomeView, SettingsTabView, HelpTabView, FavoritesTabView, TagsTabView, TrashView, TemplatesView, RelationsView, LunoAiView, WebViewerView, WhatsNewView"]
-        Shared["components/shared/ — NoteIcon, EmptyState, MediaLightbox, FloatingWindow, ShortcutsSection, AboutUpdateCard, NoteCollectionPrimitives, EditorCheckbox"]
+        Shared["components/shared/ — NoteIcon, NoteFormatIndicator, EmptyState, MediaLightbox, FloatingWindow, ShortcutsSection, AboutUpdateCard, NoteCollectionPrimitives, EditorCheckbox"]
         UI["components/ui/ — 15 Radix/shadcn Primitives"]
         Libs["hooks/ & lib/ — useNotes, useTabs, useAppSettings, useTrash, noteCrypto, inkoPdfBridge, googleDriveSync, geminiApi, iconRegistries, dateTimeFormatter"]
 
@@ -45,7 +45,7 @@ flowchart TB
 | `electron/` | Desktop main process (`main.js`), preload bridge (`preload.js`), and icons. No React/Vite code. |
 | `src/pages/` | Top-level routes (`Index.tsx` workspace shell, `NotFound.tsx`). Legacy `#/settings` and `#/help` redirect to `/` via `App.tsx`. |
 | `src/components/ui/` | **15 pure Radix/Tailwind design primitives** ONLY (`alert-dialog`, `button`, `context-menu`, `dialog`, `dropdown-menu`, `input`, `label`, `popover`, `select`, `slider`, `switch`, `textarea`, `toast`, `toaster`, `tooltip`). Do NOT add unused shadcn boilerplate or domain components here. |
-| `src/components/shared/` | Reusable Luno Note domain components shared across 2+ features (`NoteIcon`, `EmptyState`, `PageLoader`, `MediaLightbox`, `FloatingWindow`, `FloatingWidgetsHost`, `useMarkdownCodeCopyTooltip`, `ShortcutsSection`, `AboutUpdateCard`, `NoteCollectionPrimitives`, `EditorCheckbox`). |
+| `src/components/shared/` | Reusable Luno Note domain components shared across 2+ features (`NoteIcon`, `NoteFormatIndicator`, `EmptyState`, `PageLoader`, `MediaLightbox`, `FloatingWindow`, `FloatingWidgetsHost`, `useMarkdownCodeCopyTooltip`, `ShortcutsSection`, `AboutUpdateCard`, `NoteCollectionPrimitives`, `EditorCheckbox`, `StatusZoomControl`, `ColorPickerPanel`, `AppTabs`). |
 | `src/components/editor/` | Rich editor submodules: `extensions/editorExtensions.ts`, `slashItems.tsx`, `TableInteractiveOverlay.tsx`, `turndownService.ts`, `ImageNodeView.tsx`, `VideoNodeView.tsx`, `AudioNodeView.tsx`, `VideoPlayer.tsx`, `AudioPlayer.tsx`, `GlobalVideoPip.tsx`, `WorkspaceMediaPickerShell.tsx`, `WorkspaceImagePickerDialog.tsx`, `WorkspaceVideoPickerDialog.tsx`, `mediaContextMenuUtils.ts`. |
 | `src/components/` | Feature tab views (`HomeView`, `SettingsTabView`, `HelpTabView`, `FavoritesTabView`, `TagsTabView`, `TrashView`, `TemplatesView`, `RelationsView`, `LunoAiView`, `WebViewerView`, `WhatsNewView`, `PdfEditorView`) and workspace chrome (`Sidebar`, `TabBar`, `Breadcrumb`, `WindowControls`, `RightPanel`, `VersionHistoryPanel`, `Editor`). |
 | `src/hooks/` | State & effect hooks (`useNotes`, `useTabs`, `useAppSettings`, `useTrash`, `useTranslation`, `useGoogleDriveSync`, `useAppUpdate`, `use-toast`, `use-mobile`). |

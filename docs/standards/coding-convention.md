@@ -24,7 +24,7 @@
 2. **Top-of-File Imports Only**: Never place `import` statements mid-file.
 3. **No Wildcard Icon Imports (`LN-PERF-01`)**:
    - **Correct**: Import individual icons from `lucide-react` or register pack icons in `src/lib/iconRegistries.ts`.
-   - **Forbidden**: `import * as LucideIcons from "lucide-react"`, `import * as TablerIcons from "@tabler/icons-react"`, `import * as PhosphorIcons from "@phosphor-icons/react"`.
+   - **Forbidden**: `import * as LucideIcons from "lucide-react"`, `import * as TablerIcons from "@tabler/icons-react"`, `import * as PhosphorIcons from "@phosphor-icons/react"`, `import * as RemixIcons from "@remixicon/react"`, `import * as IconoirIcons from "iconoir-react"`.
 4. **No Duplicate Imports**: Never declare duplicate imports from the same module (Vite/OXC rejects duplicate identifier declarations even if `tsc` tolerates identical declarations).
 
 ---

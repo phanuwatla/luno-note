@@ -10,12 +10,14 @@ import {
   type PdfPageBookmark,
 } from "@/lib/inkoPdfBridge";
 import RightPanel from "@/components/RightPanel";
+import { AppTabs } from "@/components/shared/AppTabs";
 import VersionHistoryPanel from "@/components/VersionHistoryPanel";
 import VersionHistorySplitDiffView from "@/components/VersionHistorySplitDiffView";
 import { saveVersionSnapshot, type NoteVersionSnapshot } from "@/lib/versionHistoryStorage";
 import { clearNoteRecoveryBackup, saveNoteRecoveryBackup } from "@/lib/storageUtils";
 import { AnimatePresence } from "framer-motion";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
+import { getContrastTextClass } from "@/lib/colorContrast";
 import { Note, extractBaseTitleFromFileName, isSystemGeneratedUntitledName } from "@/hooks/useNotes";
 import { getSpellingSuggestions, THAI_SPELL_CORRECTIONS, getThaiSpellRegex, getThaiAnomalyRegex, THAI_SPELL_REGEX, THAI_STRUCTURAL_ANOMALY_REGEX, isWordMisspelled, IGNORED_SPELL_WORDS, findThaiMisspellingsInText, addCustomSpellWord } from "@/lib/spellChecker";
 import {
@@ -141,6 +143,8 @@ import { BriefcaseBusinessIcon } from "@/components/icons/BriefcaseBusinessIcon"
 import { PenLineIcon } from "@/components/icons/PenLineIcon";
 import { LayoutGridCirclesIcon } from "@/components/icons/LayoutGridCirclesIcon";
 import { Grid3x3OffIcon } from "@/components/icons/Grid3x3OffIcon";
+import { TextColorIcon } from "@/components/icons/TextColorIcon";
+export { TextColorIcon };
 import AiAssistantPanel from "@/components/AiAssistantPanel";
 import QrCodeDialog from "@/components/QrCodeDialog";
 import AudioExtension from "@/components/editor/AudioExtension";
@@ -148,7 +152,11 @@ import AudioPlayer from "@/components/editor/AudioPlayer";
 import { audioLocalCache } from "@/components/editor/AudioNodeView";
 import VideoExtension from "@/components/editor/VideoExtension";
 import VideoPlayer from "@/components/editor/VideoPlayer";
+import EditorEmojiPicker from "@/components/editor/EditorEmojiPicker";
 import { PageLoader } from "@/components/shared/PageLoader";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { NoteIcon } from "@/components/shared/NoteIcon";
+import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { isAudioMedia, isVideoMedia, probeWebmMediaKind } from "@/lib/webmClassifier";
 import { createPortal } from "react-dom";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -182,6 +190,13 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { APP_THEMES, useAppSettings, useKeyboardLanguage, FONT_OPTIONS, FONT_FAMILY_CSS, type AppTheme, useCustomFonts, saveCustomFont, renameCustomFont, deleteCustomFont, type CustomFont } from "@/hooks/useAppSettings";
 import { getToolbarIcon, renderCustomIcon } from "@/lib/iconPacks";
+import {
+  ANNOTATION_FONT_SIZES,
+  ANNOTATION_HIGHLIGHT_COLORS,
+  ANNOTATION_STROKE_COLORS,
+  ANNOTATION_TOOL_DEFAULTS,
+  ANNOTATION_TOOL_RANGES,
+} from "@/lib/annotationPresets";
 import { formatDisplayFileName, getNoteDefaultIconKey, getNoteDisplayName, formatFileSize } from "@/lib/fileIconUtils";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { escapeHtml } from "@/lib/htmlUtils";
@@ -244,6 +259,7 @@ import {
   type InlineCodeHighlightOptions,
   SmartTypography,
   type SmartTypographyOptions,
+  acceptWrongLanguageSuggestion,
   wrongLanguageSuggestionPluginKey,
   WrongLanguageSuggestion,
   type WrongLanguageSuggestionOptions,
@@ -276,6 +292,7 @@ import { WorkspaceVideoPickerDialog } from "@/components/editor/WorkspaceVideoPi
 import { videoLocalCache } from "@/components/editor/VideoNodeView";
 import { LockedNoteViewer } from "@/components/LockedNoteViewer";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
+import { EditorBackgroundLayer } from "@/components/shared/EditorBackgroundLayer";
 import { encryptNoteContent, isEncryptedNote } from "@/lib/noteCrypto";
 import { canUseNativeFileSystem, getStoredFileHandle, removeStoredFileHandle, setStoredFileHandle, requestPermissionIfAvailable, isNoteDeleted, isRelativePathDeleted, type CreateNoteOptions, type OpenFolderPending } from "@/lib/fileHandles";
 import { rewriteHtmlForPreview } from "@/lib/htmlPreview";
@@ -293,7 +310,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
 } from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -437,28 +454,7 @@ export function clearNoteEditorHistory(noteId: string) {
   }
 }
 
-export function TextColorIcon({ color, className = "h-4 w-4" }: { color?: string; className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <path d="m6 16 6-12 6 12" />
-      <path d="M8 12h8" />
-      <path
-        d="M4 21h16"
-        stroke={color || "currentColor"}
-        strokeWidth="3"
-      />
-    </svg>
-  );
-}
+// TextColorIcon is shared via @/components/icons/TextColorIcon and re-exported above.
 
 export const clearNoteEditorState = clearNoteEditorHistory;
 
@@ -1572,34 +1568,12 @@ export function renderMarkdownToEditorHtml(
 
 const FONT_SIZE_OPTIONS = Array.from({ length: 10 }, (_, i) => 13 + i);
 
-const EMOJI_LIST = [
-  "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇",
-  "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😋", "😜", "🤪",
-  "🤨", "🧐", "🤓", "😎", "🤩", "🥳", "😏", "😒", "😞", "😔",
-  "😟", "😕", "🥺", "😢", "😭", "😤", "😠", "😡", "🤯", "😳",
-  "🥵", "🥶", "😱", "😨", "🤔", "🤗", "🤫", "🤥", "😶", "😬",
-  "🙄", "😯", "😮", "😴", "👍", "👎", "👏", "🙌", "👐", "🤲",
-  "🤝", "🙏", "✍️", "💪", "👊", "✊", "🤛", "🤜", "👋", "🖐️",
-  "✋", "🖖", "👌", "🤌", "🤏", "✌️", "🤞", "🤟", "🤘", "🤙",
-  "👈", "👉", "👆", "👇", "☝️", "❤️", "🧡", "💛", "💚", "💙",
-  "💜", "🖤", "🤍", "🤎", "💔", "❣️", "💕", "💞", "💓", "💗",
-  "💖", "💘", "💝", "✨", "🌟", "⭐", "💫", "🔥", "💥", "⚡",
-  "🌈", "☀️", "🌙", "☁️", "❄️", "🎉", "🎊", "🏆", "🎯", "💯",
-  "✅", "❌", "⚠️", "📌", "📍", "🚩", "🔔", "💡", "📝", "📄",
-  "📁", "📂", "📅", "📆", "📊", "📈", "📉", "🔍", "🔎", "🔒",
-  "🔓", "🔑", "📦", "✉️", "📧", "💼", "📱", "💻", "⌨️", "🖥️",
-  "📷", "🎥", "🎬", "🎨", "🚀", "🛸", "⏰", "⏱️", "☕", "🍺"
-];
-
 const IndentKeymap = Extension.create({
   name: "indentKeymap",
   addKeyboardShortcuts() {
     return {
       Tab: ({ editor }) => {
-        const ghostState = wrongLanguageSuggestionPluginKey.getState(editor.state) as WrongLangPluginState | undefined;
-        if (ghostState?.suggestion) {
-          const { from, to, replacement } = ghostState.suggestion;
-          editor.chain().focus().insertContentAt({ from, to }, replacement).setTextSelection(from + replacement.length).run();
+        if (acceptWrongLanguageSuggestion(editor)) {
           return true;
         }
 
@@ -1870,7 +1844,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       console.error("[CustomFont] Upload error:", err);
       toast({
         title: t("settings.fontUploadFailed"),
-        description: err?.message || t("settings.fontUploadFailedDesc") || "Could not process font file",
+        description: err?.message || t("settings.fontUploadFailedDesc"),
         variant: "destructive",
       });
     } finally {
@@ -2171,7 +2145,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     if (pendingCreate.kind === "file") {
       const defaultExt = settings.defaultExtension || "md";
-      const defaultFormat = defaultExt === "html" ? "html" as const : defaultExt === "txt" ? "plain" as const : "markdown" as const;
+      const defaultFormat = defaultExt === "canvas" ? "canvas" as const : defaultExt === "html" ? "html" as const : defaultExt === "txt" ? "plain" as const : "markdown" as const;
       const fileName = pendingCreate.fileName ?? `Untitled.${defaultExt}`;
       const contentFormat = pendingCreate.contentFormat ?? defaultFormat;
       if (onCreate) onCreate(undefined, { fileName, contentFormat });
@@ -2378,6 +2352,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
   const [videoError, setVideoError] = useState(false);
+  const [isVideoViewLoaded, setIsVideoViewLoaded] = useState(false);
   const [isImageZoomed, setIsImageZoomed] = useState(false);
   const [canZoomImage, setCanZoomImage] = useState(false);
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -2396,11 +2371,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [pdfActiveTool, setPdfActiveTool] = useState<InkoTool | null>("select");
   const [lastPdfShape, setLastPdfShape] = useState<"rectangle" | "circle" | "line" | "arrow">("rectangle");
   const [pdfActiveBrushColor, setPdfActiveBrushColor] = useState<string>("#000000");
-  const [pdfActiveBrushWidth, setPdfActiveBrushWidth] = useState<number>(3);
-  const [pdfActiveFontSize, setPdfActiveFontSize] = useState<number>(16);
-  const [pdfActiveHighlightColor, setPdfActiveHighlightColor] = useState<string>("#facc15");
-  const [pdfActiveHighlightWidth, setPdfActiveHighlightWidth] = useState<number>(16);
-  const [pdfActiveEraserWidth, setPdfActiveEraserWidth] = useState<number>(20);
+  const [pdfActiveBrushWidth, setPdfActiveBrushWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.penWidth);
+  const [pdfActiveFontSize, setPdfActiveFontSize] = useState<number>(ANNOTATION_TOOL_DEFAULTS.fontSize);
+  const [pdfActiveFontFamily, setPdfActiveFontFamily] = useState<string>("");
+  const [pdfActiveHighlightColor, setPdfActiveHighlightColor] = useState<string>(ANNOTATION_TOOL_DEFAULTS.highlightColor);
+  const [pdfActiveHighlightWidth, setPdfActiveHighlightWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.highlightWidth);
+  const [pdfActiveEraserWidth, setPdfActiveEraserWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.eraserWidth);
   const [pdfActiveShapeFillColor, setPdfActiveShapeFillColor] = useState<string | null>(null);
   const [pdfActiveShapeFillOpacity, setPdfActiveShapeFillOpacity] = useState<number>(100);
   const [pdfActiveShapeNoStroke, setPdfActiveShapeNoStroke] = useState<boolean>(false);
@@ -8676,6 +8652,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   const handleRestoreVersionContent = useCallback((ver: NoteVersionSnapshot) => {
     if (!note) return;
+    if (debouncedContentSaveTimeoutRef.current) {
+      clearTimeout(debouncedContentSaveTimeoutRef.current);
+      debouncedContentSaveTimeoutRef.current = null;
+    }
+    if (autoSaveDiskTimeoutRef.current) {
+      clearTimeout(autoSaveDiskTimeoutRef.current);
+      autoSaveDiskTimeoutRef.current = null;
+    }
+    pendingSaveContentRef.current = null;
+    userEditedRef.current = false;
+    saveOpIdRef.current += 1;
+
     const currentContent = (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note) || !editor)
       ? (note.content || "")
       : serializeEditorContent(note, editor);
@@ -8852,6 +8840,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const handleCanvasContentChange = useCallback((targetNoteId: string, val: string) => {
     const target = (notesRef.current || []).find((item) => item.id === targetNoteId) || noteRef.current;
     if (!target || target.id !== targetNoteId) return;
+    // Invalidate any superseded in-flight disk save so its async completion cannot clobber newer Canvas edits
+    saveOpIdRef.current += 1;
+    if (autoSaveDiskTimeoutRef.current) {
+      clearTimeout(autoSaveDiskTimeoutRef.current);
+      autoSaveDiskTimeoutRef.current = null;
+    }
     codeEditorContentMap.set(targetNoteId, val);
     pendingSaveContentRef.current = { id: targetNoteId, content: val };
     userEditedRef.current = true;
@@ -9614,6 +9608,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     setVideoDimensions(null);
     setVideoDuration(null);
     setVideoError(false);
+    setIsVideoViewLoaded(false);
     setIsImageZoomed(false);
     setCanZoomImage(false);
     setImageDimensions(null);
@@ -10268,19 +10263,21 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return dotIdx > 0 ? name.slice(0, dotIdx) : name;
   }
 
-  async function handleExportPdf() {
-    if (!note) return;
-    const baseName = getExportBaseName();
-    const docTitle = note.fileName?.replace(/\.[^/.]+$/, "") || note.title?.trim() || t("editor.untitled");
-
-    let rawContent = "";
-    if (isHtmlFile(note)) {
-      rawContent = previewHtml || note.content;
-    } else if (editor && !editor.isDestroyed && editor.view?.dom) {
+  function extractExportRawContent(): string {
+    if (!note) return "";
+    if (isHtmlFile(note) || note.contentFormat === "html") {
+      return previewHtml || codeEditorContentMap.get(note.id) || note.content;
+    }
+    if (isCssFile(note) || isJsFile(note) || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js") {
+      const codeText = codeEditorContentMap.get(note.id) ?? note.content ?? "";
+      const langClass = isCssFile(note) || note.contentFormat === "css" ? "language-css" : "language-javascript";
+      return `<pre><code class="${langClass}">${escapeHtml(codeText)}</code></pre>`;
+    }
+    if (editor && !editor.isDestroyed && editor.view?.dom) {
       // 1. Clone live rendered Editor DOM to preserve syntax highlighting spans (lowlight) and React node views
       const clone = editor.view.dom.cloneNode(true) as HTMLElement;
 
-      // 2. Remove interactive UI elements not meant for PDF (copy buttons, dropdowns, resize handles, control overlays)
+      // 2. Remove interactive UI elements not meant for export (copy buttons, dropdowns, resize handles, control overlays)
       clone
         .querySelectorAll(
           "button, [role='button'], .column-resize-handle, .prosemirror-dropcursor, [data-resize-handle], .table-resize-handle, .table-column-handle, .table-row-handle, .cursor-se-resize, [title*='resize'], .node-image .absolute"
@@ -10300,7 +10297,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
       });
 
-      // 4. Synchronize live image src and force eager loading for print
+      // 4. Synchronize live image src and force eager loading for print/export
       const origImgs = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
       const clonedImgs = clone.querySelectorAll<HTMLImageElement>("img");
       clonedImgs.forEach((clonedImg, idx) => {
@@ -10357,11 +10354,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
       });
 
-      rawContent = clone.innerHTML;
-    } else {
-      rawContent = editor?.getHTML() ?? note.content ?? "";
+      return clone.innerHTML;
     }
+    return editor?.getHTML() ?? note.content ?? "";
+  }
 
+  async function handleExportPdf() {
+    if (!note) return;
+    const baseName = getExportBaseName();
+    const docTitle = note.fileName?.replace(/\.[^/.]+$/, "") || note.title?.trim() || t("editor.untitled");
+
+    const rawContent = extractExportRawContent();
     if (!rawContent) return;
 
     const electronAPI = (window as any).electronAPI;
@@ -10454,95 +10457,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const baseName = getExportBaseName();
     const docTitle = note.fileName?.replace(/\.[^/.]+$/, "") || note.title?.trim() || t("editor.untitled");
 
-    let rawContent = "";
-    if (isHtmlFile(note)) {
-      rawContent = previewHtml || note.content;
-    } else if (editor && !editor.isDestroyed && editor.view?.dom) {
-      // 1. Clone live rendered Editor DOM to preserve syntax highlighting spans (lowlight) and React node views
-      const clone = editor.view.dom.cloneNode(true) as HTMLElement;
-
-      // 2. Remove interactive UI elements not meant for Word export
-      clone
-        .querySelectorAll(
-          "button, [role='button'], .column-resize-handle, .prosemirror-dropcursor, [data-resize-handle], .table-resize-handle, .table-column-handle, .table-row-handle, .cursor-se-resize, [title*='resize'], .node-image .absolute"
-        )
-        .forEach((el) => el.remove());
-
-      // 3. Reset any content-visibility, contain, and 3D transforms
-      clone.querySelectorAll("*").forEach((node) => {
-        const el = node as HTMLElement;
-        if (el.style) {
-          if (el.style.contentVisibility) el.style.contentVisibility = "visible";
-          if (el.style.contain) el.style.contain = "none";
-          if (el.style.containIntrinsicSize) el.style.containIntrinsicSize = "none";
-          if (el.style.transform && el.style.transform.includes("translateZ")) {
-            el.style.transform = "none";
-          }
-        }
-      });
-
-      // 4. Synchronize live image src and force eager loading
-      const origImgs = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
-      const clonedImgs = clone.querySelectorAll<HTMLImageElement>("img");
-      clonedImgs.forEach((clonedImg, idx) => {
-        const orig = origImgs[idx];
-        if (orig) {
-          const liveSrc = orig.currentSrc || orig.src;
-          if (liveSrc && (!clonedImg.getAttribute("src") || !clonedImg.getAttribute("src")?.startsWith("data:"))) {
-            clonedImg.setAttribute("src", liveSrc);
-          }
-        }
-        clonedImg.removeAttribute("loading");
-        clonedImg.setAttribute("loading", "eager");
-        clonedImg.setAttribute("decoding", "sync");
-      });
-
-      // 5. Preserve checked state on checkboxes
-      const originalCheckboxes = editor.view.dom.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-      const clonedCheckboxes = clone.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-      clonedCheckboxes.forEach((cb, idx) => {
-        const orig = originalCheckboxes[idx];
-        const isChecked = orig ? orig.checked : cb.closest('[data-checked="true"]') !== null;
-        if (isChecked) {
-          cb.setAttribute("checked", "checked");
-          cb.checked = true;
-        } else {
-          cb.removeAttribute("checked");
-          cb.checked = false;
-        }
-      });
-
-      // 6. Synchronize live computed styles on inline hashtag badges
-      const origBadges = editor.view.dom.querySelectorAll<HTMLElement>(".inline-tag-badge");
-      const clonedBadges = clone.querySelectorAll<HTMLElement>(".inline-tag-badge");
-      clonedBadges.forEach((clonedBadge, idx) => {
-        const orig = origBadges[idx];
-        if (orig) {
-          const comp = window.getComputedStyle(orig);
-          clonedBadge.style.backgroundColor = comp.backgroundColor;
-          clonedBadge.style.color = comp.color;
-          clonedBadge.style.borderColor = comp.borderColor;
-          clonedBadge.style.borderWidth = comp.borderWidth || "1px";
-          clonedBadge.style.borderStyle = comp.borderStyle || "solid";
-          clonedBadge.style.borderRadius = comp.borderRadius || "0.375rem";
-          clonedBadge.style.padding = comp.padding || "0.05rem 0.4rem";
-          clonedBadge.style.fontSize = comp.fontSize || "0.85em";
-          clonedBadge.style.fontWeight = comp.fontWeight || "500";
-          clonedBadge.style.lineHeight = comp.lineHeight || "1.25";
-          clonedBadge.style.display = "inline-flex";
-          clonedBadge.style.alignItems = "center";
-          clonedBadge.style.margin = comp.margin || "0 0.15rem";
-          clonedBadge.style.verticalAlign = comp.verticalAlign || "baseline";
-          clonedBadge.style.boxDecorationBreak = "clone";
-          (clonedBadge.style as any).webkitBoxDecorationBreak = "clone";
-        }
-      });
-
-      rawContent = clone.innerHTML;
-    } else {
-      rawContent = editor?.getHTML() ?? note.content ?? "";
-    }
-
+    const rawContent = extractExportRawContent();
     if (!rawContent) return;
 
     const electronAPI = (window as any).electronAPI;
@@ -10910,7 +10825,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     variant="ghost"
                     size="icon"
                     data-testid="pdf-search-button"
-                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 ring-0 outline-none select-none"
+                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
                   >
                     {(() => {
                       const SearchIconComp = getToolbarIcon("search", settings.iconPack);
@@ -10931,7 +10846,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               sideOffset={6}
               className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
             >
-              <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary/80 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
+              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
                 {(() => {
                   const SearchIconComp = getToolbarIcon("search", settings.iconPack);
                   return <SearchIconComp className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />;
@@ -11036,7 +10951,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsReadingMode((prev) => !prev)}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:ring-0 focus-visible:outline-none focus:outline-none"
+                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {(() => {
                   const IconComp = getToolbarIcon(isReadingMode ? "edit" : "bookOpen", settings.iconPack);
@@ -11096,6 +11011,29 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   return <FileIconComp className="h-4 w-4 shrink-0" />;
                 })()}
                 <span>{t("editor.saveAs")}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={!note || isNoteCurrentlyLocked}
+                onClick={() => void pdfEditorRef.current?.exportFlattenedPdfAs()}
+                className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center"
+              >
+                {(() => {
+                  const FileTextIconComp = getToolbarIcon("fileText", settings.iconPack);
+                  return <FileTextIconComp className="h-4 w-4 shrink-0" />;
+                })()}
+                <span>{t("editor.exportFlattenedPdf")}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!note || isNoteCurrentlyLocked}
+                onClick={() => void pdfEditorRef.current?.exportFormPdfAs()}
+                className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center"
+              >
+                {(() => {
+                  const FileCodeIconComp = getToolbarIcon("fileCode", settings.iconPack);
+                  return <FileCodeIconComp className="h-4 w-4 shrink-0" />;
+                })()}
+                <span>{t("editor.exportFormPdf")}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -11157,7 +11095,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     setVersionHistoryOpen((prev) => !prev);
                   }
                 }}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 ring-0 outline-none select-none"
+                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
               >
                 {(() => {
                   const HistoryIconComp = getToolbarIcon("history", settings.iconPack);
@@ -11358,7 +11296,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 ring-0 outline-none select-none"
+                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
                   >
                     <Search className="h-3.5 w-3.5" />
                     <span className="sr-only">{t("sidebar.searchShortPlaceholder")}</span>
@@ -11376,7 +11314,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               sideOffset={6}
               className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
             >
-              <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary/80 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
+              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
                 <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
                 <input
                   ref={codeSearchInputRef}
@@ -11476,7 +11414,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 variant="ghost"
                 size="icon"
                 disabled={!note}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:ring-0 focus-visible:outline-none focus:outline-none"
+                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 onClick={() => {
                   const currentTop = editorScrollContainerRef.current?.scrollTop || 0;
                   if (note?.id && currentTop > 0) {
@@ -11551,20 +11489,51 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             </TooltipTrigger>
             <TooltipContent>{t("editor.saveFile")}</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem disabled={!note || isNoteCurrentlyLocked} onClick={() => void handleSaveFile()}>
+          <DropdownMenuContent align="end" className="w-52 rounded-xl p-1.5 shadow-md">
+            <DropdownMenuItem
+              disabled={!note || isNoteCurrentlyLocked}
+              onClick={() => void handleSaveFile()}
+              className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
+            >
               {(() => {
                 const SaveIconComp = getToolbarIcon("save", settings.iconPack);
-                return <SaveIconComp className="h-4 w-4" />;
+                return <SaveIconComp className="h-4 w-4 shrink-0" />;
               })()}
               <span>{t("editor.save")}</span>
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!note || isNoteCurrentlyLocked} onClick={() => void performSaveAs()}>
+            <DropdownMenuItem
+              disabled={!note || isNoteCurrentlyLocked}
+              onClick={() => void performSaveAs()}
+              className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
+            >
               {(() => {
                 const FileIconComp = getToolbarIcon("file", settings.iconPack);
-                return <FileIconComp className="h-4 w-4" />;
+                return <FileIconComp className="h-4 w-4 shrink-0" />;
               })()}
               <span>{t("editor.saveAs")}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={!note || isNoteCurrentlyLocked}
+              onClick={() => void handleExportPdf()}
+              className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
+            >
+              {(() => {
+                const FileTextIconComp = getToolbarIcon("fileText", settings.iconPack);
+                return <FileTextIconComp className="h-4 w-4 shrink-0" />;
+              })()}
+              <span>{t("editor.exportPdf")}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!note || isNoteCurrentlyLocked}
+              onClick={() => void handleExportWord()}
+              className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
+            >
+              {(() => {
+                const FileCodeIconComp = getToolbarIcon("fileCode", settings.iconPack);
+                return <FileCodeIconComp className="h-4 w-4 shrink-0" />;
+              })()}
+              <span>{t("editor.exportWord")}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -11602,7 +11571,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               variant="ghost"
               size="icon"
               disabled={!note || isNoteCurrentlyLocked}
-              className="inline-flex h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 ring-0 outline-none select-none"
+              className="inline-flex h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
               onClick={() => {
                 if (note && !isNoteCurrentlyLocked) {
                   setVersionHistoryOpen((prev) => !prev);
@@ -11767,7 +11736,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
 
         <Dialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen}>
-          <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-lg p-5 sm:p-6">
+          <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-lg rounded-2xl p-5">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Keyboard className="h-5 w-5 text-primary" />
@@ -12017,43 +11986,53 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const hasContextualStyleControls =
       (currentTool !== "select" && currentTool !== "contentSelect") || Boolean(selectedMeta);
 
+    const defaultPdfFontId = settings.editorFontFamily || settings.fontFamily || "inter";
+    const rawSelectedFontCss =
+      currentTool === "select" && selectedMeta?.kind === "text" && selectedMeta.fontFamily
+        ? selectedMeta.fontFamily
+        : pdfActiveFontFamily || "";
+    const matchedBuiltinFont = FONT_OPTIONS.find(
+      (f) => f.id === rawSelectedFontCss || f.css === rawSelectedFontCss
+    );
+    const matchedCustomFont = customFonts?.find(
+      (f) => f.id === rawSelectedFontCss || f.css === rawSelectedFontCss
+    );
+    const resolvedPdfFontId =
+      matchedCustomFont?.id || matchedBuiltinFont?.id || defaultPdfFontId;
+    const activePdfFontLabel =
+      matchedCustomFont?.name ||
+      (matchedBuiltinFont
+        ? t(matchedBuiltinFont.nameKey)
+        : t(FONT_OPTIONS.find((f) => f.id === defaultPdfFontId)?.nameKey || "settings.fontInter"));
+
+    const handleSetPdfFontFamily = (fontId: string) => {
+      const customMatch = customFonts?.find((f) => f.id === fontId);
+      const builtinMatch = FONT_OPTIONS.find((f) => f.id === fontId);
+      const css = customMatch?.css || builtinMatch?.css || FONT_FAMILY_CSS[fontId] || "";
+      if (!css) return;
+      setPdfActiveFontFamily(css);
+      setPdfViewerState((prev) =>
+        prev
+          ? {
+              ...prev,
+              selectedMeta: prev.selectedMeta
+                ? { ...prev.selectedMeta, fontFamily: css }
+                : prev.selectedMeta,
+            }
+          : null
+      );
+      pdfEditorRef.current?.setFontFamily(css);
+    };
+
     const pdfSliderCls =
       "py-1 cursor-pointer [&>span:first-child]:h-1.5 [&>span:first-child]:bg-border [&_[role=slider]]:h-4 [&_[role=slider]]:w-4 [&_[role=slider]]:bg-primary [&_[role=slider]]:border-primary [&_[role=slider]]:shadow-sm";
 
     const appFontCss =
       FONT_FAMILY_CSS[settings?.fontFamily || "inter"] || "var(--app-font-family)";
 
-    const PRESET_STROKE_COLORS = [
-      "#000000",
-      "#26A295",
-      "#0ea5e9",
-      "#3b82f6",
-      "#6366f1",
-      "#8b5cf6",
-      "#d946ef",
-      "#ec4899",
-      "#f43f5e",
-      "#f97316",
-      "#eab308",
-      "#84cc16",
-      "#10b981",
-      "#14b8a6",
-      "#64748b",
-      "#ffffff",
-    ];
-
-    const PRESET_HIGHLIGHT_COLORS = [
-      "#facc15",
-      "#4ade80",
-      "#38bdf8",
-      "#f472b6",
-      "#fb923c",
-      "#c084fc",
-      "#2dd4bf",
-      "#f87171",
-    ];
-
-    const PDF_FONT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
+    const PRESET_STROKE_COLORS = ANNOTATION_STROKE_COLORS;
+    const PRESET_HIGHLIGHT_COLORS = ANNOTATION_HIGHLIGHT_COLORS;
+    const PDF_FONT_SIZES = ANNOTATION_FONT_SIZES;
 
     const renderToolIconLocal = (toolId: string, extraClass = "h-4 w-4") => {
       const IconComp = getToolbarIcon(toolId, settings.iconPack);
@@ -12068,14 +12047,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     };
 
     const toolBtnCls = (active: boolean) =>
-      `h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${
+      `h-8 w-8 rounded-lg ${
         active ? "text-primary font-medium" : "text-foreground"
       }`;
 
     return (
       <div
         data-editor-toolbar="true"
-        className="flex w-fit max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-border bg-secondary p-1"
+        className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1"
       >
         {/* Undo */}
         <Tooltip>
@@ -12084,7 +12063,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+              className="h-8 w-8 rounded-lg text-foreground"
               disabled={!canUndo}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -12109,7 +12088,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+              className="h-8 w-8 rounded-lg text-foreground"
               disabled={!canRedo}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -12257,7 +12236,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 <Button
                   type="button"
                   variant="ghost"
-                  className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                  className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs ${
                     isShapeActive ? "text-primary font-medium" : "font-normal text-foreground"
                   }`}
                   onMouseDown={(e) => e.preventDefault()}
@@ -12339,6 +12318,76 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         {/* Contextual Properties: Text / Highlighter / Eraser / Stroke */}
         {!hasContextualStyleControls ? null : isTextContext ? (
           <>
+            {/* Font Family Dropdown — Matches Canvas & Luno Editor */}
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label={t("editor.fontFamily")}
+                      className="h-8 max-w-[104px] shrink-0 px-2 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground"
+                      style={{ fontFamily: appFontCss }}
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      <span className="truncate text-xs font-normal">{activePdfFontLabel}</span>
+                      <ChevronDown className="h-2.5 w-2.5 opacity-50 shrink-0" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{t("editor.fontFamily")}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent
+                align="start"
+                className="w-56 max-h-80 overflow-y-auto rounded-xl p-1.5 shadow-md"
+              >
+                {customFonts && customFonts.length > 0 && (
+                  <div className="mb-1.5 pb-1.5 border-b border-border/60">
+                    <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      {t("settings.customFonts")}
+                    </div>
+                    {customFonts.map((font) => {
+                      const isCurrent = resolvedPdfFontId === font.id;
+                      return (
+                        <DropdownMenuItem
+                          key={font.id}
+                          onClick={() => handleSetPdfFontFamily(font.id)}
+                          style={{ fontFamily: font.css }}
+                          className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
+                            isCurrent
+                              ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]"
+                              : ""
+                          }`}
+                        >
+                          <span className="truncate">{font.name}</span>
+                          {isCurrent && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </div>
+                )}
+                {FONT_OPTIONS.map((font) => {
+                  const isCurrent = resolvedPdfFontId === font.id;
+                  return (
+                    <DropdownMenuItem
+                      key={font.id}
+                      onClick={() => handleSetPdfFontFamily(font.id)}
+                      style={{ fontFamily: font.css }}
+                      className={`gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px] flex items-center justify-between ${
+                        isCurrent
+                          ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]"
+                          : ""
+                      }`}
+                    >
+                      <span className="truncate">{t(font.nameKey)}</span>
+                      {isCurrent && <Check className="h-4 w-4 stroke-[2.5] text-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Font Size Dropdown — Exact Luno Editor Style */}
             <DropdownMenu>
               <Tooltip>
@@ -12347,7 +12396,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm font-normal text-foreground"
+                      className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs md:text-sm font-normal text-foreground"
                       style={{ fontFamily: appFontCss }}
                       onMouseDown={(e) => e.preventDefault()}
                     >
@@ -12396,7 +12445,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+                      className="h-8 w-8 rounded-lg text-foreground"
                       onMouseDown={(e) => e.preventDefault()}
                     >
                       <TextColorIcon color={currentColor} className="h-4 w-4" />
@@ -12410,91 +12459,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 align="start"
                 className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
               >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Palette className="w-3.5 h-3.5 text-primary" />
-                      {t("editor.textColor")}
-                    </span>
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                      {currentColor}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                      <input
-                        type="color"
-                        value={/^#[0-9A-Fa-f]{6}$/.test(currentColor) ? currentColor : "#000000"}
-                        onChange={(e) => handleSetBrushColor(e.target.value)}
-                        className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                      />
-                    </div>
-                    <Input
-                      value={currentColor}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
-                          handleSetBrushColor(val);
-                        }
-                      }}
-                      placeholder="#000000"
-                      className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                      maxLength={7}
-                    />
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleSetBrushColor("#000000")}
-                          className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span className="sr-only">{t("editor.defaultColor")}</span>
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>{t("editor.defaultColor")}</TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                      {t("settings.quickPresets")}
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {PRESET_STROKE_COLORS.map((color) => {
-                        const isSelected = currentColor.toLowerCase() === color.toLowerCase();
-                        return (
-                          <button
-                            key={color}
-                            type="button"
-                            style={{
-                              backgroundColor: color,
-                              borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
-                            }}
-                            onClick={() => handleSetBrushColor(color)}
-                            className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                              isSelected
-                                ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                : "hover:scale-115 opacity-85 hover:opacity-100"
-                            }`}
-                            aria-label={color}
-                          >
-                            {isSelected && (
-                              <Check
-                                className={`w-3 h-3 ${
-                                  color === "#ffffff" ? "text-foreground" : "text-white"
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
+                <ColorPickerPanel
+                  title={t("editor.textColor")}
+                  value={currentColor}
+                  fallbackColor="#000000"
+                  onChange={handleSetBrushColor}
+                  presets={PRESET_STROKE_COLORS}
+                  showPresetsLabel
+                  resetAction={{
+                    label: t("editor.defaultColor"),
+                    onClick: () => handleSetBrushColor("#000000"),
+                  }}
+                />
               </PopoverContent>
             </Popover>
           </>
@@ -12508,7 +12484,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full relative"
+                    className="h-8 w-8 rounded-lg relative"
                     onMouseDown={(e) => e.preventDefault()}
                   >
                     <div
@@ -12527,106 +12503,44 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             </Tooltip>
             <PopoverContent
               align="center"
-              className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md space-y-3"
+              className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Palette className="w-3.5 h-3.5 text-primary" />
-                  {t("editor.highlightColor")}
-                </span>
-                <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                  {currentHighlightColor}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                  <input
-                    type="color"
-                    value={
-                      /^#[0-9A-Fa-f]{6}$/.test(currentHighlightColor)
-                        ? currentHighlightColor
-                        : "#facc15"
-                    }
-                    onChange={(e) => handleSetHighlightColor(e.target.value)}
-                    className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                  />
+              <ColorPickerPanel
+                title={t("editor.highlightColor")}
+                value={currentHighlightColor}
+                fallbackColor="#facc15"
+                onChange={handleSetHighlightColor}
+                presets={PRESET_HIGHLIGHT_COLORS}
+                resetAction={{
+                  label: t("editor.defaultColor"),
+                  onClick: () => handleSetHighlightColor("#facc15"),
+                }}
+              >
+                <div className="space-y-2.5 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t("editor.freehandWidth")}
+                    </span>
+                    <span className="text-[11px] font-medium text-foreground tabular-nums">
+                      {currentHighlightWidth}px
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="h-3.5 w-3.5 rounded-full border border-border/70 shadow-sm shrink-0"
+                      style={{ backgroundColor: currentHighlightColor, opacity: 0.85 }}
+                    />
+                    <Slider
+                      min={ANNOTATION_TOOL_RANGES.highlightWidth.min}
+                      max={ANNOTATION_TOOL_RANGES.highlightWidth.max}
+                      step={ANNOTATION_TOOL_RANGES.highlightWidth.step}
+                      value={[currentHighlightWidth]}
+                      onValueChange={([w]) => handleSetHighlightWidth(w)}
+                      className={pdfSliderCls}
+                    />
+                  </div>
                 </div>
-                <Input
-                  value={currentHighlightColor}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
-                      handleSetHighlightColor(val);
-                    }
-                  }}
-                  placeholder="#FACC15"
-                  className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                  maxLength={7}
-                />
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleSetHighlightColor("#facc15")}
-                      className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span className="sr-only">{t("editor.defaultColor")}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t("editor.defaultColor")}</TooltipContent>
-                </Tooltip>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_HIGHLIGHT_COLORS.map((color) => {
-                  const isSelected = currentHighlightColor.toLowerCase() === color.toLowerCase();
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      style={{ backgroundColor: color, borderColor: "transparent" }}
-                      onClick={() => handleSetHighlightColor(color)}
-                      className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                        isSelected
-                          ? "ring-2 ring-primary ring-offset-1 scale-110"
-                          : "hover:scale-115 opacity-85 hover:opacity-100"
-                      }`}
-                      aria-label={color}
-                    >
-                      {isSelected && <Check className="w-3 h-3 text-slate-900" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="space-y-2.5 pt-2 border-t border-border/60">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {t("editor.freehandWidth")}
-                  </span>
-                  <span className="text-[11px] font-medium text-foreground tabular-nums">
-                    {currentHighlightWidth}px
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="h-3.5 w-3.5 rounded-full border border-border/70 shadow-sm shrink-0"
-                    style={{ backgroundColor: currentHighlightColor, opacity: 0.85 }}
-                  />
-                  <Slider
-                    min={8}
-                    max={48}
-                    step={1}
-                    value={[currentHighlightWidth]}
-                    onValueChange={([w]) => handleSetHighlightWidth(w)}
-                    className={pdfSliderCls}
-                  />
-                </div>
-              </div>
+              </ColorPickerPanel>
             </PopoverContent>
           </Popover>
         ) : isEraserContext ? (
@@ -12638,7 +12552,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <Button
                     type="button"
                     variant="ghost"
-                    className="h-8 px-2 rounded-full md:rounded-full text-xs text-foreground flex items-center gap-1.5"
+                    className="h-8 px-2.5 rounded-lg text-xs text-foreground flex items-center gap-1.5"
                     onMouseDown={(e) => e.preventDefault()}
                   >
                     <span
@@ -12671,9 +12585,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               <div className="flex items-center gap-2.5">
                 <div className="h-3.5 w-3.5 rounded-full border border-foreground/60 bg-muted shrink-0" />
                 <Slider
-                  min={8}
-                  max={64}
-                  step={1}
+                  min={ANNOTATION_TOOL_RANGES.eraserWidth.min}
+                  max={ANNOTATION_TOOL_RANGES.eraserWidth.max}
+                  step={ANNOTATION_TOOL_RANGES.eraserWidth.step}
                   value={[currentEraserWidth]}
                   onValueChange={([w]) => handleSetEraserWidth(w)}
                   className={pdfSliderCls}
@@ -12692,7 +12606,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full relative"
+                      className="h-8 w-8 rounded-lg relative"
                       onMouseDown={(e) => e.preventDefault()}
                     >
                       {isFillableShapeContext ? (
@@ -12736,137 +12650,66 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               </Tooltip>
               <PopoverContent
                 align="center"
-                className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md space-y-3"
+                className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                    <Palette className="w-3.5 h-3.5 text-primary" />
-                    {isFillableShapeContext
+                <ColorPickerPanel
+                  title={
+                    isFillableShapeContext
                       ? t("editor.borderColor")
-                      : t("editor.strokeColor")}
-                  </span>
-                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                    {currentColor}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                    <input
-                      type="color"
-                      value={/^#[0-9A-Fa-f]{6}$/.test(currentColor) ? currentColor : "#000000"}
-                      onChange={(e) => handleSetBrushColor(e.target.value)}
-                      className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                    />
+                      : t("editor.strokeColor")
+                  }
+                  value={currentColor}
+                  fallbackColor="#000000"
+                  onChange={handleSetBrushColor}
+                  presets={PRESET_STROKE_COLORS}
+                  suppressPresetSelection={
+                    isFillableShapeContext &&
+                    (currentTool === "select" && selectedMeta?.canFill
+                      ? Boolean(selectedMeta?.noStroke)
+                      : pdfActiveShapeNoStroke)
+                  }
+                  leadingSwatch={
+                    isFillableShapeContext
+                      ? {
+                          label: t("editor.noStroke"),
+                          isActive:
+                            currentTool === "select" && selectedMeta?.canFill
+                              ? Boolean(selectedMeta?.noStroke)
+                              : pdfActiveShapeNoStroke,
+                          onClick: () => handleSetShapeNoStroke(),
+                        }
+                      : undefined
+                  }
+                  resetAction={{
+                    label: t("editor.defaultColor"),
+                    onClick: () => handleSetBrushColor("#000000"),
+                  }}
+                >
+                  <div className="space-y-2.5 pt-2 border-t border-border/60">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t("editor.strokeWidth")}
+                      </span>
+                      <span className="text-[11px] font-medium text-foreground tabular-nums">
+                        {currentWidth}px
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className="h-3.5 w-3.5 rounded-full border border-border/70 shadow-sm shrink-0"
+                        style={{ backgroundColor: currentColor }}
+                      />
+                      <Slider
+                        min={ANNOTATION_TOOL_RANGES.penWidth.min}
+                        max={ANNOTATION_TOOL_RANGES.penWidth.max}
+                        step={ANNOTATION_TOOL_RANGES.penWidth.step}
+                        value={[currentWidth]}
+                        onValueChange={([w]) => handleSetBrushWidth(w)}
+                        className={pdfSliderCls}
+                      />
+                    </div>
                   </div>
-                  <Input
-                    value={currentColor}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
-                        handleSetBrushColor(val);
-                      }
-                    }}
-                    placeholder="#000000"
-                    className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                    maxLength={7}
-                  />
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleSetBrushColor("#000000")}
-                        className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span className="sr-only">{t("editor.defaultColor")}</span>
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("editor.defaultColor")}</TooltipContent>
-                  </Tooltip>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {/* No Stroke Swatch */}
-                  {isFillableShapeContext && (
-                    <button
-                      type="button"
-                      onClick={() => handleSetShapeNoStroke()}
-                      className={`h-5 w-5 rounded-full border border-border bg-background transition-transform cursor-pointer flex items-center justify-center relative overflow-hidden ${
-                        (currentTool === "select" && selectedMeta?.canFill
-                          ? Boolean(selectedMeta?.noStroke)
-                          : pdfActiveShapeNoStroke)
-                          ? "ring-2 ring-primary ring-offset-1 scale-110"
-                          : "hover:scale-115 opacity-85 hover:opacity-100"
-                      }`}
-                      aria-label={t("editor.noStroke")}
-                      title={t("editor.noStroke")}
-                    >
-                      <span className="block w-6 h-[1.5px] bg-destructive/80 -rotate-45 pointer-events-none" />
-                    </button>
-                  )}
-
-                  {PRESET_STROKE_COLORS.map((color) => {
-                    const isSelected =
-                      !(
-                        currentTool === "select" && selectedMeta?.canFill
-                          ? Boolean(selectedMeta?.noStroke)
-                          : pdfActiveShapeNoStroke
-                      ) && currentColor.toLowerCase() === color.toLowerCase();
-                    return (
-                      <button
-                        key={color}
-                        type="button"
-                        style={{
-                          backgroundColor: color,
-                          borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
-                        }}
-                        onClick={() => handleSetBrushColor(color)}
-                        className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                          isSelected
-                            ? "ring-2 ring-primary ring-offset-1 scale-110"
-                            : "hover:scale-115 opacity-85 hover:opacity-100"
-                        }`}
-                        aria-label={color}
-                      >
-                        {isSelected && (
-                          <Check
-                            className={`w-3 h-3 ${
-                              color === "#ffffff" ? "text-foreground" : "text-white"
-                            }`}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="space-y-2.5 pt-2 border-t border-border/60">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {t("editor.strokeWidth")}
-                    </span>
-                    <span className="text-[11px] font-medium text-foreground tabular-nums">
-                      {currentWidth}px
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="h-3.5 w-3.5 rounded-full border border-border/70 shadow-sm shrink-0"
-                      style={{ backgroundColor: currentColor }}
-                    />
-                    <Slider
-                      min={1}
-                      max={24}
-                      step={1}
-                      value={[currentWidth]}
-                      onValueChange={([w]) => handleSetBrushWidth(w)}
-                      className={pdfSliderCls}
-                    />
-                  </div>
-                </div>
+                </ColorPickerPanel>
               </PopoverContent>
             </Popover>
 
@@ -12879,7 +12722,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full relative"
+                        className="h-8 w-8 rounded-lg relative"
                         onMouseDown={(e) => e.preventDefault()}
                       >
                         <div
@@ -12909,147 +12752,58 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </Tooltip>
                 <PopoverContent
                   align="center"
-                  className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md space-y-3"
+                  className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Palette className="w-3.5 h-3.5 text-primary" />
-                      {t("editor.fillColor")}
-                    </span>
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                      {currentShapeFillColor || (t("editor.noFill"))}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50 bg-background flex items-center justify-center">
-                      {!currentShapeFillColor && (
-                        <span className="block w-12 h-[1.5px] bg-destructive/75 -rotate-45 pointer-events-none" />
-                      )}
-                      <input
-                        type="color"
-                        value={
-                          currentShapeFillColor && /^#[0-9A-Fa-f]{6}$/.test(currentShapeFillColor)
-                            ? currentShapeFillColor
-                            : "#000000"
-                        }
-                        onChange={(e) => handleSetShapeFillColor(e.target.value)}
-                        className={`absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0 ${
-                          currentShapeFillColor ? "opacity-100" : "opacity-0"
-                        }`}
-                      />
-                    </div>
-                    <Input
-                      value={currentShapeFillColor || ""}
-                      onChange={(e) => {
-                        const val = e.target.value.trim();
-                        if (!val) {
-                          handleSetShapeFillColor(null);
-                        } else if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
-                          handleSetShapeFillColor(val);
-                        }
-                      }}
-                      placeholder={t("editor.noFill2")}
-                      className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                      maxLength={7}
-                    />
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleSetShapeFillColor(null)}
-                          className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          <span className="sr-only">
-                            {t("editor.noFill2")}
+                  <ColorPickerPanel
+                    title={t("editor.fillColor")}
+                    value={currentShapeFillColor}
+                    fallbackColor="#000000"
+                    emptyDisplayLabel={t("editor.noFill")}
+                    placeholder={t("editor.noFill2")}
+                    onChange={(hex) => handleSetShapeFillColor(hex)}
+                    onEmptyInput={() => handleSetShapeFillColor(null)}
+                    leadingSwatch={{
+                      label: t("editor.noFill2"),
+                      isActive: !currentShapeFillColor,
+                      onClick: () => handleSetShapeFillColor(null),
+                    }}
+                    presets={PRESET_STROKE_COLORS}
+                    resetAction={{
+                      label: t("editor.noFillTransparent"),
+                      icon: "clear",
+                      onClick: () => handleSetShapeFillColor(null),
+                    }}
+                  >
+                    {currentShapeFillColor && (
+                      <div className="space-y-2.5 pt-2 border-t border-border/60">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {t("editor.fillOpacity")}
                           </span>
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {t("editor.noFillTransparent")}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {/* No Fill Swatch */}
-                    <button
-                      type="button"
-                      onClick={() => handleSetShapeFillColor(null)}
-                      className={`h-5 w-5 rounded-full border border-border bg-background transition-transform cursor-pointer flex items-center justify-center relative overflow-hidden ${
-                        !currentShapeFillColor
-                          ? "ring-2 ring-primary ring-offset-1 scale-110"
-                          : "hover:scale-115 opacity-85 hover:opacity-100"
-                      }`}
-                      aria-label={t("editor.noFill2")}
-                      title={t("editor.noFill2")}
-                    >
-                      <span className="block w-6 h-[1.5px] bg-destructive/80 -rotate-45 pointer-events-none" />
-                    </button>
-
-                    {PRESET_STROKE_COLORS.map((color) => {
-                      const isSelected =
-                        currentShapeFillColor?.toLowerCase() === color.toLowerCase();
-                      return (
-                        <button
-                          key={color}
-                          type="button"
-                          style={{
-                            backgroundColor: color,
-                            borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
-                          }}
-                          onClick={() => handleSetShapeFillColor(color)}
-                          className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                            isSelected
-                              ? "ring-2 ring-primary ring-offset-1 scale-110"
-                              : "hover:scale-115 opacity-85 hover:opacity-100"
-                          }`}
-                          aria-label={color}
-                        >
-                          {isSelected && (
-                            <Check
-                              className={`w-3 h-3 ${
-                                color === "#ffffff" ? "text-foreground" : "text-white"
-                              }`}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {currentShapeFillColor && (
-                    <div className="space-y-2.5 pt-2 border-t border-border/60">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {t("editor.fillOpacity")}
-                        </span>
-                        <span className="text-[11px] font-medium text-foreground tabular-nums">
-                          {currentShapeFillOpacity}%
-                        </span>
+                          <span className="text-[11px] font-medium text-foreground tabular-nums">
+                            {currentShapeFillOpacity}%
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className="h-3.5 w-3.5 rounded-[3px] border border-border/70 shadow-sm shrink-0"
+                            style={{
+                              backgroundColor: currentShapeFillColor,
+                              opacity: Math.max(0.2, currentShapeFillOpacity / 100),
+                            }}
+                          />
+                          <Slider
+                            min={10}
+                            max={100}
+                            step={1}
+                            value={[currentShapeFillOpacity]}
+                            onValueChange={([op]) => handleSetShapeFillOpacity(op)}
+                            className={pdfSliderCls}
+                          />
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="h-3.5 w-3.5 rounded-[3px] border border-border/70 shadow-sm shrink-0"
-                          style={{
-                            backgroundColor: currentShapeFillColor,
-                            opacity: Math.max(0.2, currentShapeFillOpacity / 100),
-                          }}
-                        />
-                        <Slider
-                          min={10}
-                          max={100}
-                          step={1}
-                          value={[currentShapeFillOpacity]}
-                          onValueChange={([op]) => handleSetShapeFillOpacity(op)}
-                          className={pdfSliderCls}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    )}
+                  </ColorPickerPanel>
                 </PopoverContent>
               </Popover>
             )}
@@ -13063,7 +12817,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+              className="h-8 w-8 rounded-lg text-foreground"
               disabled={!hasSelection}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -13172,7 +12926,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 placeholder={
                   t("editor.bookmarkTitleP", { currentPageNum })
                 }
-                className="h-8 rounded-xl text-xs border-border/70 bg-background px-2.5 focus-visible:ring-1 focus-visible:ring-primary"
+                className="h-8 rounded-xl text-xs border-border/70 bg-background px-2.5 focus-visible:border-primary"
               />
               <Button
                 type="submit"
@@ -13289,9 +13043,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               )}
 
               {pdfBookmarks.length === 0 && flatOutlineItems.length === 0 && (
-                <p className="text-xs text-muted-foreground text-center py-3 px-2">
+                <div className="flex items-center justify-center text-xs text-muted-foreground text-center py-6 px-3">
                   {t("editor.noBookmarksYetSaveOne")}
-                </p>
+                </div>
               )}
             </div>
           </PopoverContent>
@@ -13306,17 +13060,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   return (
     <>
-      <TooltipProvider delayDuration={420}>
       <div data-editor-pane={paneId} className="flex min-h-0 flex-1 flex-row bg-background relative overflow-hidden">
-        <div className="flex flex-1 min-h-0 flex-col min-w-0 overflow-hidden">
+        <div className="relative flex flex-1 min-h-0 flex-col min-w-0 overflow-hidden">
+          <EditorBackgroundLayer />
           <div
-            data-editor-toolbar="true"
             className={
             (isPdfFile(note)
               ? (isReadingMode || (isPdfLoadingSource || !isPdfViewLoaded) || isNoteCurrentlyLocked || versionHistoryOpen)
               : (settings.showToolbar === false || isReadingMode || isNoteCurrentlyLocked || versionHistoryOpen || isCanvasFile(note) || Boolean(comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName)))) || ((note.contentFormat === "html" || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js" || isCssFile(note) || isJsFile(note) || isImageFile(note) || isVideoFile(note) || isBinaryFile(note)) && !isMobile)))
               ? "hidden"
-              : "px-3 py-2 sm:px-4 md:px-6"
+              : "relative z-[1] px-3 py-2 sm:px-4 md:px-6"
           }>
             <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-3">
         <div ref={mobileToolbarAreaRef} className={`min-w-0 ${isMobile ? "order-2" : ""}`}>
@@ -13386,13 +13139,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 )
               : sortedAllItems;
 
-            const BUTTON_WIDTH = 36;
-            const SEP_WIDTH = 9;
-            const THREE_DOTS_WIDTH = 36;
-            const CONTAINER_PADDING = 12;
+            const BUTTON_WIDTH = 34;
+            const SEP_WIDTH = 7;
+            const THREE_DOTS_WIDTH = 34;
+            const CONTAINER_PADDING = 10;
 
             const getItemWidth = (id: string) => {
-              if (id === "fontFamily") return 105;
+              if (id === "fontFamily") return 104;
               if (id === "fontSize") return 44;
               if (id === "heading") return 42;
               if (id === "align") return 42;
@@ -13454,7 +13207,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           disabled={!editor || !editor.can().undo()}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()}
@@ -13474,7 +13227,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           disabled={!editor || !editor.can().redo()}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()}
@@ -13495,7 +13248,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                            className="h-8 w-8 rounded-lg"
                             disabled={!editor || aiGenerating}
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={handleOpenAiSettings}
@@ -13517,7 +13270,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                              className="h-8 w-8 rounded-lg"
                               disabled={!editor || aiGenerating}
                             >
                               {aiGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : renderToolIcon("aiAssistant")}
@@ -13596,7 +13349,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs ${
                                 isHeadingActive ? "text-primary font-medium" : "font-normal text-foreground"
                               }`}
                               disabled={!editor}
@@ -13719,7 +13472,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-8 w-[105px] shrink-0 px-2 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm font-normal text-foreground"
+                              className="h-8 w-[104px] shrink-0 px-2 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -13868,13 +13621,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm font-normal text-foreground"
+                              className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground"
                               style={{ fontFamily: appFontCss }}
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
                               <span
-                                className="text-xs md:text-sm font-normal"
+                                className="text-xs font-normal"
                                 style={{ fontFamily: appFontCss }}
                               >
                                 {displaySize}
@@ -13937,7 +13690,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+                              className="h-8 w-8 rounded-lg text-foreground"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -13949,89 +13702,26 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         <TooltipContent>{t("editor.textColor")}</TooltipContent>
                       </Tooltip>
                       <PopoverContent align="start" className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                              <Palette className="w-3.5 h-3.5 text-primary" />
-                              {t("editor.textColor")}
-                            </span>
-                            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                              {activeColor || t("editor.defaultColor") || "Default"}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                              <input
-                                type="color"
-                                value={activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor) ? activeColor : "#000000"}
-                                onChange={(e) => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(e.target.value).run()}
-                                className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                              />
-                            </div>
-                            <Input
-                              value={activeColor || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (!val) {
-                                   editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run();
-                                } else {
-                                  editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(val).run();
-                                }
-                              }}
-                              placeholder={t("editor.defaultColor")}
-                              className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                              maxLength={7}
-                            />
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()}
-                                  className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                  <span className="sr-only">{t("editor.defaultColor")}</span>
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("editor.defaultColor")}</TooltipContent>
-                            </Tooltip>
-                          </div>
-
-                          <div>
-                            <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                              {t("settings.quickPresets")}
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {PRESET_TEXT_COLORS.map((color) => {
-                                const isSelected = activeColor?.toLowerCase() === color.toLowerCase();
-                                return (
-                                  <button
-                                    key={color}
-                                    type="button"
-                                    style={{
-                                      backgroundColor: color,
-                                      borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
-                                    }}
-                                    onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(color).run()}
-                                    className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                                      isSelected
-                                        ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                        : "hover:scale-115 opacity-85 hover:opacity-100"
-                                    }`}
-                                    aria-label={color}
-                                  >
-                                    {isSelected && (
-                                      <Check className={`w-3 h-3 ${color === "#ffffff" ? "text-foreground" : "text-white"}`} />
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
+                        <ColorPickerPanel
+                          title={t("editor.textColor")}
+                          value={activeColor}
+                          fallbackColor="#000000"
+                          emptyDisplayLabel={t("editor.defaultColor")}
+                          placeholder={t("editor.defaultColor")}
+                          onChange={(hex) =>
+                            editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(hex).run()
+                          }
+                          onEmptyInput={() =>
+                            editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()
+                          }
+                          presets={PRESET_TEXT_COLORS}
+                          showPresetsLabel
+                          resetAction={{
+                            label: t("editor.defaultColor"),
+                            onClick: () =>
+                              editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run(),
+                          }}
+                        />
                       </PopoverContent>
                     </Popover>
                   );
@@ -14056,7 +13746,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs ${
                                 isNonDefaultAlign ? "text-primary font-medium" : "font-normal text-foreground"
                               }`}
                               disabled={!editor}
@@ -14132,7 +13822,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBold().run()}
@@ -14154,7 +13844,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleItalic().run()}
@@ -14176,7 +13866,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleUnderline().run()}
@@ -14198,7 +13888,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleStrike().run()}
@@ -14220,7 +13910,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHighlight().run()}
@@ -14242,7 +13932,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSuperscript().run()}
@@ -14264,7 +13954,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleSubscript().run()}
@@ -14298,7 +13988,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs ${
                                 isAnyListActive ? "text-primary font-medium" : "font-normal text-foreground"
                               }`}
                               disabled={!editor}
@@ -14363,7 +14053,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           variant="ghost"
                           size="icon"
                           aria-pressed={isActive}
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => handleToggleClick(editor)}
@@ -14391,7 +14081,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-full md:rounded-full text-xs md:text-sm ${
+                              className={`h-8 w-[42px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs ${
                                 isAnyCodeActive ? "text-primary font-medium" : "font-normal text-foreground"
                               }`}
                               disabled={!editor}
@@ -14443,7 +14133,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleBlockquote().run()}
@@ -14464,7 +14154,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+                          className="h-8 w-8 rounded-lg text-foreground"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setHorizontalRule().run()}
@@ -14484,7 +14174,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+                          className="h-8 w-8 rounded-lg text-foreground"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
@@ -14510,7 +14200,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"
+                            className="h-8 w-8 rounded-lg text-foreground"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
                           >
@@ -14531,7 +14221,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-primary font-medium"
+                              className="h-8 w-8 rounded-lg text-primary font-medium"
                               onMouseDown={(e) => e.preventDefault()}
                             >
                               {renderToolIcon("table")}
@@ -14605,7 +14295,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                              className="h-8 w-8 rounded-lg"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -14616,27 +14306,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         </TooltipTrigger>
                         <TooltipContent>{t("editor.emoji")}</TooltipContent>
                       </Tooltip>
-                      <PopoverContent align="start" className="w-72 rounded-xl p-2.5 shadow-xl border border-border/80">
-                        <div className="text-xs font-semibold text-muted-foreground mb-1.5 px-1">
-                          {t("editor.insertEmoji")}
-                        </div>
-                        <div className="grid grid-cols-7 gap-1 max-h-56 overflow-y-auto pr-1 select-none no-scrollbar">
-                          {EMOJI_LIST.map((emoji, index) => (
-                            <button
-                              key={`${emoji}-${index}`}
-                              type="button"
-                              className="h-8 w-8 text-lg rounded-lg hover:bg-primary/[0.08] focus:bg-primary/15 hover:text-primary focus:text-primary flex items-center justify-center transition-colors cursor-pointer"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                if (editor) {
-                                  editor.chain().focus().insertContent(emoji).run();
-                                }
-                              }}
-                            >
-                              {emoji}
-                            </button>
-                          ))}
-                        </div>
+                      <PopoverContent align="start" className="w-auto rounded-xl p-2.5 shadow-xl border border-border/80">
+                        <EditorEmojiPicker
+                          onSelect={(emoji) => {
+                            if (editor) {
+                              editor.chain().focus().insertContent(emoji).run();
+                            }
+                          }}
+                        />
                       </PopoverContent>
                     </Popover>
                   );
@@ -14648,7 +14325,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={toggleCalculator}
                         >
@@ -14667,7 +14344,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={toggleTranslator}
                         >
@@ -14686,7 +14363,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={toggleClock}
                         >
@@ -14706,7 +14383,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={openLinkDialog}
@@ -14729,7 +14406,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                              className="h-8 w-8 rounded-lg"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -14771,7 +14448,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                              className="h-8 w-8 rounded-lg"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -14811,7 +14488,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setQrCodeDialogOpen(true)}
@@ -14831,7 +14508,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={openAudioRecorder}
@@ -14851,7 +14528,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                          className="h-8 w-8 rounded-lg"
                           disabled={!editor}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={handleFixLanguage}
@@ -15159,89 +14836,26 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         <span>{t("editor.textColor")}</span>
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                              <Palette className="w-3.5 h-3.5 text-primary" />
-                              {t("editor.textColor")}
-                            </span>
-                            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                              {activeColor || t("editor.defaultColor") || "Default"}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                              <input
-                                type="color"
-                                value={activeColor && /^#[0-9A-Fa-f]{6}$/.test(activeColor) ? activeColor : "#000000"}
-                                onChange={(e) => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(e.target.value).run()}
-                                className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                              />
-                            </div>
-                            <Input
-                              value={activeColor || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (!val) {
-                                  editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run();
-                                } else {
-                                  editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(val).run();
-                                }
-                              }}
-                              placeholder={t("editor.defaultColor")}
-                              className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                              maxLength={7}
-                            />
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()}
-                                  className="h-9 w-9 rounded-xl text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer shrink-0 border border-border/70"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                  <span className="sr-only">{t("editor.defaultColor")}</span>
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("editor.defaultColor")}</TooltipContent>
-                            </Tooltip>
-                          </div>
-
-                          <div>
-                            <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                              {t("settings.quickPresets")}
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {PRESET_TEXT_COLORS.map((color) => {
-                                const isSelected = activeColor?.toLowerCase() === color.toLowerCase();
-                                return (
-                                  <button
-                                    key={color}
-                                    type="button"
-                                    style={{
-                                      backgroundColor: color,
-                                      borderColor: color === "#ffffff" ? "var(--border)" : "transparent",
-                                    }}
-                                    onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(color).run()}
-                                    className={`h-5 w-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center relative ${
-                                      isSelected
-                                        ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                        : "hover:scale-115 opacity-85 hover:opacity-100"
-                                    }`}
-                                    aria-label={color}
-                                  >
-                                    {isSelected && (
-                                      <Check className={`w-3 h-3 ${color === "#ffffff" ? "text-foreground" : "text-white"}`} />
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
+                        <ColorPickerPanel
+                          title={t("editor.textColor")}
+                          value={activeColor}
+                          fallbackColor="#000000"
+                          emptyDisplayLabel={t("editor.defaultColor")}
+                          placeholder={t("editor.defaultColor")}
+                          onChange={(hex) =>
+                            editor?.chain().focus(undefined, { scrollIntoView: false }).setColor(hex).run()
+                          }
+                          onEmptyInput={() =>
+                            editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run()
+                          }
+                          presets={PRESET_TEXT_COLORS}
+                          showPresetsLabel
+                          resetAction={{
+                            label: t("editor.defaultColor"),
+                            onClick: () =>
+                              editor?.chain().focus(undefined, { scrollIntoView: false }).unsetColor().run(),
+                          }}
+                        />
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   );
@@ -15647,8 +15261,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       onSelect={(e) => {
                         const target = e.currentTarget as HTMLElement;
                         const rect = target?.getBoundingClientRect?.();
-                        const top = rect ? Math.min(rect.top, window.innerHeight - 280) : 200;
-                        const left = rect ? Math.max(12, rect.left - 295) : 200;
+                        const top = rect ? Math.max(12, Math.min(rect.top, window.innerHeight - 380)) : 200;
+                        const left = rect ? Math.max(12, rect.left - 348) : 200;
                         setSlashEmojiState({ open: true, coords: { top, left } });
                       }}
                       className="flex items-center gap-2 cursor-pointer"
@@ -15843,7 +15457,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             };
 
             return (
-              <div data-editor-toolbar="true" className="flex w-fit max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-full border border-border bg-secondary p-1">
+              <div data-editor-toolbar="true" className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1">
                 {visibleItems.map((item, index) => {
                   const showSeparator = index > 0 && item.group !== visibleItems[index - 1].group;
                   return (
@@ -15865,7 +15479,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full"
+                              className="h-8 w-8 rounded-lg"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -15920,7 +15534,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       </div>
       </div>
 
-        <div className="flex flex-1 min-h-0 flex-col md:flex-row min-w-0 overflow-hidden">
+        <div className="relative z-[1] flex flex-1 min-h-0 flex-col md:flex-row min-w-0 overflow-hidden">
         <div
           ref={editorScrollContainerRef}
           onScroll={handleEditorScroll}
@@ -16028,22 +15642,58 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               )}
             </div>
           ) : isVideoFile(note) || videoBlobUrl ? (
-            <div className="flex-1 min-h-0 min-w-0 w-full h-full p-4 md:p-6 overflow-auto flex flex-col items-center justify-center">
-              {videoBlobUrl ? (
-                <div className="relative flex flex-col items-center justify-center max-w-full max-h-full">
-                  <VideoPlayer
-                    src={videoBlobUrl}
-                    title={note.fileName}
-                    onLoadedMetadata={({ width, height, duration }) => {
-                      setVideoDimensions({ width, height });
-                      setVideoDuration(duration);
-                    }}
-                    onError={() => setVideoError(true)}
-                    onOpenInSystemApp={() => void handleOpenInSystemApp()}
+            <div className="relative flex-1 min-h-0 min-w-0 w-full h-full overflow-hidden flex flex-col">
+              <div className="flex-1 min-h-0 min-w-0 w-full h-full p-4 md:p-6 overflow-auto flex flex-col items-center justify-center">
+                {videoBlobUrl && (
+                  <div className="relative flex flex-col items-center justify-center max-w-full max-h-full">
+                    <VideoPlayer
+                      key={note.id}
+                      src={videoBlobUrl}
+                      title={note.fileName}
+                      fileSize={activeFileSize}
+                      formatLabel={getFileFormatLabel(note) || t("fileFormats.videoFile")}
+                      hideLoadingOverlay
+                      onLoadedMetadata={({ width, height, duration }) => {
+                        setVideoDimensions({ width, height });
+                        setVideoDuration(duration);
+                      }}
+                      onReady={() => setIsVideoViewLoaded(true)}
+                      onError={() => {
+                        setVideoError(true);
+                        setIsVideoViewLoaded(true);
+                      }}
+                      onOpenInSystemApp={() => void handleOpenInSystemApp()}
+                    />
+                  </div>
+                )}
+              </div>
+              {(!videoBlobUrl || (!isVideoViewLoaded && !videoError)) && (
+                <div
+                  data-video-loading-placeholder="true"
+                  style={{ fontFamily: "var(--app-font-family, sans-serif)" }}
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 p-6 bg-background text-muted-foreground select-none"
+                >
+                  <NoteIcon
+                    note={note}
+                    className="h-8 w-8 stroke-[1.5] animate-pulse"
+                    colorClassName="text-muted-foreground/70"
+                    alwaysShow
                   />
+                  <div className="flex flex-col items-center gap-1 text-center max-w-full min-w-0">
+                    <p className="text-sm font-semibold text-foreground truncate max-w-full">
+                      {getNoteDisplayName(note, settings?.showFileExtensions !== false)}
+                    </p>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>{getFileFormatLabel(note) || t("fileFormats.videoFile")}</span>
+                      {activeFileSize != null && (
+                        <>
+                          <span>•</span>
+                          <span>{formatFileSize(activeFileSize)}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              ) : (
-                <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions !== false, t("common.loading"))} />
               )}
             </div>
           ) : isPdfFile(note) ? (
@@ -16310,7 +15960,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   }}
                   className={`flex w-full min-w-0 flex-col ${
                   settings.editorWidth === "compact" ? "max-w-2xl" : settings.editorWidth === "full" ? "max-w-none" : "max-w-4xl"
-                } px-4 pt-6 pb-0 sm:px-6 sm:pt-8 md:px-8 md:pt-10 lg:px-12 lg:pt-12 mx-auto min-h-full ${
+                } px-4 pt-5 pb-0 sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:px-10 lg:pt-9 mx-auto min-h-full ${
                   settings.showCodeLineNumbers ? "show-code-line-numbers" : ""
                 }`}>
                   {isMarkdownNote(note) && note.tags && note.tags.length > 0 && (
@@ -16415,7 +16065,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
               <ContextMenuContent
                 onCloseAutoFocus={(e) => e.preventDefault()}
-                className={editor && !editor.state.selection.empty ? "w-68 min-w-[17rem] rounded-xl" : "w-56 rounded-xl"}
+                className={editor && !editor.state.selection.empty ? "w-64 rounded-xl" : "w-56 rounded-xl"}
               >
                 {contextSpellData && (
                   <>
@@ -16635,7 +16285,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
         {/* Editor Status Bar */}
         {note && (
-          <div className="flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 px-3 text-[11px] text-muted-foreground select-none overflow-hidden">
+          <div data-editor-statusbar="true" className="relative z-[1] flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 backdrop-blur-sm px-3 text-[11px] text-muted-foreground select-none overflow-hidden">
             {isImageFile(note) ? (
               <>
                 {/* Left side: Dimensions | File Size | Format */}
@@ -16882,7 +16532,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                                 value={pdfPageJumpValue}
                                 onChange={(e) => setPdfPageJumpValue(e.target.value)}
                                 placeholder={`1-${pdfViewerState.totalPages}`}
-                                className="h-7 rounded-lg text-xs tabular-nums border-border/70 bg-background px-2 focus-visible:ring-1 focus-visible:ring-primary"
+                                className="h-7 rounded-lg text-xs tabular-nums border-border/70 bg-background px-2 focus-visible:border-primary"
                                 autoFocus
                               />
                               <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
@@ -16990,7 +16640,6 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           onSelect: () => pdfEditorRef.current?.sendCommand("fitWidth"),
                         }}
                         iconPack={settings.iconPack}
-                        className="gap-1.5"
                       />
                     );
                   })()}
@@ -17244,20 +16893,6 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         menuWidthClassName="w-40"
                       />
 
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            onClick={() => canvasEditorRef.current?.fitToScreen()}
-                            className="flex h-5 w-5 items-center justify-center rounded hover:bg-muted/80 hover:text-foreground text-muted-foreground transition-colors cursor-pointer"
-                          >
-                            <Maximize2 className="h-3.5 w-3.5" />
-                            <span className="sr-only">{t("canvas.fitToScreen")}</span>
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">{t("canvas.fitToScreen")} (Ctrl+0)</TooltipContent>
-                      </Tooltip>
-
                       <div className="h-3 w-[1px] bg-border/60 mx-0.5" />
 
                       <Tooltip>
@@ -17279,58 +16914,62 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               })()
             ) : (
               <>
-                {/* Left side: Ln 1, Col 1 | (words | characters if not HTML/Code) | Format */}
+                {/* Left side: Ln 1, Col 1 | (words | characters if not HTML/Code or Previewing HTML) | Format */}
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors">
-                        {t("editor.lineCol", { line: editorStats.line, col: editorStats.col })}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.cursorPosition", { line: editorStats.line, col: editorStats.col })}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {settings.showWordCount !== false && (
+                  {!htmlPreviewOpen && (
                     <>
-                      {!(note?.contentFormat === "html" || note?.contentFormat === "css" || isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCodeFile(note)) && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors">
+                            {t("editor.lineCol", { line: editorStats.line, col: editorStats.col })}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.cursorPosition", { line: editorStats.line, col: editorStats.col })}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      {settings.showWordCount !== false && (
                         <>
+                          {!(note?.contentFormat === "html" || note?.contentFormat === "css" || isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCodeFile(note)) && (
+                            <>
+                              <div className="h-3 w-[1px] bg-border/60" />
+
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="cursor-default hover:text-foreground transition-colors">
+                                    {editorStats.wordCount === 1
+                                      ? t("editor.wordCountSingle", { count: 1 })
+                                      : t("editor.wordsCount", { count: editorStats.wordCount.toLocaleString() })}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {t("rightPanel.wordCount")}
+                                </TooltipContent>
+                              </Tooltip>
+                            </>
+                          )}
+
                           <div className="h-3 w-[1px] bg-border/60" />
 
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <span className="cursor-default hover:text-foreground transition-colors">
-                                {editorStats.wordCount === 1
-                                  ? t("editor.wordCountSingle", { count: 1 })
-                                  : t("editor.wordsCount", { count: editorStats.wordCount.toLocaleString() })}
+                                {editorStats.charCount === 1
+                                  ? t("editor.characterCountSingle", { count: 1 })
+                                  : t("editor.charactersCount", { count: editorStats.charCount.toLocaleString() })}
                               </span>
                             </TooltipTrigger>
                             <TooltipContent side="top">
-                              {t("rightPanel.wordCount")}
+                              {t("rightPanel.characterCount")}
                             </TooltipContent>
                           </Tooltip>
                         </>
                       )}
 
                       <div className="h-3 w-[1px] bg-border/60" />
-
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="cursor-default hover:text-foreground transition-colors">
-                            {editorStats.charCount === 1
-                              ? t("editor.characterCountSingle", { count: 1 })
-                              : t("editor.charactersCount", { count: editorStats.charCount.toLocaleString() })}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">
-                          {t("rightPanel.characterCount")}
-                        </TooltipContent>
-                      </Tooltip>
                     </>
                   )}
-
-                  <div className="h-3 w-[1px] bg-border/60" />
 
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -17344,55 +16983,59 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   </Tooltip>
                 </div>
 
-                {/* Right side: ZoomOut | 100% Dropdown | ZoomIn | UTF-8 LF | (Spell if not HTML/Code) */}
+                {/* Right side: ZoomOut | 100% Dropdown | ZoomIn | UTF-8 LF | EN / TH | (Spell if not HTML/Code) */}
                 <div className="flex items-center gap-1 shrink-0">
-                  <StatusZoomControl
-                    displayLabel={`${editorStats.zoom}%`}
-                    activePercent={editorStats.zoom}
-                    presets={[87, 93, 100, 107, 120, 133, 147]}
-                    onZoomOut={() => updateSetting("editorFontSize", Math.max(13, (settings.editorFontSize || 15) - 1))}
-                    onZoomIn={() => updateSetting("editorFontSize", Math.min(22, (settings.editorFontSize || 15) + 1))}
-                    onSelectPreset={(pct) => {
-                      const nextSize = Math.max(13, Math.min(22, Math.round((pct / 100) * 15)));
-                      updateSetting("editorFontSize", nextSize);
-                    }}
-                    topAction={{
-                      label: t("editor.zoomReset"),
-                      onSelect: () => updateSetting("editorFontSize", 15),
-                    }}
-                    iconPack={settings.iconPack}
-                  />
+                  {!htmlPreviewOpen && (
+                    <>
+                      <StatusZoomControl
+                        displayLabel={`${editorStats.zoom}%`}
+                        activePercent={editorStats.zoom}
+                        presets={[87, 93, 100, 107, 120, 133, 147]}
+                        onZoomOut={() => updateSetting("editorFontSize", Math.max(13, (settings.editorFontSize || 15) - 1))}
+                        onZoomIn={() => updateSetting("editorFontSize", Math.min(22, (settings.editorFontSize || 15) + 1))}
+                        onSelectPreset={(pct) => {
+                          const nextSize = Math.max(13, Math.min(22, Math.round((pct / 100) * 15)));
+                          updateSetting("editorFontSize", nextSize);
+                        }}
+                        topAction={{
+                          label: t("editor.zoomReset"),
+                          onSelect: () => updateSetting("editorFontSize", 15),
+                        }}
+                        iconPack={settings.iconPack}
+                      />
 
-                  <div className="h-3 w-[1px] bg-border/60" />
+                      <div className="h-3 w-[1px] bg-border/60" />
 
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="text-muted-foreground font-normal cursor-default hover:text-foreground transition-colors px-1">
-                        UTF-8
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.encoding")}
-                    </TooltipContent>
-                  </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="text-muted-foreground font-normal cursor-default hover:text-foreground transition-colors px-1">
+                            UTF-8
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.encoding")}
+                        </TooltipContent>
+                      </Tooltip>
 
-                  {/* Line Ending toggle */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={handleToggleLineEnding}
-                        className="hover:text-foreground text-muted-foreground transition-colors cursor-pointer font-normal rounded px-1 py-0.5 hover:bg-muted/60"
-                      >
-                        {lineEnding}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {t("editor.lineEndingToggle", { lineEnding })}
-                    </TooltipContent>
-                  </Tooltip>
+                      {/* Line Ending toggle */}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={handleToggleLineEnding}
+                            className="hover:text-foreground text-muted-foreground transition-colors cursor-pointer font-normal rounded px-1 py-0.5 hover:bg-muted/60"
+                          >
+                            {lineEnding}
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.lineEndingToggle", { lineEnding })}
+                        </TooltipContent>
+                      </Tooltip>
 
-                  <div className="h-3 w-[1px] bg-border/60" />
+                      <div className="h-3 w-[1px] bg-border/60" />
+                    </>
+                  )}
 
                   {/* Keyboard Input Language Indicator: EN / ไทย (View-only indicator) */}
                   <Tooltip>
@@ -17500,6 +17143,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               isPdf={isPdfFile(note)}
               onExportFlattenedPdf={() => void pdfEditorRef.current?.exportFlattenedPdfAs()}
               onExportFormPdf={() => void pdfEditorRef.current?.exportFormPdfAs()}
+              onExportCanvasPng={() => void canvasEditorRef.current?.exportPng()}
+              onExportCanvasSvg={() => void canvasEditorRef.current?.exportSvg()}
+              onCopyCanvasJson={() => void canvasEditorRef.current?.copyJson()}
               imageDimensions={imageDimensions}
               fileSize={activeFileSize ?? note?.fileSize}
             />
@@ -17612,6 +17258,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       {footnotePopoverState.open && footnotePopoverState.coords && (
         <div
           ref={footnotePopoverRef}
+          data-footnote-popover="true"
+          data-popover-content="true"
           style={{
             position: "fixed",
             top: Math.min(Math.max(12, footnotePopoverState.coords.top), window.innerHeight - 80),
@@ -17620,7 +17268,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           }}
           className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text animate-in fade-in-0 zoom-in-95 duration-150"
         >
-          <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary/80 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
+          <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
             <FootnoteIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
             <input
               ref={footnoteInputRef}
@@ -17679,32 +17327,27 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           </DialogHeader>
 
           {/* Segmented Pill Toggle Switcher */}
-          <div className="flex rounded-xl bg-muted/60 p-1 text-xs font-semibold select-none border border-border/40">
-            <button
-              type="button"
-              onClick={() => setLinkTab("workspace")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                linkTab === "workspace"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>{t("editor.workspaceNote")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLinkTab("external")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                linkTab === "external"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>{t("editor.externalLink")}</span>
-            </button>
-          </div>
+          <AppTabs
+            variant="segmented"
+            size="md"
+            fit="equal"
+            ariaLabel={t("editor.link")}
+            value={linkTab}
+            onValueChange={setLinkTab}
+            layoutId="editorLinkDialogTab"
+            items={[
+              {
+                id: "workspace",
+                icon: <FileText className="h-3.5 w-3.5 shrink-0" />,
+                label: t("editor.workspaceNote"),
+              },
+              {
+                id: "external",
+                icon: <Globe className="h-3.5 w-3.5 shrink-0" />,
+                label: t("editor.externalLink"),
+              },
+            ]}
+          />
 
           {linkTab === "workspace" ? (
             <div className="space-y-3 py-1 min-w-0">
@@ -17731,7 +17374,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               </div>
 
               {/* Note List Selector */}
-              <div className="max-h-44 overflow-y-auto space-y-1 rounded-xl border border-border/60 bg-muted/30 p-1.5 min-w-0">
+              <div className={`max-h-44 overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-1.5 min-w-0 ${filteredWorkspaceNotes.length > 0 ? "space-y-1" : "min-h-[120px] flex flex-col"}`}>
                 {filteredWorkspaceNotes.length > 0 ? (
                   filteredWorkspaceNotes.map((n) => {
                     const isSelected = selectedWorkspaceNote?.id === n.id;
@@ -17782,9 +17425,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     );
                   })
                 ) : (
-                  <div className="py-4 text-center text-xs text-muted-foreground">
-                    {t("editor.noNotesFound")}
-                  </div>
+                  <EmptyState
+                    variant="compact"
+                    icon={<FileText />}
+                    title={t("editor.noNotesFound")}
+                  />
                 )}
               </div>
 
@@ -17983,7 +17628,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       {/* Keyboard Shortcuts Dialog */}
       <Dialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-lg p-5 sm:p-6">
+        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-lg rounded-2xl p-5">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Keyboard className="h-5 w-5 text-primary" />
@@ -18076,7 +17721,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             className="overflow-y-auto no-scrollbar flex-1 py-1"
           >
             {slashMenuState.filteredItems.length === 0 ? (
-              <div className="px-3 py-2.5 text-xs text-center text-muted-foreground">
+              <div className="flex items-center justify-center px-3 py-4 text-xs text-center text-muted-foreground">
                 {t("editor.noCommandsFound")}
               </div>
             ) : (
@@ -18300,35 +17945,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       {slashEmojiState.open && slashEmojiState.coords && (
         <div
           ref={slashEmojiRef}
+          data-emoji-popover="true"
+          data-popover-content="true"
           style={{
             position: "fixed",
-            top: Math.min(slashEmojiState.coords.top, window.innerHeight - 280),
-            left: Math.min(Math.max(12, slashEmojiState.coords.left), window.innerWidth - 300),
+            top: Math.max(12, Math.min(slashEmojiState.coords.top, window.innerHeight - 380)),
+            left: Math.min(Math.max(12, slashEmojiState.coords.left), window.innerWidth - 350),
             zIndex: 60,
           }}
-          className="w-72 rounded-xl p-2.5 shadow-xl border border-border/80 bg-popover text-popover-foreground animate-in fade-in-0 zoom-in-95"
+          className="rounded-xl p-2.5 shadow-xl border border-border/80 bg-popover text-popover-foreground animate-in fade-in-0 zoom-in-95"
         >
-          <div className="text-xs font-semibold text-muted-foreground mb-1.5 px-1">
-            {t("editor.insertEmoji")}
-          </div>
-          <div className="grid grid-cols-7 gap-1 max-h-56 overflow-y-auto pr-1 select-none no-scrollbar">
-            {EMOJI_LIST.map((emoji, index) => (
-              <button
-                key={`${emoji}-${index}`}
-                type="button"
-                className="h-8 w-8 text-lg rounded-lg hover:bg-primary/[0.08] focus:bg-primary/15 hover:text-primary focus:text-primary flex items-center justify-center transition-colors cursor-pointer"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (editor) {
-                    editor.chain().focus().insertContent(emoji).run();
-                  }
-                  setSlashEmojiState({ open: false, coords: null });
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
+          <EditorEmojiPicker
+            onSelect={(emoji) => {
+              if (editor) {
+                editor.chain().focus().insertContent(emoji).run();
+              }
+              setSlashEmojiState({ open: false, coords: null });
+            }}
+          />
         </div>
       )}
 
@@ -18403,7 +18037,6 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      </TooltipProvider>
     </>
   );
 }

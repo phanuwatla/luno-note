@@ -1,6 +1,8 @@
 import React from "react";
 import { Scan } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { getToolbarIcon } from "@/lib/iconPacks";
 
 interface CanvasCardZoomButtonProps {
   label: string;
@@ -14,6 +16,10 @@ export const CanvasCardZoomButton = React.memo(function CanvasCardZoomButton({
   label,
   onClick,
 }: CanvasCardZoomButtonProps) {
+  const appSettings = useAppSettingsSafe();
+  const pack = appSettings?.settings.iconPack || "lucide";
+  const ZoomIcon = getToolbarIcon("scan", pack, Scan);
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -27,7 +33,7 @@ export const CanvasCardZoomButton = React.memo(function CanvasCardZoomButton({
           aria-label={label}
           className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
         >
-          <Scan className="h-3 w-3" />
+          <ZoomIcon className="h-3 w-3" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6}>{label}</TooltipContent>

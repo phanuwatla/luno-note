@@ -364,4 +364,104 @@ describe('PdfEditorView Highlighting & Toolbar Styling', () => {
     // Immediate drag-moving on click within selection bounds
     expect(jsContent).toContain('selBounds.contains(R)');
   });
+
+  it('captures live undo/redo history into pdfDraftUndoRedoMap before iframe detaches on unmount', async () => {
+    const testNoteId = 'pdf-unmount-history-capture-test';
+    clearPdfEditorDraft(testNoteId);
+
+    const { container, unmount } = render(
+      <AppSettingsProvider>
+        <PdfEditorView
+          noteId={testNoteId}
+          fileName="capture.pdf"
+          pdfUrl="blob:http://localhost/capture.pdf"
+          readOnly={false}
+          language="th"
+        />
+      </AppSettingsProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('iframe')).toBeTruthy();
+    });
+
+    const iframe = container.querySelector('iframe')!;
+    const liveHistory = {
+      activePage: 1,
+      pages: [[1, { undoStack: ['{}'], redoStack: [], currentState: '{"v":1}' }]],
+      globalUndoPages: [1],
+      globalRedoPages: [],
+    };
+    const getHistoryStateSpy = vi.fn(() => {
+      // Must still be attached to DOM when useLayoutEffect cleanup runs
+      expect(iframe.isConnected).toBe(true);
+      return liveHistory;
+    });
+    if (iframe.contentWindow) {
+      (iframe.contentWindow as any).__inkoScrollViewer = {
+        getHistoryState: getHistoryStateSpy,
+        getAllCanvasJson: () => '{"v":1}',
+      };
+    }
+
+    // Notify host that PDF finished loading (and initial history restoration ran)
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'pdfLoaded' },
+        source: iframe.contentWindow,
+        origin: window.location.origin,
+      })
+    );
+
+    unmount();
+
+    expect(getHistoryStateSpy).toHaveBeenCalled();
+    expect(pdfDraftUndoRedoMap.get(testNoteId)).toEqual(liveHistory);
+
+    clearPdfEditorDraft(testNoteId);
+  });
+
+  it('does not overwrite saved undo/redo history if unmounted before pdfLoaded fires', async () => {
+    const testNoteId = 'pdf-early-unmount-preserves-history-test';
+    clearPdfEditorDraft(testNoteId);
+
+    const savedHistory = {
+      activePage: 2,
+      pages: [[2, { undoStack: ['{"a":1}'], redoStack: [], currentState: '{"a":2}' }]],
+      globalUndoPages: [2],
+      globalRedoPages: [],
+    };
+    pdfDraftUndoRedoMap.set(testNoteId, savedHistory);
+
+    const { container, unmount } = render(
+      <AppSettingsProvider>
+        <PdfEditorView
+          noteId={testNoteId}
+          fileName="slow.pdf"
+          pdfUrl="blob:http://localhost/slow.pdf"
+          readOnly={false}
+          language="th"
+        />
+      </AppSettingsProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('iframe')).toBeTruthy();
+    });
+
+    const iframe = container.querySelector('iframe')!;
+    if (iframe.contentWindow) {
+      (iframe.contentWindow as any).__inkoScrollViewer = {
+        getHistoryState: () => ({ activePage: 1, pages: [], globalUndoPages: [], globalRedoPages: [] }),
+        getAllCanvasJson: () => '{}',
+      };
+    }
+
+    // Unmount before pdfLoaded arrives
+    unmount();
+
+    expect(pdfDraftUndoRedoMap.get(testNoteId)).toEqual(savedHistory);
+
+    clearPdfEditorDraft(testNoteId);
+  });
 });

@@ -30,7 +30,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { Note } from "@/hooks/useNotes";
-import { useAppSettings } from "@/hooks/useAppSettings";
+import { FONT_FAMILY_CSS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { getToolbarIcon } from "@/lib/iconPacks";
 import { Button } from "@/components/ui/button";
@@ -83,6 +83,8 @@ import type {
   CanvasPoint,
   CanvasRect,
   CanvasStroke,
+  CanvasTextAlign,
+  CanvasVerticalAlign,
   CanvasViewport,
 } from "@/lib/canvas/canvasTypes";
 import {
@@ -110,32 +112,52 @@ import {
   subscribeCanvasClipboard,
 } from "@/lib/canvas/canvasClipboard";
 import {
+  arrangeGroupChildren,
   computeFitViewport,
   computeSnapPosition,
+  constrainDrawPoint,
+  eraseStrokeByCapsule,
   findNodesInsideGroup,
   getClosestNodeSide,
+  getStrokeLocalBounds,
   hitTestStroke,
+  hitTestStrokeHandle,
+  isPointInStrokeSelectionBox,
   isRectInViewport,
   rectsIntersect,
+  rotateStrokeByDelta,
+  scaleStrokeFromHandle,
   screenToWorld,
+  snapRotationAngle,
+  translateStroke,
   zoomViewportAtPoint,
+  type CanvasGroupLayoutAction,
+  type StrokeHandleName,
 } from "@/lib/canvas/canvasGeometry";
+import { ANNOTATION_TOOL_DEFAULTS } from "@/lib/annotationPresets";
 import {
   canRedoCanvas,
   canUndoCanvas,
+  clearCanvasHistorySession,
   createCanvasHistory,
+  loadCanvasHistorySession,
   pushCanvasHistory,
   redoCanvasHistory,
+  saveCanvasHistorySession,
   undoCanvasHistory,
   type CanvasHistoryState,
 } from "@/lib/canvas/canvasHistory";
-import { exportCanvasAsPngBlob, generateCanvasSvg } from "@/lib/canvas/canvasExporter";
+import {
+  collectEmbeddedCanvasFontCss,
+  exportCanvasAsPngBlob,
+  generateCanvasSvg,
+} from "@/lib/canvas/canvasExporter";
 import {
   CANVAS_SHAPE_CATALOG,
   getShapeDefaultDimensions,
   getShapeDefinition,
 } from "@/lib/canvas/canvasShapes";
-import { CanvasBackgroundLayer } from "./CanvasBackgroundLayer";
+import { CanvasBackgroundLayer, type CanvasDraftShapePreview } from "./CanvasBackgroundLayer";
 import { CanvasEdgeLayer, type DraftEdgePreview } from "./CanvasEdgeLayer";
 import {
   CanvasNodeCard,
@@ -144,11 +166,37 @@ import {
 } from "./CanvasNodeCard";
 import { CanvasShapeGlyph } from "./CanvasShapeGlyph";
 import { CanvasPdfPreview } from "./CanvasPdfPreview";
-import { CanvasToolbar, type CanvasTool } from "./CanvasToolbar";
+import {
+  CanvasToolbar,
+  type CanvasNodeStylePatch,
+  type CanvasStrokeStylePatch,
+  type CanvasTool,
+} from "./CanvasToolbar";
 import { CanvasMinimap } from "./CanvasMinimap";
 import { CanvasFilePickerDialog } from "./CanvasFilePickerDialog";
 import VideoPlayer from "@/components/editor/VideoPlayer";
 import { resolveFilePreviewMeta } from "@/lib/canvas/canvasMediaResolver";
+
+const ROTATE_CURSOR_CACHE = new Map<number, string>();
+
+function getFigmaRotateCursor(angleDeg: number): string {
+  const snapped = (((Math.round(angleDeg / 15) * 15) % 360) + 360) % 360;
+  const cached = ROTATE_CURSOR_CACHE.get(snapped);
+  if (cached) return cached;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20">` +
+    `<g transform="rotate(${snapped} 10 10)">` +
+    `<path d="M17.2 5.5L12.8 2.4V4.6A8.9 8.9 0 0 0 4.6 12.8H2.4L5.5 17.2L8.6 12.8H6.4A7.1 7.1 0 0 1 12.8 6.4V8.6Z" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke"/>` +
+    `</g></svg>`;
+  const value = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 9 9, grab`;
+  ROTATE_CURSOR_CACHE.set(snapped, value);
+  return value;
+}
+
+function getRotateCursorForPoint(center: CanvasPoint, worldPt: CanvasPoint): string {
+  const deg = (Math.atan2(worldPt.y - center.y, worldPt.x - center.x) * 180) / Math.PI + 135;
+  return getFigmaRotateCursor(deg);
+}
 
 export type CanvasSaveStatus =
   | "idle"
@@ -182,6 +230,9 @@ export interface CanvasEditorViewHandle {
   toggleMinimap: () => void;
   undo: () => void;
   redo: () => void;
+  exportPng: () => Promise<void>;
+  exportSvg: () => void;
+  copyJson: () => Promise<void>;
 }
 
 interface CanvasEditorViewProps {
@@ -212,6 +263,12 @@ function getRelativePathForNote(item: Note): string {
   return item.folderPath ? `${item.folderPath}/${name}` : name;
 }
 
+function normalizeCanvasContent(content: string | null | undefined): string {
+  return (content || "").replace(/\r\n/g, "\n");
+}
+
+const MAX_PENDING_EMITTED_SNAPSHOTS = 64;
+
 export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorViewProps>(
   function CanvasEditorView(
     {
@@ -240,6 +297,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   ) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
+  const { customFonts } = useCustomFonts();
   const isDark =
     settings.colorScheme === "dark" ||
     (settings.colorScheme === "system" &&
@@ -260,14 +318,29 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     initialParsedRef.current = parseCanvasDocument(note.content);
   }
   const initialParsed = initialParsedRef.current;
-  const [history, setHistory] = useState<CanvasHistoryState>(() =>
-    createCanvasHistory(initialParsed.doc)
-  );
+  const [history, setHistory] = useState<CanvasHistoryState>(() => {
+    const restored = loadCanvasHistorySession(note.id, note.content || "");
+    if (restored) return restored;
+    return createCanvasHistory(initialParsed.doc);
+  });
   const [parseError, setParseError] = useState<boolean>(initialParsed.parseError);
   const doc = history.present;
   const prevSyncedNoteIdRef = useRef<string>(note.id);
+  const prevSyncedContentRef = useRef<string>(normalizeCanvasContent(note.content));
+  const lastEmittedContentRef = useRef<string>(normalizeCanvasContent(note.content));
+  const pendingEmittedContentsRef = useRef<string[]>([]);
 
-  const lastEmittedContentRef = useRef<string>(note.content || "");
+  const recordEmittedContent = useCallback((serialized: string) => {
+    const normalized = normalizeCanvasContent(serialized);
+    lastEmittedContentRef.current = normalized;
+    const queue = pendingEmittedContentsRef.current;
+    if (queue[queue.length - 1] !== normalized) {
+      queue.push(normalized);
+      if (queue.length > MAX_PENDING_EMITTED_SNAPSHOTS) {
+        queue.splice(0, queue.length - MAX_PENDING_EMITTED_SNAPSHOTS);
+      }
+    }
+  }, []);
 
   const fitViewportForSize = useCallback(
     (targetDoc: CanvasDocument, w: number, h: number): CanvasViewport => {
@@ -290,6 +363,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const worldLayerRef = useRef<HTMLDivElement | null>(null);
   const edgeGroupRef = useRef<SVGGElement | null>(null);
   const backgroundDrawRef = useRef<(() => void) | null>(null);
+  const overlayDrawRef = useRef<(() => void) | null>(null);
 
   const viewportSyncTimerRef = useRef<number | null>(null);
   const panRafRef = useRef<number | null>(null);
@@ -321,6 +395,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       );
     }
     backgroundDrawRef.current?.();
+    overlayDrawRef.current?.();
   }, []);
 
   const commitViewport = useCallback(
@@ -402,25 +477,50 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   // Sync external content changes (e.g., disk reload, version restore, unlock) before paint
   useLayoutEffect(() => {
     const incoming = note.content || "";
+    const normalizedIncoming = normalizeCanvasContent(incoming);
     const noteSwitched = prevSyncedNoteIdRef.current !== note.id;
+    const propContentChanged = prevSyncedContentRef.current !== normalizedIncoming;
     prevSyncedNoteIdRef.current = note.id;
-    if (!noteSwitched && incoming === lastEmittedContentRef.current) return;
+    prevSyncedContentRef.current = normalizedIncoming;
+
+    if (!noteSwitched) {
+      if (!propContentChanged) return;
+      if (normalizedIncoming === lastEmittedContentRef.current) {
+        pendingEmittedContentsRef.current = [];
+        return;
+      }
+      const pendingQueue = pendingEmittedContentsRef.current;
+      const staleEchoIndex = pendingQueue.indexOf(normalizedIncoming);
+      if (staleEchoIndex !== -1) {
+        pendingEmittedContentsRef.current = pendingQueue.slice(staleEchoIndex + 1);
+        return;
+      }
+    }
+
     const parsed = parseCanvasDocument(incoming);
     setParseError(parsed.parseError);
-    setHistory(createCanvasHistory(parsed.doc));
+    const restoredHistory = noteSwitched ? loadCanvasHistorySession(note.id, incoming) : null;
+    setHistory(restoredHistory || createCanvasHistory(parsed.doc));
     transientNodesRef.current = null;
     setTransientNodes(null);
-    lastEmittedContentRef.current = incoming;
+    transientStrokeRef.current = null;
+    setTransientStroke(null);
+    transientErasedStrokesRef.current = null;
+    setTransientErasedStrokes(null);
+    lastEmittedContentRef.current = normalizedIncoming;
+    pendingEmittedContentsRef.current = [];
     setSelectedNodeIds(new Set());
     setSelectedEdgeId(null);
+    setSelectedStrokeId(null);
     setEditingNodeId(null);
     needsFitOnOpenRef.current = true;
     hasUserAdjustedViewportRef.current = false;
     lastFittedSizeRef.current = null;
     if (!hasMeasuredContainerRef.current) {
-      commitViewport(fitViewportForSize(parsed.doc, containerSize.width, containerSize.height));
+      const { width, height } = containerSizeRef.current;
+      commitViewport(fitViewportForSize(parsed.doc, width, height));
     }
-  }, [note.id, note.content, containerSize.width, containerSize.height, fitViewportForSize, commitViewport]);
+  }, [note.id, note.content, fitViewportForSize, commitViewport]);
 
   useLayoutEffect(() => {
     needsFitOnOpenRef.current = true;
@@ -561,8 +661,67 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     setGridStyle(parsed.doc.luno?.grid || "dots");
     setSnapToGrid(Boolean(parsed.doc.luno?.snapToGrid));
   }, [note.id, note.content]);
-  const [penColor, setPenColor] = useState<CanvasColor>("4");
-  const [penWidth, setPenWidth] = useState<number>(3);
+  const defaultPenColor = isDark
+    ? ANNOTATION_TOOL_DEFAULTS.penColorDark
+    : ANNOTATION_TOOL_DEFAULTS.penColorLight;
+  const hasCustomPenColorRef = useRef(false);
+  const [activeInsertShape, setActiveInsertShape] = useState<CanvasNodeShape>("rect");
+  const [penColor, setPenColorState] = useState<CanvasColor>(defaultPenColor);
+  const [penWidth, setPenWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.penWidth);
+  const [shapeBorderColor, setShapeBorderColor] = useState<string | null>(null);
+  const [shapeBorderWidth, setShapeBorderWidth] = useState<number>(2);
+  const [shapeNoStroke, setShapeNoStroke] = useState<boolean>(false);
+  const [shapeFillColor, setShapeFillColor] = useState<string | null>(null);
+  const [shapeFillOpacity, setShapeFillOpacity] = useState<number>(100);
+  const [highlightColor, setHighlightColor] = useState<CanvasColor>(
+    ANNOTATION_TOOL_DEFAULTS.highlightColor
+  );
+  const [highlightWidth, setHighlightWidth] = useState<number>(
+    ANNOTATION_TOOL_DEFAULTS.highlightWidth
+  );
+  const [eraserWidth, setEraserWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.eraserWidth);
+  const [textFontSize, setTextFontSize] = useState<number | null>(null);
+  const [fontFamily, setFontFamily] = useState<string | undefined>(undefined);
+  const [textColor, setTextColor] = useState<string | undefined>(undefined);
+  const [textAlign, setTextAlign] = useState<CanvasTextAlign>("center");
+  const [verticalAlign, setVerticalAlign] = useState<CanvasVerticalAlign>("middle");
+  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [transientStroke, setTransientStroke] = useState<CanvasStroke | null>(null);
+  const transientStrokeRef = useRef<CanvasStroke | null>(null);
+  const [transientErasedStrokes, setTransientErasedStrokes] = useState<CanvasStroke[] | null>(null);
+  const transientErasedStrokesRef = useRef<CanvasStroke[] | null>(null);
+  const [hoverCursor, setHoverCursor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasCustomPenColorRef.current) {
+      setPenColorState(defaultPenColor);
+    }
+  }, [defaultPenColor]);
+
+  const handlePenColorChange = useCallback((nextColor: CanvasColor) => {
+    hasCustomPenColorRef.current = true;
+    setPenColorState(nextColor);
+  }, []);
+
+  const handleSelectTool = useCallback((tool: CanvasTool) => {
+    setActiveTool(tool);
+    setHoverCursor(null);
+    if (tool !== "select") {
+      setSelectedNodeIds(new Set());
+      setSelectedEdgeId(null);
+      setSelectedStrokeId(null);
+      setEditingNodeId(null);
+    }
+  }, []);
+
+  const handleSelectInsertShape = useCallback(
+    (shape: CanvasNodeShape) => {
+      setActiveInsertShape(shape);
+      handleSelectTool("shape");
+    },
+    [handleSelectTool]
+  );
+
   const [showMinimap, setShowMinimap] = useState<boolean>(() => loadPersistedCanvasMinimapOpen());
 
   // Sync persisted Mini Map visibility across open panes
@@ -590,6 +749,10 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const [currentMatchIndex, setCurrentMatchIndex] = useState<number>(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [draftTextRect, setDraftTextRect] = useState<CanvasRect | null>(null);
+  const draftTextRectRef = useRef<CanvasRect | null>(null);
+  const [draftShape, setDraftShape] = useState<CanvasDraftShapePreview | null>(null);
+  const draftShapeRef = useRef<CanvasDraftShapePreview | null>(null);
   const [marqueeRect, setMarqueeRect] = useState<CanvasRect | null>(null);
   const [alignmentGuides, setAlignmentGuides] = useState<CanvasAlignmentGuide[]>([]);
   const pendingGuidesRef = useRef<CanvasAlignmentGuide[]>([]);
@@ -602,8 +765,6 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const [linkUrlInput, setLinkUrlInput] = useState("");
   const [linkTitleInput, setLinkTitleInput] = useState("");
   const [editingLinkNodeId, setEditingLinkNodeId] = useState<string | null>(null);
-  const [edgeLabelDialogOpen, setEdgeLabelDialogOpen] = useState(false);
-  const [edgeLabelInput, setEdgeLabelInput] = useState("");
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
   const [lightboxState, setLightboxState] = useState<CanvasMediaLightboxPayload | null>(null);
   const pendingAddWorldPosRef = useRef<CanvasPoint | null>(null);
@@ -617,14 +778,16 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         const nextDoc = updater(prevHistory.present);
         if (nextDoc === prevHistory.present) return prevHistory;
         const serialized = serializeCanvasDocument(nextDoc);
-        lastEmittedContentRef.current = serialized;
+        const nextHistory = pushCanvasHistory(prevHistory, nextDoc, coalesceKey);
+        saveCanvasHistorySession(note.id, nextHistory, serialized);
+        recordEmittedContent(serialized);
         queueMicrotask(() => {
           onContentChange(note.id, serialized);
         });
-        return pushCanvasHistory(prevHistory, nextDoc, coalesceKey);
+        return nextHistory;
       });
     },
-    [note.id, onContentChange]
+    [note.id, onContentChange, recordEmittedContent]
   );
 
   const handleUndo = useCallback(() => {
@@ -633,11 +796,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (!canUndoCanvas(prev)) return prev;
       const next = undoCanvasHistory(prev);
       const serialized = serializeCanvasDocument(next.present);
-      lastEmittedContentRef.current = serialized;
+      saveCanvasHistorySession(note.id, next, serialized);
+      recordEmittedContent(serialized);
       queueMicrotask(() => onContentChange(note.id, serialized));
       return next;
     });
-  }, [readOnly, note.id, onContentChange]);
+  }, [readOnly, note.id, onContentChange, recordEmittedContent]);
 
   const handleRedo = useCallback(() => {
     if (readOnly) return;
@@ -645,11 +809,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (!canRedoCanvas(prev)) return prev;
       const next = redoCanvasHistory(prev);
       const serialized = serializeCanvasDocument(next.present);
-      lastEmittedContentRef.current = serialized;
+      saveCanvasHistorySession(note.id, next, serialized);
+      recordEmittedContent(serialized);
       queueMicrotask(() => onContentChange(note.id, serialized));
       return next;
     });
-  }, [readOnly, note.id, onContentChange]);
+  }, [readOnly, note.id, onContentChange, recordEmittedContent]);
 
   // Listen for canvas jump-to-node events from RightPanel Outline
   useEffect(() => {
@@ -683,6 +848,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     );
   }, [containerSize.width, containerSize.height]);
 
+  const baseEditorFontSize = settings.editorFontSize ?? 15;
+
   const addNodeAt = useCallback(
     (newNode: CanvasNode) => {
       commitDoc((prev) => ({
@@ -691,30 +858,71 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       }));
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedEdgeId(null);
+      setSelectedStrokeId(null);
     },
     [commitDoc]
   );
 
   const handleAddTextCard = useCallback(
-    (worldPos?: CanvasPoint, shape: CanvasNodeShape = "card") => {
+    (
+      worldPos?: CanvasPoint,
+      shape: CanvasNodeShape = "card",
+      customBounds?: { x: number; y: number; width: number; height: number },
+      options?: { enterEdit?: boolean; applyShapeStyle?: boolean }
+    ) => {
       const center = worldPos || getViewportCenterWorld();
-      const { width, height } = getShapeDefaultDimensions(shape);
+      const { width: defaultW, height: defaultH } = getShapeDefaultDimensions(shape);
+      const width = customBounds ? Math.max(MIN_NODE_WIDTH, Math.round(customBounds.width)) : defaultW;
+      const height = customBounds ? Math.max(MIN_NODE_HEIGHT, Math.round(customBounds.height)) : defaultH;
       const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+      const customFontScale =
+        textFontSize !== null && textFontSize !== baseEditorFontSize
+          ? Number((textFontSize / baseEditorFontSize).toFixed(3))
+          : undefined;
+      const useShapeStyle = Boolean(options?.applyShapeStyle && shape !== "card" && shape !== "sticky");
       addNodeAt({
         id,
         type: "text",
-        x: Math.round(center.x - width / 2),
-        y: Math.round(center.y - height / 2),
+        x: customBounds ? Math.round(customBounds.x) : Math.round(center.x - width / 2),
+        y: customBounds ? Math.round(customBounds.y) : Math.round(center.y - height / 2),
         width,
         height,
         text: "",
         ...(shape !== "card" ? { shape } : {}),
         ...(shape === "sticky" ? { color: "3" } : {}),
+        ...(useShapeStyle && shapeBorderColor ? { borderColor: shapeBorderColor } : {}),
+        ...(useShapeStyle && shapeBorderWidth !== 2 ? { borderWidth: shapeBorderWidth } : {}),
+        ...(useShapeStyle && shapeNoStroke ? { noStroke: true } : {}),
+        ...(useShapeStyle && shapeFillColor ? { fillColor: shapeFillColor } : {}),
+        ...(useShapeStyle && shapeFillColor && shapeFillColor !== "none" && shapeFillOpacity !== 100
+          ? { fillOpacity: shapeFillOpacity }
+          : {}),
+        ...(customFontScale && customFontScale !== 1 ? { fontScale: customFontScale } : {}),
+        ...(fontFamily ? { fontFamily } : {}),
+        ...(textColor ? { textColor } : {}),
+        ...(textAlign !== "center" ? { textAlign } : {}),
+        ...(verticalAlign !== "middle" ? { verticalAlign } : {}),
       });
-      setEditingNodeId(id);
+      if (options?.enterEdit !== false) {
+        setEditingNodeId(id);
+      }
       setActiveTool("select");
     },
-    [addNodeAt, getViewportCenterWorld]
+    [
+      addNodeAt,
+      getViewportCenterWorld,
+      textFontSize,
+      baseEditorFontSize,
+      fontFamily,
+      textColor,
+      textAlign,
+      verticalAlign,
+      shapeBorderColor,
+      shapeBorderWidth,
+      shapeNoStroke,
+      shapeFillColor,
+      shapeFillOpacity,
+    ]
   );
 
   const handleAddGroup = useCallback(
@@ -846,6 +1054,17 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
   const handleDeleteSelection = useCallback(() => {
     if (readOnly) return;
+    if (selectedStrokeId) {
+      commitDoc((prev) => ({
+        ...prev,
+        luno: {
+          ...(prev.luno || { version: 1 }),
+          strokes: (prev.luno?.strokes || []).filter((s) => s.id !== selectedStrokeId),
+        },
+      }));
+      setSelectedStrokeId(null);
+      return;
+    }
     if (selectedEdgeId) {
       commitDoc((prev) => ({
         ...prev,
@@ -863,10 +1082,32 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       ),
     }));
     setSelectedNodeIds(new Set());
-  }, [readOnly, selectedEdgeId, selectedNodeIds, commitDoc]);
+  }, [readOnly, selectedStrokeId, selectedEdgeId, selectedNodeIds, commitDoc]);
 
   const handleDuplicateSelection = useCallback(() => {
-    if (readOnly || selectedNodeIds.size === 0) return;
+    if (readOnly) return;
+    if (selectedStrokeId) {
+      const targetStroke = (latestDocRef.current.luno?.strokes || []).find(
+        (s) => s.id === selectedStrokeId
+      );
+      if (!targetStroke) return;
+      const cloned: CanvasStroke = {
+        ...translateStroke(targetStroke, 24, 24),
+        id: `stroke-${crypto.randomUUID().slice(0, 8)}`,
+      };
+      commitDoc((prev) => ({
+        ...prev,
+        luno: {
+          ...(prev.luno || { version: 1 }),
+          strokes: [...(prev.luno?.strokes || []), cloned],
+        },
+      }));
+      setSelectedStrokeId(cloned.id);
+      setSelectedNodeIds(new Set());
+      setSelectedEdgeId(null);
+      return;
+    }
+    if (selectedNodeIds.size === 0) return;
     const { nodes: selected, edges: internalEdges } = collectCanvasSubgraph(doc, selectedNodeIds);
     if (selected.length === 0) return;
     const { nodes: clones, edges: clonedEdges } = cloneCanvasSubgraph(selected, internalEdges, {
@@ -880,7 +1121,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     }));
     setSelectedNodeIds(new Set(clones.map((c) => c.id)));
     setSelectedEdgeId(null);
-  }, [readOnly, selectedNodeIds, doc, commitDoc]);
+    setSelectedStrokeId(null);
+  }, [readOnly, selectedStrokeId, selectedNodeIds, doc, commitDoc]);
 
   const copyOrCutSelection = useCallback(
     async (mode: "copy" | "cut") => {
@@ -921,6 +1163,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             : selected.length === 1
             ? t("canvas.copiedCardsOne")
             : t("canvas.copiedCardsMany", { count: selected.length }),
+        description:
+          mode === "cut" ? t("canvas.cutCardsDesc") : t("canvas.copiedCardsDesc"),
       });
     },
     [readOnly, selectedNodeIds, doc, note.id, commitDoc, t]
@@ -1093,6 +1337,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     savePersistedCanvasMinimapOpen(next);
   }, [showMinimap]);
 
+  const exportActionsRef = useRef<{
+    exportPng: () => Promise<void>;
+    exportSvg: () => void;
+    copyJson: () => Promise<void>;
+  } | null>(null);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -1107,6 +1357,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       toggleMinimap: handleToggleMinimap,
       undo: handleUndo,
       redo: handleRedo,
+      exportPng: () => exportActionsRef.current?.exportPng() ?? Promise.resolve(),
+      exportSvg: () => exportActionsRef.current?.exportSvg(),
+      copyJson: () => exportActionsRef.current?.copyJson() ?? Promise.resolve(),
     }),
     [
       handleZoomIn,
@@ -1318,7 +1571,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (isMod || e.altKey) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedNodeIds.size > 0 || selectedEdgeId) {
+        if (selectedNodeIds.size > 0 || selectedEdgeId || selectedStrokeId) {
           e.preventDefault();
           handleDeleteSelection();
         }
@@ -1328,7 +1581,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (e.key === "Escape") {
         setSelectedNodeIds(new Set());
         setSelectedEdgeId(null);
-        setActiveTool("select");
+        setSelectedStrokeId(null);
+        handleSelectTool("select");
         return;
       }
 
@@ -1345,14 +1599,88 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         return;
       }
 
-      if (key === "v") setActiveTool("select");
-      else if (key === "h") setActiveTool("hand");
-      else if (!readOnly && key === "t") setActiveTool("text");
-      else if (!readOnly && key === "s") setActiveTool("sticky");
-      else if (!readOnly && key === "g") setActiveTool("group");
-      else if (!readOnly && key === "p") setActiveTool("pen");
-      else if (!readOnly && key === "m") setActiveTool("highlighter");
-      else if (!readOnly && key === "e") setActiveTool("eraser");
+      // Arrow key nudging (1px, Shift+Arrow = 10px) — exact PDF Editor parity
+      if (
+        !readOnly &&
+        (e.key === "ArrowLeft" ||
+          e.key === "ArrowRight" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown")
+      ) {
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        if (selectedStrokeId) {
+          e.preventDefault();
+          commitDoc(
+            (prev) => ({
+              ...prev,
+              luno: {
+                ...(prev.luno || { version: 1 }),
+                strokes: (prev.luno?.strokes || []).map((s) =>
+                  s.id === selectedStrokeId ? translateStroke(s, dx, dy) : s
+                ),
+              },
+            }),
+            `nudge-stroke-${selectedStrokeId}`
+          );
+          return;
+        }
+        if (selectedNodeIds.size > 0) {
+          e.preventDefault();
+          commitDoc(
+            (prev) => ({
+              ...prev,
+              nodes: prev.nodes.map((n) =>
+                selectedNodeIds.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n
+              ),
+            }),
+            "nudge-nodes"
+          );
+          return;
+        }
+      }
+
+      // Single-key tool switching (English & Thai Kedmanee layouts, aligned with PDF Editor)
+      if (!e.shiftKey) {
+        const toolByCodeMap: Record<string, CanvasTool> = {
+          KeyV: "select",
+          KeyH: "hand",
+          KeyT: "text",
+          KeyS: "sticky",
+          KeyG: "group",
+          KeyP: "pen",
+          KeyM: "highlighter",
+          KeyE: "eraser",
+        };
+        const toolByKeyMap: Record<string, CanvasTool> = {
+          v: "select",
+          h: "hand",
+          t: "text",
+          s: "sticky",
+          g: "group",
+          p: "pen",
+          m: "highlighter",
+          e: "eraser",
+          // Thai Kedmanee layout mappings
+          "อ": "select",
+          "้": "hand",
+          "ะ": "text",
+          "ห": "sticky",
+          "เ": "group",
+          "ย": "pen",
+          "ท": "highlighter",
+          "ำ": "eraser",
+        };
+        const targetTool = toolByCodeMap[code] || toolByKeyMap[key];
+        if (targetTool) {
+          if (readOnly && targetTool !== "select" && targetTool !== "hand") {
+            return;
+          }
+          e.preventDefault();
+          handleSelectTool(targetTool);
+        }
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1407,6 +1735,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     doc.nodes,
     selectedNodeIds,
     selectedEdgeId,
+    selectedStrokeId,
+    handleSelectTool,
+    commitDoc,
     handleCopySelection,
     handleCutSelection,
     handlePasteFromClipboard,
@@ -1427,6 +1758,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         kind: "pan";
         startScreen: CanvasPoint;
         startViewport: CanvasViewport;
+        pointerId: number;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "dragText";
+        startScreen: CanvasPoint;
+        startWorld: CanvasPoint;
         pointerId: number;
         startedWithButtons: number;
       }
@@ -1464,30 +1802,90 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         pointerId: number;
         startedWithButtons: number;
       }
-    | { kind: "draw"; stroke: CanvasStroke; pointerId: number; startedWithButtons: number }
-    | { kind: "erase"; pointerId: number; startedWithButtons: number }
+    | {
+        kind: "draw";
+        stroke: CanvasStroke;
+        startWorld: CanvasPoint;
+        pointerId: number;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "dragShape";
+        shape: CanvasNodeShape;
+        startScreen: CanvasPoint;
+        startWorld: CanvasPoint;
+        pointerId: number;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "erase";
+        lastWorld: CanvasPoint;
+        didErase: boolean;
+        pointerId: number;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "dragStroke";
+        strokeId: string;
+        initialStroke: CanvasStroke;
+        startScreen: CanvasPoint;
+        startWorld: CanvasPoint;
+        pointerId: number;
+        moved: boolean;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "resizeStroke";
+        strokeId: string;
+        handle: Exclude<StrokeHandleName, "rotate">;
+        initialStroke: CanvasStroke;
+        startWorld: CanvasPoint;
+        pointerId: number;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "rotateStroke";
+        strokeId: string;
+        initialStroke: CanvasStroke;
+        center: CanvasPoint;
+        startMouseDeg: number;
+        baseRot: number;
+        pointerId: number;
+        startedWithButtons: number;
+      }
   >(null);
 
-  const eraseAtWorldPoint = useCallback(
-    (worldPt: CanvasPoint) => {
-      const currentStrokes = doc.luno?.strokes || [];
-      if (currentStrokes.length === 0) return;
-      const tolerance = 12 / Math.max(0.3, viewportRef.current.zoom);
-      const remaining = currentStrokes.filter((s) => !hitTestStroke(s, worldPt, tolerance));
-      if (remaining.length !== currentStrokes.length) {
-        commitDoc(
-          (prev) => ({
-            ...prev,
-            luno: {
-              ...(prev.luno || { version: 1 }),
-              strokes: remaining,
-            },
-          }),
-          "erase-strokes"
-        );
+  const eraseWithCapsule = useCallback(
+    (segA: CanvasPoint, segB: CanvasPoint): boolean => {
+      const sourceStrokes =
+        transientErasedStrokesRef.current ?? latestDocRef.current.luno?.strokes ?? [];
+      if (sourceStrokes.length === 0) return false;
+      // Match visual circular SVG cursor diameter (clamped 8..96px) exactly in world space
+      const zoom = Math.max(0.15, viewportRef.current.zoom);
+      const screenDiam = Math.max(8, Math.min(96, Math.round(eraserWidth * zoom)));
+      const worldRadius = Math.max(3, screenDiam / 2 / zoom);
+
+      let changed = false;
+      const nextStrokes: CanvasStroke[] = [];
+      for (const stroke of sourceStrokes) {
+        const result = eraseStrokeByCapsule(stroke, segA, segB, worldRadius);
+        if (result.length !== 1 || result[0] !== stroke) {
+          changed = true;
+        }
+        for (const piece of result) {
+          nextStrokes.push(piece);
+        }
       }
+      if (changed) {
+        transientErasedStrokesRef.current = nextStrokes;
+        setTransientErasedStrokes(nextStrokes);
+        if (selectedStrokeId && !nextStrokes.some((s) => s.id === selectedStrokeId)) {
+          setSelectedStrokeId(null);
+        }
+      }
+      return changed;
     },
-    [doc.luno?.strokes, commitDoc]
+    [eraserWidth, selectedStrokeId]
   );
 
   const getLocalScreenPoint = (e: React.PointerEvent | React.WheelEvent | React.DragEvent): CanvasPoint => {
@@ -1574,16 +1972,92 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         }
       }
 
+      if (
+        current.kind === "dragStroke" ||
+        current.kind === "resizeStroke" ||
+        current.kind === "rotateStroke"
+      ) {
+        if (dragRafRef.current !== null) {
+          window.cancelAnimationFrame(dragRafRef.current);
+          dragRafRef.current = null;
+        }
+        const finalStroke = transientStrokeRef.current;
+        transientStrokeRef.current = null;
+        setTransientStroke(null);
+        setHoverCursor(null);
+        if (finalStroke) {
+          commitDoc((prev) => ({
+            ...prev,
+            luno: {
+              ...(prev.luno || { version: 1 }),
+              strokes: (prev.luno?.strokes || []).map((s) =>
+                s.id === finalStroke.id ? finalStroke : s
+              ),
+            },
+          }));
+        }
+      }
+
+      if (current.kind === "erase") {
+        const finalErased = transientErasedStrokesRef.current;
+        transientErasedStrokesRef.current = null;
+        setTransientErasedStrokes(null);
+        if (current.didErase && finalErased !== null) {
+          commitDoc((prev) => ({
+            ...prev,
+            luno: {
+              ...(prev.luno || { version: 1 }),
+              strokes: finalErased,
+            },
+          }));
+        }
+      }
+
+      if (current.kind === "dragText") {
+        const finalBox = draftTextRectRef.current;
+        draftTextRectRef.current = null;
+        setDraftTextRect(null);
+        if (!options?.cancelConnect) {
+          if (finalBox && finalBox.width >= MIN_NODE_WIDTH && finalBox.height >= MIN_NODE_HEIGHT) {
+            handleAddTextCard(undefined, "card", finalBox);
+          } else {
+            handleAddTextCard(current.startWorld, "card");
+          }
+        }
+      }
+
       if (current.kind === "draw") {
         const finished = current.stroke;
         setActiveStroke(null);
-        commitDoc((prev) => ({
-          ...prev,
-          luno: {
-            ...(prev.luno || { version: 1 }),
-            strokes: [...(prev.luno?.strokes || []), finished],
-          },
-        }));
+        // Match PDF Editor: Pen allows single-click dots, Highlighter requires drag (> 1 point)
+        if (finished.tool === "pen" || finished.points.length > 1) {
+          commitDoc((prev) => ({
+            ...prev,
+            luno: {
+              ...(prev.luno || { version: 1 }),
+              strokes: [...(prev.luno?.strokes || []), finished],
+            },
+          }));
+        }
+      }
+
+      if (current.kind === "dragShape") {
+        const finalDraft = draftShapeRef.current;
+        draftShapeRef.current = null;
+        setDraftShape(null);
+        if (!options?.cancelConnect) {
+          if (finalDraft && (finalDraft.rect.width >= 16 || finalDraft.rect.height >= 16)) {
+            handleAddTextCard(undefined, current.shape, finalDraft.rect, {
+              enterEdit: false,
+              applyShapeStyle: true,
+            });
+          } else {
+            handleAddTextCard(current.startWorld, current.shape, undefined, {
+              enterEdit: true,
+              applyShapeStyle: true,
+            });
+          }
+        }
       }
 
       interactionRef.current = null;
@@ -1592,7 +2066,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       setAlignmentGuides([]);
       setDraftEdge(null);
     },
-    [commitDoc, commitViewport, draftEdge]
+    [commitDoc, commitViewport, draftEdge, handleAddTextCard]
   );
 
   const finishInteractionRef = useRef(finishPointerInteraction);
@@ -1664,6 +2138,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     if (editingNodeId) {
       setEditingNodeId(null);
     }
+    if (editingEdgeId) {
+      setEditingEdgeId(null);
+    }
 
     const screenPt = getLocalScreenPoint(e);
     const worldPt = screenToWorld(screenPt, viewportRef.current);
@@ -1691,8 +2168,25 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
     if (e.button !== 0) return;
 
-    if (!readOnly && (activeTool === "text" || activeTool === "sticky")) {
-      handleAddTextCard(worldPt, activeTool === "sticky" ? "sticky" : "card");
+    if (!readOnly && activeTool === "sticky") {
+      handleAddTextCard(worldPt, "sticky");
+      return;
+    }
+
+    if (!readOnly && activeTool === "text") {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      setIsPointerInteracting(true);
+      interactionRef.current = {
+        kind: "dragText",
+        startScreen: screenPt,
+        startWorld: worldPt,
+        pointerId: e.pointerId,
+        startedWithButtons: e.buttons,
+      };
       return;
     }
 
@@ -1707,22 +2201,42 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       } catch {
         /* ignore */
       }
+      const isHighlighter = activeTool === "highlighter";
       const stroke: CanvasStroke = {
         id: `stroke-${crypto.randomUUID().slice(0, 8)}`,
         tool: activeTool,
-        color: penColor,
-        width: activeTool === "highlighter" ? Math.max(12, penWidth) : penWidth,
-        opacity: activeTool === "highlighter" ? 0.36 : 1,
+        color: isHighlighter ? highlightColor : penColor,
+        width: isHighlighter ? highlightWidth : penWidth,
+        opacity: isHighlighter ? ANNOTATION_TOOL_DEFAULTS.highlightOpacity : 1,
         points: [{ x: worldPt.x, y: worldPt.y, p: e.pressure || 0.5 }],
       };
       setIsPointerInteracting(true);
       interactionRef.current = {
         kind: "draw",
         stroke,
+        startWorld: worldPt,
         pointerId: e.pointerId,
         startedWithButtons: e.buttons,
       };
       setActiveStroke(stroke);
+      return;
+    }
+
+    if (!readOnly && activeTool === "shape") {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      setIsPointerInteracting(true);
+      interactionRef.current = {
+        kind: "dragShape",
+        shape: activeInsertShape,
+        startScreen: screenPt,
+        startWorld: worldPt,
+        pointerId: e.pointerId,
+        startedWithButtons: e.buttons,
+      };
       return;
     }
 
@@ -1732,17 +2246,106 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       } catch {
         /* ignore */
       }
+      transientErasedStrokesRef.current = latestDocRef.current.luno?.strokes ?? [];
+      const didErase = eraseWithCapsule(worldPt, worldPt);
       setIsPointerInteracting(true);
       interactionRef.current = {
         kind: "erase",
+        lastWorld: worldPt,
+        didErase,
         pointerId: e.pointerId,
         startedWithButtons: e.buttons,
       };
-      eraseAtWorldPoint(worldPt);
       return;
     }
 
+    // In Select mode: 1) check selected stroke's 8 resize handles & rotation handle,
+    // 2) check hit-tested strokes (top-most first), 3) check inside selected stroke's frame.
+    if (activeTool === "select") {
+      const existingStrokes = latestDocRef.current.luno?.strokes || [];
+      const zoom = Math.max(0.15, viewportRef.current.zoom);
+      if (selectedStrokeId && !readOnly) {
+        const currentSelected = existingStrokes.find((s) => s.id === selectedStrokeId);
+        if (currentSelected) {
+          const hitHandle = hitTestStrokeHandle(currentSelected, worldPt, zoom);
+          if (hitHandle) {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              /* ignore */
+            }
+            setIsPointerInteracting(true);
+            if (hitHandle === "rotate") {
+              const local = getStrokeLocalBounds(currentSelected);
+              const center = local
+                ? { x: local.x + local.width / 2, y: local.y + local.height / 2 }
+                : worldPt;
+              const startMouseDeg =
+                (Math.atan2(worldPt.y - center.y, worldPt.x - center.x) * 180) / Math.PI;
+              setHoverCursor(getRotateCursorForPoint(center, worldPt));
+              interactionRef.current = {
+                kind: "rotateStroke",
+                strokeId: currentSelected.id,
+                initialStroke: currentSelected,
+                center,
+                startMouseDeg,
+                baseRot: currentSelected.rotation || 0,
+                pointerId: e.pointerId,
+                startedWithButtons: e.buttons,
+              };
+            } else {
+              interactionRef.current = {
+                kind: "resizeStroke",
+                strokeId: currentSelected.id,
+                handle: hitHandle,
+                initialStroke: currentSelected,
+                startWorld: worldPt,
+                pointerId: e.pointerId,
+                startedWithButtons: e.buttons,
+              };
+            }
+            return;
+          }
+        }
+      }
+
+      const hitTolerance = 8 / Math.max(0.3, zoom);
+      let hitStroke: CanvasStroke | null = null;
+      for (let i = existingStrokes.length - 1; i >= 0; i--) {
+        if (hitTestStroke(existingStrokes[i], worldPt, hitTolerance)) {
+          hitStroke = existingStrokes[i];
+          break;
+        }
+      }
+      if (!hitStroke && selectedStrokeId) {
+        const currentSelected = existingStrokes.find((s) => s.id === selectedStrokeId);
+        if (currentSelected && isPointInStrokeSelectionBox(currentSelected, worldPt, zoom)) {
+          hitStroke = currentSelected;
+        }
+      }
+      if (hitStroke) {
+        setSelectedNodeIds(new Set());
+        setSelectedEdgeId(null);
+        setSelectedStrokeId(hitStroke.id);
+        if (!readOnly) {
+          setIsPointerInteracting(true);
+          interactionRef.current = {
+            kind: "dragStroke",
+            strokeId: hitStroke.id,
+            initialStroke: hitStroke,
+            startScreen: screenPt,
+            startWorld: worldPt,
+            pointerId: e.pointerId,
+            moved: false,
+            startedWithButtons: e.buttons,
+          };
+        }
+        return;
+      }
+    }
+
     // Marquee selection
+    setSelectedStrokeId(null);
     if (!e.shiftKey) {
       setSelectedNodeIds(new Set());
       setSelectedEdgeId(null);
@@ -1767,7 +2370,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (e.button === 1 || spacePressed || activeTool === "hand") {
         return; // Let background pan handle it
       }
-      if (activeTool === "pen" || activeTool === "highlighter" || activeTool === "eraser") {
+      if (
+        activeTool === "pen" ||
+        activeTool === "highlighter" ||
+        activeTool === "eraser" ||
+        activeTool === "shape" ||
+        activeTool === "sticky"
+      ) {
         return;
       }
       e.stopPropagation();
@@ -1777,6 +2386,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       }
 
       setSelectedEdgeId(null);
+      setSelectedStrokeId(null);
       let nextSelected = new Set(selectedNodeIds);
       if (e.shiftKey) {
         if (nextSelected.has(node.id)) nextSelected.delete(node.id);
@@ -1921,15 +2531,65 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   );
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const screenPt = getLocalScreenPoint(e);
     const current = interactionRef.current;
-    if (!current) return;
+
+    if (!current) {
+      if (activeTool === "select" && !spacePressed && !readOnly) {
+        const worldPt = screenToWorld(screenPt, viewportRef.current);
+        const existingStrokes = latestDocRef.current.luno?.strokes || [];
+        const zoom = Math.max(0.15, viewportRef.current.zoom);
+        let nextCursor: string | null = null;
+
+        if (selectedStrokeId) {
+          const sel = existingStrokes.find((s) => s.id === selectedStrokeId);
+          if (sel) {
+            const handleHit = hitTestStrokeHandle(sel, worldPt, zoom);
+            if (handleHit) {
+              const selLocal = handleHit === "rotate" ? getStrokeLocalBounds(sel) : null;
+              const selCenter = selLocal
+                ? { x: selLocal.x + selLocal.width / 2, y: selLocal.y + selLocal.height / 2 }
+                : worldPt;
+              const handleCursors: Record<StrokeHandleName, string> = {
+                rotate: getRotateCursorForPoint(selCenter, worldPt),
+                nw: "nwse-resize",
+                se: "nwse-resize",
+                ne: "nesw-resize",
+                sw: "nesw-resize",
+                n: "ns-resize",
+                s: "ns-resize",
+                e: "ew-resize",
+                w: "ew-resize",
+              };
+              nextCursor = handleCursors[handleHit];
+            } else if (isPointInStrokeSelectionBox(sel, worldPt, zoom)) {
+              nextCursor = "move";
+            }
+          }
+        }
+        if (!nextCursor) {
+          const hitTol = 8 / Math.max(0.3, zoom);
+          for (let i = existingStrokes.length - 1; i >= 0; i--) {
+            if (hitTestStroke(existingStrokes[i], worldPt, hitTol)) {
+              nextCursor = existingStrokes[i].id === selectedStrokeId ? "move" : "pointer";
+              break;
+            }
+          }
+        }
+        if (nextCursor !== hoverCursor) {
+          setHoverCursor(nextCursor);
+        }
+      } else if (hoverCursor !== null) {
+        setHoverCursor(null);
+      }
+      return;
+    }
 
     if (hasReleasedMouseButtons(e.pointerType, e.buttons, current.startedWithButtons)) {
       finishPointerInteraction({ pointerId: e.pointerId, cancelConnect: true });
       return;
     }
 
-    const screenPt = getLocalScreenPoint(e);
     const worldPt = screenToWorld(screenPt, viewportRef.current);
 
     if (current.kind === "pan") {
@@ -1947,6 +2607,24 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           if (!pending) return;
           scheduleViewportSync(pending, 90);
         });
+      }
+      return;
+    }
+
+    if (current.kind === "dragText") {
+      const dist = Math.hypot(screenPt.x - current.startScreen.x, screenPt.y - current.startScreen.y);
+      if (dist > 10) {
+        const nextBox = {
+          x: Math.min(current.startWorld.x, worldPt.x),
+          y: Math.min(current.startWorld.y, worldPt.y),
+          width: Math.abs(worldPt.x - current.startWorld.x),
+          height: Math.abs(worldPt.y - current.startWorld.y),
+        };
+        draftTextRectRef.current = nextBox;
+        setDraftTextRect(nextBox);
+      } else if (draftTextRectRef.current) {
+        draftTextRectRef.current = null;
+        setDraftTextRect(null);
       }
       return;
     }
@@ -2112,8 +2790,88 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       return;
     }
 
+    if (current.kind === "dragStroke") {
+      if (!current.moved) {
+        if (Math.hypot(screenPt.x - current.startScreen.x, screenPt.y - current.startScreen.y) < 3) {
+          return;
+        }
+        current.moved = true;
+        try {
+          containerRef.current?.setPointerCapture(current.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      const dx = worldPt.x - current.startWorld.x;
+      const dy = worldPt.y - current.startWorld.y;
+      transientStrokeRef.current = translateStroke(current.initialStroke, dx, dy);
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (transientStrokeRef.current) {
+            setTransientStroke(transientStrokeRef.current);
+          }
+        });
+      }
+      return;
+    }
+
+    if (current.kind === "resizeStroke") {
+      transientStrokeRef.current = scaleStrokeFromHandle(
+        current.initialStroke,
+        current.handle,
+        current.startWorld,
+        worldPt
+      );
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (transientStrokeRef.current) {
+            setTransientStroke(transientStrokeRef.current);
+          }
+        });
+      }
+      return;
+    }
+
+    if (current.kind === "rotateStroke") {
+      setHoverCursor(getRotateCursorForPoint(current.center, worldPt));
+      const curMouseDeg =
+        (Math.atan2(worldPt.y - current.center.y, worldPt.x - current.center.x) * 180) / Math.PI;
+      const rawTargetDeg = current.baseRot + (curMouseDeg - current.startMouseDeg);
+      const snappedTargetDeg = snapRotationAngle(rawTargetDeg, e.shiftKey);
+      const deltaDeg = snappedTargetDeg - current.baseRot;
+      transientStrokeRef.current = rotateStrokeByDelta(
+        current.initialStroke,
+        current.center,
+        deltaDeg
+      );
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (transientStrokeRef.current) {
+            setTransientStroke(transientStrokeRef.current);
+          }
+        });
+      }
+      return;
+    }
+
     if (current.kind === "draw") {
       const pts = current.stroke.points;
+      if (current.stroke.tool === "highlighter" && e.shiftKey) {
+        const snappedEnd = constrainDrawPoint(current.startWorld, worldPt, "highlighter", true);
+        const nextStroke: CanvasStroke = {
+          ...current.stroke,
+          points: [
+            { x: Math.round(current.startWorld.x * 100) / 100, y: Math.round(current.startWorld.y * 100) / 100 },
+            { x: Math.round(snappedEnd.x * 100) / 100, y: Math.round(snappedEnd.y * 100) / 100 },
+          ],
+        };
+        current.stroke = nextStroke;
+        setActiveStroke(nextStroke);
+        return;
+      }
       const last = pts[pts.length - 1];
       const distSq = (worldPt.x - last.x) ** 2 + (worldPt.y - last.y) ** 2;
       if (distSq >= 2.25) {
@@ -2134,8 +2892,38 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       return;
     }
 
+    if (current.kind === "dragShape") {
+      const dist = Math.hypot(screenPt.x - current.startScreen.x, screenPt.y - current.startScreen.y);
+      if (dist > 6) {
+        const endPt = constrainDrawPoint(current.startWorld, worldPt, "rectangle", e.shiftKey);
+        const nextDraft: CanvasDraftShapePreview = {
+          shape: current.shape,
+          rect: {
+            x: Math.min(current.startWorld.x, endPt.x),
+            y: Math.min(current.startWorld.y, endPt.y),
+            width: Math.abs(endPt.x - current.startWorld.x),
+            height: Math.abs(endPt.y - current.startWorld.y),
+          },
+          borderColor: shapeBorderColor,
+          borderWidth: shapeBorderWidth,
+          noStroke: shapeNoStroke,
+          fillColor: shapeFillColor,
+          fillOpacity: shapeFillOpacity,
+        };
+        draftShapeRef.current = nextDraft;
+        setDraftShape(nextDraft);
+      } else if (draftShapeRef.current) {
+        draftShapeRef.current = null;
+        setDraftShape(null);
+      }
+      return;
+    }
+
     if (current.kind === "erase") {
-      eraseAtWorldPoint(worldPt);
+      if (eraseWithCapsule(current.lastWorld, worldPt)) {
+        current.didErase = true;
+      }
+      current.lastWorld = worldPt;
     }
   };
 
@@ -2291,6 +3079,199 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     () => (selectedEdgeId ? doc.edges.find((e) => e.id === selectedEdgeId) || null : null),
     [doc.edges, selectedEdgeId]
   );
+  const renderStrokes = useMemo(() => {
+    const base = transientErasedStrokes ?? (doc.luno?.strokes || []);
+    if (!transientStroke) return base;
+    return base.map((s) => (s.id === transientStroke.id ? transientStroke : s));
+  }, [doc.luno?.strokes, transientErasedStrokes, transientStroke]);
+  const selectedStroke = useMemo(
+    () => (selectedStrokeId ? renderStrokes.find((s) => s.id === selectedStrokeId) || null : null),
+    [renderStrokes, selectedStrokeId]
+  );
+
+  const handleUpdateSelectedStroke = useCallback(
+    (patch: CanvasStrokeStylePatch) => {
+      if (readOnly || !selectedStrokeId) return;
+      commitDoc(
+        (prev) => ({
+          ...prev,
+          luno: {
+            ...(prev.luno || { version: 1 }),
+            strokes: (prev.luno?.strokes || []).map((s) =>
+              s.id === selectedStrokeId ? { ...s, ...patch } : s
+            ),
+          },
+        }),
+        `stroke-style-${selectedStrokeId}`
+      );
+    },
+    [readOnly, selectedStrokeId, commitDoc]
+  );
+
+  const selectedGroupChildCount = useMemo(() => {
+    if (selectedNodes.length !== 1 || selectedNodes[0].type !== "group") return 0;
+    return findNodesInsideGroup(selectedNodes[0], doc.nodes).length;
+  }, [selectedNodes, doc.nodes]);
+
+  const handleArrangeGroupChildren = useCallback(
+    (action: CanvasGroupLayoutAction) => {
+      if (readOnly || selectedNodes.length !== 1 || selectedNodes[0].type !== "group") return;
+      const groupId = selectedNodes[0].id;
+      commitDoc((prev) => {
+        const grp = prev.nodes.find((n) => n.id === groupId && n.type === "group");
+        if (!grp) return prev;
+        const nextNodes = arrangeGroupChildren(grp, prev.nodes, action);
+        if (nextNodes === prev.nodes) return prev;
+        return { ...prev, nodes: nextNodes };
+      });
+    },
+    [readOnly, selectedNodes, commitDoc]
+  );
+
+  const handleUpdateSelectedNodesStyle = useCallback(
+    (patch: CanvasNodeStylePatch) => {
+      if (readOnly || selectedNodeIds.size === 0) return;
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => (selectedNodeIds.has(n.id) ? { ...n, ...patch } : n)),
+      }));
+    },
+    [readOnly, selectedNodeIds, commitDoc]
+  );
+
+  const activeFontFamily = useMemo(() => {
+    if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+      return selectedNodes[0].fontFamily;
+    }
+    return fontFamily;
+  }, [selectedNodes, fontFamily]);
+
+  const handleFontFamilyChange = useCallback(
+    (nextFont: string | undefined) => {
+      setFontFamily(nextFont);
+      if (readOnly) return;
+      if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+        commitDoc((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((n) => {
+            if (!selectedNodeIds.has(n.id) || n.type !== "text") return n;
+            if (!nextFont) {
+              const { fontFamily: _removed, ...rest } = n;
+              return rest;
+            }
+            return { ...n, fontFamily: nextFont };
+          }),
+        }));
+      }
+    },
+    [readOnly, selectedNodes, selectedNodeIds, commitDoc]
+  );
+
+  const activeTextColor = useMemo(() => {
+    if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+      return selectedNodes[0].textColor;
+    }
+    return textColor;
+  }, [selectedNodes, textColor]);
+
+  const activeTextAlign = useMemo<CanvasTextAlign>(() => {
+    if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+      return selectedNodes[0].textAlign || "center";
+    }
+    return textAlign;
+  }, [selectedNodes, textAlign]);
+
+  const activeVerticalAlign = useMemo<CanvasVerticalAlign>(() => {
+    if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+      return selectedNodes[0].verticalAlign || "middle";
+    }
+    return verticalAlign;
+  }, [selectedNodes, verticalAlign]);
+
+  const handleTextAlignChange = useCallback(
+    (nextAlign: CanvasTextAlign) => {
+      setTextAlign(nextAlign);
+      if (readOnly) return;
+      if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+        commitDoc((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((n) =>
+            selectedNodeIds.has(n.id) && n.type === "text" ? { ...n, textAlign: nextAlign } : n
+          ),
+        }));
+      }
+    },
+    [readOnly, selectedNodes, selectedNodeIds, commitDoc]
+  );
+
+  const handleVerticalAlignChange = useCallback(
+    (nextAlign: CanvasVerticalAlign) => {
+      setVerticalAlign(nextAlign);
+      if (readOnly) return;
+      if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+        commitDoc((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((n) =>
+            selectedNodeIds.has(n.id) && n.type === "text" ? { ...n, verticalAlign: nextAlign } : n
+          ),
+        }));
+      }
+    },
+    [readOnly, selectedNodes, selectedNodeIds, commitDoc]
+  );
+
+  const handleTextColorChange = useCallback(
+    (nextColor: string | undefined) => {
+      setTextColor(nextColor);
+      if (readOnly) return;
+      if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+        commitDoc((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((n) => {
+            if (!selectedNodeIds.has(n.id) || n.type !== "text") return n;
+            if (!nextColor) {
+              const { textColor: _removed, ...rest } = n;
+              return rest;
+            }
+            return { ...n, textColor: nextColor };
+          }),
+        }));
+      }
+    },
+    [readOnly, selectedNodes, selectedNodeIds, commitDoc]
+  );
+
+  const activeTextFontSize = useMemo(() => {
+    if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+      return Math.round(baseEditorFontSize * (selectedNodes[0].fontScale || 1));
+    }
+    return textFontSize ?? baseEditorFontSize;
+  }, [selectedNodes, baseEditorFontSize, textFontSize]);
+
+  const handleTextFontSizeChange = useCallback(
+    (nextSize: number) => {
+      setTextFontSize(nextSize);
+      if (readOnly) return;
+      if (selectedNodes.length > 0 && selectedNodes.every((n) => n.type === "text")) {
+        const nextScale =
+          nextSize === baseEditorFontSize
+            ? undefined
+            : Number((nextSize / baseEditorFontSize).toFixed(3));
+        commitDoc((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((n) => {
+            if (!selectedNodeIds.has(n.id) || n.type !== "text") return n;
+            if (nextScale === undefined || nextScale === 1) {
+              const { fontScale: _removed, ...rest } = n;
+              return rest;
+            }
+            return { ...n, fontScale: nextScale };
+          }),
+        }));
+      }
+    },
+    [readOnly, selectedNodes, selectedNodeIds, baseEditorFontSize, commitDoc]
+  );
 
   // Quantize zoom prop passed into cards so smooth zooming/panning never forces card or <webview> re-renders
   const cardLodZoom = viewport.zoom < 0.25 ? 0.2 : viewport.zoom < 0.28 ? 0.26 : 1;
@@ -2366,18 +3347,43 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const handleSelectEdge = useCallback((edgeId: string) => {
     setSelectedEdgeId(edgeId);
     setSelectedNodeIds(new Set());
+    setSelectedStrokeId(null);
   }, []);
 
   const handleDoubleClickEdge = useCallback(
     (edgeId: string) => {
       if (readOnly) return;
-      const edge = renderEdgesRef.current.find((item) => item.id === edgeId);
+      setSelectedEdgeId(edgeId);
+      setSelectedNodeIds(new Set());
+      setSelectedStrokeId(null);
+      setEditingNodeId(null);
       setEditingEdgeId(edgeId);
-      setEdgeLabelInput(edge?.label || "");
-      setEdgeLabelDialogOpen(true);
     },
     [readOnly]
   );
+
+  const handleCommitEdgeLabel = useCallback(
+    (edgeId: string, nextLabel: string) => {
+      setEditingEdgeId(null);
+      const trimmed = nextLabel.trim();
+      commitDoc((prev) => {
+        const existing = prev.edges.find((ed) => ed.id === edgeId);
+        if (!existing) return prev;
+        if ((existing.label || "") === trimmed) return prev;
+        return {
+          ...prev,
+          edges: prev.edges.map((ed) =>
+            ed.id === edgeId ? { ...ed, label: trimmed || undefined } : ed
+          ),
+        };
+      });
+    },
+    [commitDoc]
+  );
+
+  const handleCancelEdgeLabel = useCallback(() => {
+    setEditingEdgeId(null);
+  }, []);
 
   const handleMinimapPanToWorld = useCallback(
     (wx: number, wy: number) => {
@@ -2416,8 +3422,72 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   );
 
   // Export handlers
+  const buildExportOptions = async () => {
+    const activeFontKey = settings.editorFontFamily || settings.fontFamily || "inter";
+    const defaultFontFamily =
+      FONT_FAMILY_CSS[activeFontKey] ||
+      customFonts?.find((f) => f.id === activeFontKey)?.css ||
+      undefined;
+
+    const imageDataUrls: Record<string, string> = {};
+    const imageNodes = doc.nodes.filter((n) => n.type === "file");
+    await Promise.all(
+      imageNodes.map(async (node) => {
+        if (node.type !== "file") return;
+        const cleanFile = node.file.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+        const matched = notes.find((item) => {
+          if (!item.fileName) return false;
+          const rel = (item.folderPath ? `${item.folderPath}/${item.fileName}` : item.fileName)
+            .replace(/\\/g, "/")
+            .toLowerCase();
+          return rel === cleanFile || item.fileName.toLowerCase() === (cleanFile.split("/").pop() || cleanFile);
+        });
+        const { kind } = resolveFilePreviewMeta(node.file, matched);
+        if (kind !== "image") return;
+        if (matched?.content && matched.content.startsWith("data:image/")) {
+          imageDataUrls[node.id] = matched.content;
+          return;
+        }
+        if (resolveAssetDataUrl) {
+          try {
+            const dataUrl = await resolveAssetDataUrl(node.file);
+            if (dataUrl && dataUrl.startsWith("data:image/")) {
+              imageDataUrls[node.id] = dataUrl;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+    );
+
+    const usedFontCss: string[] = [];
+    if (defaultFontFamily) usedFontCss.push(defaultFontFamily);
+    for (const node of doc.nodes) {
+      if (node.type === "text" && node.fontFamily) {
+        const css =
+          FONT_FAMILY_CSS[node.fontFamily] ||
+          customFonts?.find((f) => f.id === node.fontFamily)?.css;
+        if (css) usedFontCss.push(css);
+      }
+    }
+    const embeddedFontCss = await collectEmbeddedCanvasFontCss(usedFontCss);
+
+    return {
+      isDark,
+      title: note.fileName || note.title,
+      gridStyle,
+      baseFontSize: baseEditorFontSize,
+      defaultFontFamily,
+      customFonts: customFonts?.map((f) => ({ id: f.id, css: f.css })),
+      imageDataUrls,
+      embeddedFontCss,
+    };
+  };
+
   const handleExportSvg = async () => {
-    const svg = generateCanvasSvg(doc, { isDark, title: note.fileName || note.title });
+    const exportOptions = await buildExportOptions();
+    const svg = generateCanvasSvg(doc, exportOptions);
     const baseName = (note.fileName || note.title || "canvas").replace(/\.canvas$/i, "");
     const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -2433,7 +3503,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   };
 
   const handleExportPng = async () => {
-    const blob = await exportCanvasAsPngBlob(doc, { isDark, title: note.fileName || note.title });
+    const exportOptions = await buildExportOptions();
+    const blob = await exportCanvasAsPngBlob(doc, exportOptions);
     if (!blob) {
       toast({
         title: t("common.error"),
@@ -2461,6 +3532,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       title: t("common.copied"),
       description: t("canvas.copiedJsonDesc"),
     });
+  };
+
+  exportActionsRef.current = {
+    exportPng: handleExportPng,
+    exportSvg: handleExportSvg,
+    copyJson: handleCopyJson,
   };
 
   // Breadcrumb Portal Targets (preserved per LN-ARCH-01 / Breadcrumb contract)
@@ -2598,7 +3675,10 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             sideOffset={6}
             className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
           >
-            <div className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-colors">
+            <div
+              data-search-box="true"
+              className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-colors"
+            >
               <SearchIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
               <input
                 ref={searchInputRef}
@@ -2622,6 +3702,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               {searchQuery && (
                 <button
                   type="button"
+                  aria-label={t("home.clearSearch")}
                   onClick={() => setSearchQuery("")}
                   className="p-0.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 >
@@ -2646,6 +3727,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={t("relations.previousMatchShiftEnter")}
                           onClick={() => focusMatchedNode(currentMatchIndex - 1)}
                           className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                         >
@@ -2658,6 +3740,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                       <TooltipTrigger asChild>
                         <button
                           type="button"
+                          aria-label={t("relations.nextMatchEnter")}
                           onClick={() => focusMatchedNode(currentMatchIndex + 1)}
                           className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                         >
@@ -2780,7 +3863,10 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => onRelockNote(note.id)}
+                onClick={() => {
+                  clearCanvasHistorySession(note.id);
+                  onRelockNote(note.id);
+                }}
                 aria-label={t("pinLock.relockNote")}
                 className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
               >
@@ -2794,22 +3880,55 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     );
   };
 
+  // Native SVG cursors for Eraser (PDF Editor parity) and Sticky Note placement
+  const eraserCursorStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (spacePressed || readOnly) {
+      return hoverCursor ? { cursor: hoverCursor } : undefined;
+    }
+    if (activeTool === "sticky") {
+      const stickySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M6 1v10M1 6h10" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/><path d="M6 1v10M1 6h10" stroke="#ffffff" stroke-width="1.25" stroke-linecap="round"/><path d="M11 10h13a1.5 1.5 0 0 1 1.5 1.5v10.5L21 26.5H11A1.5 1.5 0 0 1 9.5 25V11.5A1.5 1.5 0 0 1 11 10Z" fill="#fef08a" stroke="#ca8a04" stroke-width="1.35" stroke-linejoin="round"/><path d="M21 26.5V22h4.5" fill="#fde047" stroke="#ca8a04" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+      return {
+        cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(stickySvg)}") 6 6, crosshair`,
+      };
+    }
+    if (activeTool !== "eraser") {
+      return hoverCursor ? { cursor: hoverCursor } : undefined;
+    }
+    const diam = Math.max(8, Math.min(96, Math.round(eraserWidth * viewport.zoom)));
+    const rad = Math.max(3, Math.floor((diam - 2) / 2));
+    const half = Math.ceil(diam / 2) + 1;
+    const sz = half * 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}"><circle cx="${half}" cy="${half}" r="${rad}" fill="rgba(255,255,255,0.45)" stroke="#334155" stroke-width="1.25"/></svg>`;
+    return {
+      cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${half} ${half}, crosshair`,
+    };
+  }, [activeTool, spacePressed, readOnly, hoverCursor, eraserWidth, viewport.zoom]);
+
   const cursorClass = spacePressed || activeTool === "hand"
     ? "cursor-grab active:cursor-grabbing"
-    : activeTool === "pen" || activeTool === "highlighter" || activeTool === "eraser"
+    : activeTool === "pen" ||
+      activeTool === "highlighter" ||
+      activeTool === "shape" ||
+      activeTool === "sticky"
     ? "cursor-crosshair"
+    : activeTool === "text"
+    ? "cursor-text"
     : "cursor-default";
 
   return (
-    <div className="relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-col overflow-hidden bg-background">
+    <div
+      data-canvas-view="true"
+      className="relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-col overflow-hidden bg-transparent"
+    >
       {statusPortalTarget && createPortal(renderSaveStatus(), statusPortalTarget)}
       {portalTarget && createPortal(renderBreadcrumbActions(), portalTarget)}
 
       {/* Top Editor Toolbar (Matches Markdown & PDF Editor Capsule Bar) */}
       <CanvasToolbar
         activeTool={activeTool}
-        onSelectTool={setActiveTool}
-        onInsertShape={(shape) => handleAddTextCard(undefined, shape)}
+        activeInsertShape={activeInsertShape}
+        onSelectTool={handleSelectTool}
+        onSelectInsertShape={handleSelectInsertShape}
         onOpenFilePicker={() => {
           pendingAddWorldPosRef.current = null;
           setFilePickerOpen(true);
@@ -2820,11 +3939,41 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         onUndo={handleUndo}
         onRedo={handleRedo}
         penColor={penColor}
-        onPenColorChange={setPenColor}
+        defaultPenColor={defaultPenColor}
+        onPenColorChange={handlePenColorChange}
         penWidth={penWidth}
         onPenWidthChange={setPenWidth}
+        shapeBorderColor={shapeBorderColor}
+        onShapeBorderColorChange={setShapeBorderColor}
+        shapeBorderWidth={shapeBorderWidth}
+        onShapeBorderWidthChange={setShapeBorderWidth}
+        shapeNoStroke={shapeNoStroke}
+        onShapeNoStrokeChange={setShapeNoStroke}
+        shapeFillColor={shapeFillColor}
+        onShapeFillColorChange={setShapeFillColor}
+        shapeFillOpacity={shapeFillOpacity}
+        onShapeFillOpacityChange={setShapeFillOpacity}
+        highlightColor={highlightColor}
+        onHighlightColorChange={setHighlightColor}
+        highlightWidth={highlightWidth}
+        onHighlightWidthChange={setHighlightWidth}
+        eraserWidth={eraserWidth}
+        onEraserWidthChange={setEraserWidth}
+        activeTextFontSize={activeTextFontSize}
+        onTextFontSizeChange={handleTextFontSizeChange}
+        activeFontFamily={activeFontFamily}
+        onFontFamilyChange={handleFontFamilyChange}
+        activeTextColor={activeTextColor}
+        onTextColorChange={handleTextColorChange}
+        activeTextAlign={activeTextAlign}
+        onTextAlignChange={handleTextAlignChange}
+        activeVerticalAlign={activeVerticalAlign}
+        onVerticalAlignChange={handleVerticalAlignChange}
         selectedNodes={selectedNodes}
         selectedEdge={selectedEdge}
+        selectedStroke={selectedStroke}
+        onUpdateSelectedStroke={handleUpdateSelectedStroke}
+        onUpdateSelectedNodesStyle={handleUpdateSelectedNodesStyle}
         onSetSelectionColor={(color) =>
           commitDoc((prev) => ({
             ...prev,
@@ -2850,6 +3999,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             }),
           }));
         }}
+        selectedGroupChildCount={selectedGroupChildCount}
+        onArrangeGroupChildren={handleArrangeGroupChildren}
         canPaste={hasClipboardItems}
         onCopySelection={() => void handleCopySelection()}
         onCutSelection={() => void handleCutSelection()}
@@ -2895,10 +4046,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           }));
         }}
         onEditEdgeLabel={() => {
-          if (!selectedEdge) return;
+          if (!selectedEdge || readOnly) return;
+          setEditingNodeId(null);
           setEditingEdgeId(selectedEdge.id);
-          setEdgeLabelInput(selectedEdge.label || "");
-          setEdgeLabelDialogOpen(true);
         }}
         onDeleteSelection={handleDeleteSelection}
         readOnly={readOnly}
@@ -2939,12 +4089,18 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 if (!targetEl?.closest("[data-canvas-node-id]")) {
                   setSelectedNodeIds(new Set());
                   setSelectedEdgeId(null);
+                  setSelectedStrokeId(null);
                 }
               }}
               onPointerDown={handleBackgroundPointerDown}
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerCancel={handleCanvasPointerUp}
+              onPointerLeave={() => {
+                if (hoverCursor !== null) {
+                  setHoverCursor(null);
+                }
+              }}
               onDoubleClick={(e) => {
                 if (readOnly || activeTool !== "select") return;
                 const target = e.target as HTMLElement | null;
@@ -2962,18 +4118,20 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 if (!readOnly) e.preventDefault();
               }}
               onDrop={handleDropOnCanvas}
+              style={eraserCursorStyle}
               className={`relative flex-1 h-full w-full overflow-hidden outline-none ${cursorClass}`}
             >
-              {/* 1. HTML5 Background Grid + Freehand Strokes + Marquee + Guides */}
+              {/* 1. HTML5 Background Grid */}
               <CanvasBackgroundLayer
+                layer="grid"
                 viewport={viewport}
                 liveViewportRef={viewportRef}
                 drawTriggerRef={backgroundDrawRef}
                 gridStyle={gridStyle}
-                strokes={doc.luno?.strokes || []}
-                activeStroke={activeStroke}
-                marqueeRect={marqueeRect}
-                alignmentGuides={alignmentGuides}
+                strokes={[]}
+                activeStroke={null}
+                marqueeRect={null}
+                alignmentGuides={[]}
                 isVisible={isVisible}
                 isDark={isDark}
               />
@@ -2985,10 +4143,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 viewport={viewport}
                 groupRef={edgeGroupRef}
                 selectedEdgeId={selectedEdgeId}
+                editingEdgeId={editingEdgeId}
                 draftEdge={draftEdge}
                 isDark={isDark}
                 onSelectEdge={handleSelectEdge}
                 onDoubleClickEdge={handleDoubleClickEdge}
+                onCommitEdgeLabel={handleCommitEdgeLabel}
+                onCancelEdgeLabel={handleCancelEdgeLabel}
               />
 
               {/* 3. World-Transformed Cards Layer */}
@@ -3002,7 +4163,14 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               >
                 <div
                   className={
-                    isViewportInteracting || spacePressed || activeTool === "hand"
+                    isViewportInteracting ||
+                    spacePressed ||
+                    activeTool === "hand" ||
+                    activeTool === "pen" ||
+                    activeTool === "highlighter" ||
+                    activeTool === "eraser" ||
+                    activeTool === "shape" ||
+                    activeTool === "sticky"
                       ? "pointer-events-none"
                       : "pointer-events-auto"
                   }
@@ -3039,6 +4207,24 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 </div>
               </div>
 
+              {/* 4. Top Annotation Overlay: Freehand Strokes, Vector Shapes, Selection Handles, Guides & Marquee */}
+              <CanvasBackgroundLayer
+                layer="overlay"
+                viewport={viewport}
+                liveViewportRef={viewportRef}
+                drawTriggerRef={overlayDrawRef}
+                gridStyle="none"
+                strokes={renderStrokes}
+                activeStroke={activeStroke}
+                selectedStrokeId={selectedStrokeId}
+                draftTextRect={draftTextRect}
+                draftShape={draftShape}
+                marqueeRect={marqueeRect}
+                alignmentGuides={alignmentGuides}
+                isVisible={isVisible}
+                isDark={isDark}
+              />
+
               {/* Empty Hint Overlay (calm borderless GraphView aesthetic) */}
               {doc.nodes.length === 0 && (doc.luno?.strokes?.length ?? 0) === 0 && !readOnly && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
@@ -3046,7 +4232,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                     const CanvasEmptyIcon = getToolbarIcon("canvas", pack);
                     return (
                       <EmptyState
-                        icon={<CanvasEmptyIcon className="text-primary/50" />}
+                        icon={<CanvasEmptyIcon />}
                         title={t("canvas.emptyTitle")}
                         description={t("canvas.emptyHint")}
                         className="max-w-sm"
@@ -3154,7 +4340,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                           <ContextMenuItem
                             key={item.id}
                             onClick={() => handleAddTextCard(contextWorldPosRef.current, item.id)}
-                            className="group gap-2.5 cursor-pointer py-1.5 px-2.5 rounded-lg text-[13px]"
+                            className="group gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
                           >
                             <CanvasShapeGlyph
                               shape={item.id}
@@ -3323,64 +4509,6 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         </DialogContent>
       </Dialog>
 
-      {/* Edit Edge Label Dialog */}
-      <Dialog open={edgeLabelDialogOpen} onOpenChange={setEdgeLabelDialogOpen}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{t("canvas.editEdgeLabel")}</DialogTitle>
-            <DialogDescription>{t("canvas.editEdgeLabelDesc")}</DialogDescription>
-          </DialogHeader>
-          <div className="py-1">
-            <Input
-              value={edgeLabelInput}
-              onChange={(e) => setEdgeLabelInput(e.target.value)}
-              placeholder={t("canvas.edgeLabelPlaceholder")}
-              className="rounded-xl focus-visible:ring-0 focus:border-primary focus-visible:border-primary"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (editingEdgeId) {
-                    commitDoc((prev) => ({
-                      ...prev,
-                      edges: prev.edges.map((ed) =>
-                        ed.id === editingEdgeId
-                          ? { ...ed, label: edgeLabelInput.trim() || undefined }
-                          : ed
-                      ),
-                    }));
-                  }
-                  setEdgeLabelDialogOpen(false);
-                }
-              }}
-            />
-          </div>
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => setEdgeLabelDialogOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                if (editingEdgeId) {
-                  commitDoc((prev) => ({
-                    ...prev,
-                    edges: prev.edges.map((ed) =>
-                      ed.id === editingEdgeId
-                        ? { ...ed, label: edgeLabelInput.trim() || undefined }
-                        : ed
-                    ),
-                  }));
-                }
-                setEdgeLabelDialogOpen(false);
-              }}
-            >
-              {t("common.save")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Full-Screen Media Lightbox */}
       <MediaLightbox
         open={Boolean(lightboxState)}
@@ -3391,6 +4519,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           <VideoPlayer
             src={lightboxState.src}
             title={lightboxState.fileName || lightboxState.alt}
+            fileSize={lightboxState.fileSize}
+            formatLabel={lightboxState.formatLabel}
             autoPlay
             className="max-w-full max-h-[88vh]"
           />
@@ -3401,7 +4531,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               data={lightboxState.pdfData || null}
               fileName={lightboxState.fileName || lightboxState.alt}
               fileSize={lightboxState.fileSize}
-              formatLabel={lightboxState.formatLabel || "PDF Document"}
+              formatLabel={lightboxState.formatLabel || t("pdfEditor.pdfDocument")}
               note={lightboxState.note}
               compact={false}
             />

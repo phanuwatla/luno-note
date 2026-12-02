@@ -37,7 +37,7 @@ import { CanvasCardZoomButton } from "./CanvasCardZoomButton";
 import { formatDisplayFileName, formatFileSize, getFileCategory, getFileFormatLabel } from "@/lib/fileIconUtils";
 import { getNotePreviewSnippet } from "@/lib/snippetUtils";
 import { getToolbarIcon } from "@/lib/iconPacks";
-import { useAppSettings } from "@/hooks/useAppSettings";
+import { FONT_FAMILY_CSS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { docxToHtml } from "@/lib/docxUtils";
 import {
@@ -109,6 +109,31 @@ const CONNECTOR_PORTS: Array<{ side: CanvasNodeSide; className: string }> = [
   { side: "left", className: "-left-4 top-1/2 -translate-y-1/2 h-12 w-8" },
 ];
 
+const TASK_CHECKBOX_TARGET_SELECTOR = 'ul[data-type="taskList"] li > label, li[data-checked] > label, input[type="checkbox"]';
+
+function toggleMarkdownTaskAtIndex(markdown: string, taskIndex: number, checked: boolean): string {
+  let seen = 0;
+  let inFence = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\])(.*)$/);
+      if (!match) return line;
+      if (seen === taskIndex) {
+        seen += 1;
+        return `${match[1]}${checked ? "x" : " "}${match[3]}${match[4]}`;
+      }
+      seen += 1;
+      return line;
+    })
+    .join("\n");
+}
+
 function resolveMatchingNote(filePath: string, notes: Note[]): Note | undefined {
   const clean = filePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
   if (!clean) return undefined;
@@ -153,6 +178,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
 }: CanvasNodeCardProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
+  const { customFonts } = useCustomFonts();
   const pack = settings.iconPack || "lucide";
   const PencilIcon = getToolbarIcon("pencil", pack, Pencil);
   const ColumnsIcon = getToolbarIcon("columns", pack, Columns2);
@@ -228,6 +254,11 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
   const [resolvedMediaSrc, setResolvedMediaSrc] = useState<string | null>(null);
   const [mediaLoadFailed, setMediaLoadFailed] = useState(false);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [canvasVideoReady, setCanvasVideoReady] = useState(false);
+
+  useEffect(() => {
+    setCanvasVideoReady(false);
+  }, [resolvedMediaSrc]);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [docxHtmlContent, setDocxHtmlContent] = useState<string | null>(null);
   const [hydratedTextContent, setHydratedTextContent] = useState<string | null>(null);
@@ -549,6 +580,8 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
         src: resolvedMediaSrc,
         alt: fileCardRawName,
         fileName: fileCardRawName,
+        fileSize: matchedNote?.fileSize,
+        formatLabel: fileFormatLabel,
       });
       return;
     }
@@ -594,19 +627,59 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
   const shapeTextPadding = isCenteredText
     ? getShapeTextPadding(node.shape, node.width, node.height)
     : null;
+  const customBorderColor = useMemo(
+    () => (node.borderColor ? resolveCanvasColorToken(node.borderColor, isDark)?.accent || node.borderColor : null),
+    [node.borderColor, isDark]
+  );
+  const customFillColor = useMemo(
+    () =>
+      node.fillColor && node.fillColor !== "none"
+        ? resolveCanvasColorToken(node.fillColor, isDark)?.accent || node.fillColor
+        : null,
+    [node.fillColor, isDark]
+  );
+  const customTextColor = useMemo(
+    () => (node.textColor ? resolveCanvasColorToken(node.textColor, isDark)?.accent || node.textColor : null),
+    [node.textColor, isDark]
+  );
+  const customFontFamilyCss = useMemo(() => {
+    if (!node.fontFamily) return undefined;
+    if (FONT_FAMILY_CSS[node.fontFamily]) return FONT_FAMILY_CSS[node.fontFamily];
+    const customMatch = customFonts?.find((f) => f.id === node.fontFamily);
+    if (customMatch?.css) return customMatch.css;
+    return undefined;
+  }, [node.fontFamily, customFonts]);
+  const hasExplicitNoFill = node.fillColor === "none";
+  const customFillOpacity = Math.max(0.1, Math.min(1, (node.fillOpacity ?? 100) / 100));
   const vectorStrokeColor =
     isSelected || isConnectTargetActive
       ? "hsl(var(--primary))"
-      : palette?.border || "hsl(var(--border))";
+      : node.noStroke
+      ? "none"
+      : customBorderColor || palette?.border || "hsl(var(--border))";
+  const vectorStrokeWidth =
+    isSelected || isConnectTargetActive
+      ? Math.max(2, node.borderWidth ?? 2)
+      : node.noStroke
+      ? 0
+      : node.borderWidth ?? 1.5;
 
   return (
     <div
+      data-canvas-node="true"
       data-canvas-node-id={node.id}
       data-canvas-node-type={node.type}
       data-canvas-node-shape={node.shape || "card"}
+      data-canvas-selected={isSelected || isConnectTargetActive ? "true" : undefined}
+      data-canvas-colored={palette ? "true" : undefined}
       aria-selected={isSelected ? "true" : undefined}
       onPointerDown={(e) => {
         if (isEditing) {
+          e.stopPropagation();
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        if (!readOnly && node.type === "text" && target?.closest(TASK_CHECKBOX_TARGET_SELECTOR)) {
           e.stopPropagation();
           return;
         }
@@ -619,6 +692,11 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
       }}
       onDoubleClick={(e) => {
         if (readOnly) return;
+        const target = e.target as HTMLElement | null;
+        if (node.type === "text" && target?.closest(TASK_CHECKBOX_TARGET_SELECTOR)) {
+          e.stopPropagation();
+          return;
+        }
         e.stopPropagation();
         if (node.type === "text" || node.type === "group") {
           onStartEdit(node.id);
@@ -638,18 +716,27 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
           ? isGroup && palette?.accent
             ? palette.accent
             : "hsl(var(--primary))"
-          : palette?.border ||
+          : node.noStroke
+          ? "transparent"
+          : customBorderColor ||
+            palette?.border ||
             (isGroup
-              ? isDark
-                ? "rgba(148,163,184,0.42)"
-                : "rgba(100,116,139,0.35)"
+              ? "var(--canvas-group-border, hsl(var(--muted-foreground) / 0.36))"
               : undefined),
+        borderWidth:
+          !isVectorShape && !isGroup && (node.borderWidth !== undefined || node.noStroke)
+            ? isSelected || isConnectTargetActive
+              ? `${Math.max(2, node.borderWidth ?? 2)}px`
+              : node.noStroke
+              ? "0px"
+              : `${node.borderWidth}px`
+            : undefined,
         backgroundColor: isVectorShape
           ? undefined
+          : hasExplicitNoFill && !isGroup
+          ? "transparent"
           : isGroup
-          ? palette?.surface || (isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.03)")
-          : node.shape === "sticky" && !palette
-          ? (isDark ? "rgba(234,179,8,0.16)" : "rgba(254,249,195,0.92)")
+          ? palette?.surface || "var(--canvas-group-bg, hsl(var(--muted) / 0.30))"
           : undefined,
       }}
       className={`group/card absolute left-0 top-0 select-none ${
@@ -680,12 +767,19 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
         >
           <path
             d={vectorSpec.outlinePath}
-            fill="hsl(var(--card))"
+            fill={
+              hasExplicitNoFill
+                ? "none"
+                : customFillColor
+                ? customFillColor
+                : "var(--canvas-node-fill, hsl(var(--card)))"
+            }
+            fillOpacity={customFillColor ? customFillOpacity : 1}
             stroke={vectorStrokeColor}
-            strokeWidth={isSelected || isConnectTargetActive ? 2 : 1.5}
+            strokeWidth={vectorStrokeWidth}
             strokeLinejoin="round"
           />
-          {palette?.surface && (
+          {!customFillColor && !hasExplicitNoFill && palette?.surface && (
             <path
               d={vectorSpec.outlinePath}
               fill={palette.surface}
@@ -698,21 +792,30 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
               d={d}
               fill="none"
               stroke={vectorStrokeColor}
-              strokeWidth={isSelected || isConnectTargetActive ? 2 : 1.5}
+              strokeWidth={vectorStrokeWidth}
               strokeLinecap="round"
             />
           ))}
         </svg>
       )}
 
-      {/* Colored tint overlay for non-group rectangular/card nodes */}
-      {!isGroup && !isVectorShape && palette?.surface && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 ${shapeRadiusClass}`}
-          style={{ backgroundColor: palette.surface }}
-        />
-      )}
+      {/* Colored tint overlay for non-group rectangular/card nodes (including default sticky note tint) */}
+      {!isGroup &&
+        !isVectorShape &&
+        !hasExplicitNoFill &&
+        (customFillColor || palette?.surface || node.shape === "sticky") && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 ${shapeRadiusClass}`}
+            style={{
+              backgroundColor:
+                customFillColor ||
+                palette?.surface ||
+                `var(--canvas-sticky-bg, ${isDark ? "rgba(234,179,8,0.16)" : "rgba(254,249,195,0.88)"})`,
+              opacity: customFillColor ? customFillOpacity : 1,
+            }}
+          />
+        )}
 
       {/* ==================== 1. GROUP NODE ==================== */}
       {node.type === "group" && (
@@ -773,8 +876,9 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
               className="absolute bottom-full left-0 z-[4] mb-1.5 inline-flex max-w-[calc(100%-4.25rem)] items-center overflow-hidden rounded-md px-3 py-0.5 text-[15px] font-medium leading-tight shadow-sm select-none cursor-grab active:cursor-grabbing"
               style={{
                 fontFamily: "var(--app-font-family, inherit)",
-                backgroundColor: palette?.accent || (isDark ? "#475569" : "#64748b"),
-                color: palette?.badgeText || "#ffffff",
+                backgroundColor:
+                  palette?.accent || "var(--canvas-group-badge-bg, hsl(var(--muted-foreground)))",
+                color: palette?.badgeText || "var(--canvas-group-badge-fg, hsl(var(--background)))",
               }}
             >
               <span className="truncate">
@@ -786,11 +890,43 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
       )}
 
       {/* ==================== 2. TEXT / STICKY / SHAPE NODE ==================== */}
-      {node.type === "text" && (
+      {node.type === "text" && (() => {
+        const resolvedTextAlign = node.textAlign || "center";
+        const resolvedVerticalAlign = node.verticalAlign || "middle";
+        const verticalAlignClass =
+          resolvedVerticalAlign === "top"
+            ? "justify-start"
+            : resolvedVerticalAlign === "bottom"
+            ? "justify-end"
+            : "justify-center";
+        const horizontalTextClass =
+          resolvedTextAlign === "left"
+            ? "text-left"
+            : resolvedTextAlign === "right"
+            ? "text-right"
+            : "text-center";
+        const previewAlignClass =
+          resolvedTextAlign === "left"
+            ? "[&_p]:text-left [&_h1]:text-left [&_h2]:text-left [&_h3]:text-left"
+            : resolvedTextAlign === "right"
+            ? "[&_p]:text-right [&_h1]:text-right [&_h2]:text-right [&_h3]:text-right"
+            : "[&_p]:text-center [&_h1]:text-center [&_h2]:text-center [&_h3]:text-center";
+
+        return (
         <div
-          className={`relative flex h-full w-full flex-col overflow-hidden ${
+          data-canvas-text-align={resolvedTextAlign}
+          data-canvas-vertical-align={resolvedVerticalAlign}
+          data-canvas-font-family={node.fontFamily || undefined}
+          data-canvas-text-color={customTextColor || undefined}
+          onMouseDown={(e) => {
+            if (isEditing && e.target !== textareaRef.current) {
+              e.preventDefault();
+              textareaRef.current?.focus();
+            }
+          }}
+          className={`relative flex h-full w-full flex-col overflow-hidden ${verticalAlignClass} ${horizontalTextClass} ${
             isCenteredText
-              ? "items-center justify-center text-center"
+              ? ""
               : node.height <= 72
               ? "px-3.5 py-2.5"
               : "p-3.5"
@@ -801,35 +937,46 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
                   padding: `${shapeTextPadding.top}px ${shapeTextPadding.right}px ${shapeTextPadding.bottom}px ${shapeTextPadding.left}px`,
                 }
               : undefined),
-            fontSize: `${Math.round(13.5 * (node.fontScale || 1))}px`,
-            fontFamily: "var(--editor-font-family, inherit)",
+            fontSize: `${Math.round((settings.editorFontSize ?? 15) * (node.fontScale || 1))}px`,
+            fontFamily: customFontFamilyCss || "var(--editor-font-family, inherit)",
+            ...(customTextColor ? { color: customTextColor } : undefined),
           }}
         >
           {isEditing ? (
-            <textarea
-              ref={textareaRef}
-              autoFocus
-              value={draftValue}
-              onChange={(e) => setDraftValue(e.target.value)}
-              onBlur={() => onCommitEdit(node.id, draftValue)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  onCommitEdit(node.id, draftValue);
-                } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  onCommitEdit(node.id, draftValue);
-                }
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-              placeholder={t("canvas.cardPlaceholder")}
-              className={`h-full w-full resize-none bg-transparent text-foreground placeholder:text-muted-foreground outline-none leading-relaxed select-text ${
-                isCenteredText ? "text-center" : ""
-              }`}
-            />
+            <div className="grid w-full max-h-full overflow-y-auto overflow-x-hidden no-scrollbar">
+              <span
+                aria-hidden="true"
+                className={`invisible col-start-1 row-start-1 whitespace-pre-wrap break-words leading-relaxed ${horizontalTextClass}`}
+              >
+                {draftValue ? (draftValue.endsWith("\n") ? `${draftValue} ` : draftValue) : " "}
+              </span>
+              <textarea
+                ref={textareaRef}
+                autoFocus
+                rows={1}
+                value={draftValue}
+                onChange={(e) => setDraftValue(e.target.value)}
+                onBlur={() => onCommitEdit(node.id, draftValue)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    onCommitEdit(node.id, draftValue);
+                  } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    onCommitEdit(node.id, draftValue);
+                  }
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                placeholder={t("canvas.cardPlaceholder")}
+                style={customTextColor ? { color: customTextColor } : undefined}
+                className={`col-start-1 row-start-1 h-full w-full resize-none overflow-hidden bg-transparent placeholder:text-muted-foreground outline-none leading-relaxed select-text ${
+                  customTextColor ? "" : "text-foreground"
+                } ${horizontalTextClass}`}
+              />
+            </div>
           ) : zoom < 0.28 ? (
             <div className="flex h-full w-full items-center justify-center text-center text-xs font-semibold text-muted-foreground">
               <span className="line-clamp-2">
@@ -839,34 +986,45 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
           ) : (node as CanvasTextNode).text.trim() ? (
             <div
               data-canvas-scrollable="true"
-              className={`w-full overflow-y-auto overflow-x-hidden no-scrollbar pr-1 text-foreground ${
-                isCenteredText ? "max-h-full" : "flex-1 min-h-0"
+              style={customTextColor ? { color: customTextColor } : undefined}
+              className={`max-h-full w-full overflow-y-auto overflow-x-hidden no-scrollbar ${
+                customTextColor ? "[&_p]:text-inherit [&_li]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit" : "text-foreground"
               }`}
             >
               <NoteEditorPreview
                 content={(node as CanvasTextNode).text}
                 format="markdown"
                 fontSize={Math.round((settings.editorFontSize ?? 15) * (node.fontScale || 1))}
+                fontFamily={customFontFamilyCss}
+                textColor={customTextColor || undefined}
                 assetBlobUrlMap={assetBlobUrlMap}
                 variant="card"
                 scrollable={false}
                 onOpenWikilink={onOpenWikilink}
                 onOpenWebUrl={onOpenWebUrl}
-                className={
-                  isCenteredText
-                    ? "[&_p]:text-center [&_h1]:text-center [&_h2]:text-center [&_h3]:text-center"
-                    : undefined
+                onToggleTaskCheckbox={
+                  readOnly
+                    ? undefined
+                    : (taskIndex, checked) => {
+                        const currentText = (nodeRef.current as CanvasTextNode).text || "";
+                        const nextText = toggleMarkdownTaskAtIndex(currentText, taskIndex, checked);
+                        if (nextText !== currentText) {
+                          onCommitEdit(node.id, nextText);
+                        }
+                      }
                 }
+                className={`[&_.ProseMirror]:!min-h-0 ${previewAlignClass}`}
               />
             </div>
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground/70">
+            <div className={`w-full text-xs text-muted-foreground/70 ${horizontalTextClass}`}>
               {readOnly ? t("canvas.emptyCard") : t("canvas.doubleClickToEdit")}
             </div>
           )}
 
           {!isEditing && zoom >= 0.25 && (onZoomToNode || !readOnly) && (
             <div
+              data-canvas-card-actions="true"
               className={`absolute right-2 top-2 z-[7] flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm transition-opacity duration-150 ${
                 isSelected
                   ? "opacity-100"
@@ -898,7 +1056,8 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ==================== 3. FILE / NOTE / MEDIA / PDF / CANVAS NODE ==================== */}
       {node.type === "file" && (
@@ -982,21 +1141,42 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
                     }
                   }}
                   onDoubleClick={(e) => e.stopPropagation()}
-                  className="flex h-full w-full items-center justify-center overflow-hidden bg-black/90"
+                  className={`flex h-full w-full items-center justify-center overflow-hidden transition-colors duration-200 ${
+                    canvasVideoReady ? "bg-black/90" : "bg-transparent"
+                  }`}
                 >
                   <VideoPlayer
                     src={resolvedMediaSrc}
                     title={fileCardRawName}
+                    fileSize={matchedNote?.fileSize}
+                    formatLabel={fileFormatLabel}
                     fitContainer
+                    onReady={() => setCanvasVideoReady(true)}
                     onViewFull={onOpenMediaLightbox ? handleOpenFullscreenLightbox : undefined}
                     onError={recoverFailedMedia}
                     className="h-full w-full max-h-full max-w-full !rounded-none !border-0 !shadow-none"
                   />
                 </div>
               ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-muted/25 px-3 text-center text-muted-foreground">
-                  <Film className={`h-6 w-6 opacity-65 shrink-0 ${mediaLoading ? "animate-pulse" : ""}`} />
-                  <span className="text-[11px] opacity-75">{fileFormatLabel}</span>
+                <div
+                  data-video-loading-placeholder={mediaLoading ? "true" : undefined}
+                  className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted/25 px-3 text-center text-muted-foreground select-none"
+                >
+                  {headerNoteDescriptor ? (
+                    <NoteIcon
+                      note={headerNoteDescriptor}
+                      className={`h-7 w-7 opacity-75 shrink-0 ${mediaLoading ? "animate-pulse" : ""}`}
+                      alwaysShow
+                    />
+                  ) : (
+                    <Film className={`h-7 w-7 opacity-75 shrink-0 ${mediaLoading ? "animate-pulse" : ""}`} />
+                  )}
+                  <span className="max-w-full truncate text-[11px] font-medium">
+                    {fileCardDisplayName}
+                  </span>
+                  <span className="max-w-full truncate text-[10px] opacity-75">
+                    {fileFormatLabel}
+                  </span>
                 </div>
               )
             ) : resolvedKind === "pdf" ? (
@@ -1161,7 +1341,10 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
               : "opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto"
           }`}
         >
-          <div className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm">
+          <div
+            data-canvas-card-actions="true"
+            className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm"
+          >
             {onZoomToNode && (
               <CanvasCardZoomButton label={t("canvas.zoomToSelection")} onClick={handleZoomToThisNode} />
             )}
@@ -1284,10 +1467,11 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
             className={`group/port absolute z-[5] flex items-center justify-center rounded-full cursor-crosshair focus:outline-none ${port.className}`}
           >
             <span
+              data-canvas-connector-port="true"
               className={`h-4 w-4 rounded-full border-2 shadow-sm transition-all duration-150 ${
                 isConnectTargetActive
-                  ? "opacity-100 scale-110 border-card bg-primary"
-                  : "opacity-0 scale-75 border-primary bg-card group-hover/port:opacity-100 group-hover/port:scale-110 group-hover/port:border-card group-hover/port:bg-primary group-focus-visible/port:opacity-100 group-focus-visible/port:scale-100"
+                  ? "opacity-100 scale-110 border-background bg-primary"
+                  : "opacity-0 scale-75 border-primary bg-background group-hover/port:opacity-100 group-hover/port:scale-110 group-hover/port:border-background group-hover/port:bg-primary group-focus-visible/port:opacity-100 group-focus-visible/port:scale-100"
               }`}
             />
           </button>

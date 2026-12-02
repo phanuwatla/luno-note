@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   EMOJI_CATEGORIES,
@@ -9,10 +8,20 @@ import {
   LUCIDE_ICON_CATEGORIES,
   TABLER_ICON_CATEGORIES,
   PHOSPHOR_ICON_CATEGORIES,
+  PHOSPHOR_DUOTONE_ICON_CATEGORIES,
+  REMIX_ICON_CATEGORIES,
+  ICONOIR_ICON_CATEGORIES,
+  formatCustomIconName,
   renderCustomIcon,
+  type IconCategoryGroup,
+  type IconPackId,
 } from "@/lib/iconPacks";
 import { Search, X, Check, Trash2, Smile, Palette, ChevronLeft, ChevronRight } from "lucide-react";
-import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { AppTabs } from "@/components/shared/AppTabs";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
+import { getContrastTextClass } from "@/lib/colorContrast";
 import { useTranslation } from "@/hooks/useTranslation";
 
 interface IconPickerDialogProps {
@@ -25,7 +34,67 @@ interface IconPickerDialogProps {
   onRemoveIcon?: () => void;
 }
 
-type TabKey = "emoji" | "lucide" | "tabler" | "phosphor";
+type TabKey = "emoji" | IconPackId;
+
+interface VectorPackTabConfig {
+  id: IconPackId;
+  label: string;
+  prefix: string;
+  categories: IconCategoryGroup[];
+  formatDisplayName?: (rawName: string) => string;
+}
+
+const VECTOR_PACK_TABS: VectorPackTabConfig[] = [
+  {
+    id: "lucide",
+    label: "Lucide",
+    prefix: "lucide",
+    categories: LUCIDE_ICON_CATEGORIES,
+  },
+  {
+    id: "tabler",
+    label: "Tabler",
+    prefix: "tabler",
+    categories: TABLER_ICON_CATEGORIES,
+    formatDisplayName: (name) => name.replace(/^Icon(?=[A-Z])/, ""),
+  },
+  {
+    id: "phosphor",
+    label: "Phosphor",
+    prefix: "ph",
+    categories: PHOSPHOR_ICON_CATEGORIES,
+  },
+  {
+    id: "phosphor-duotone",
+    label: "Duotone",
+    prefix: "ph-duotone",
+    categories: PHOSPHOR_DUOTONE_ICON_CATEGORIES,
+  },
+  {
+    id: "remix",
+    label: "Remix",
+    prefix: "remix",
+    categories: REMIX_ICON_CATEGORIES,
+    formatDisplayName: (name) => name.replace(/^Ri(?=[A-Z])/, "").replace(/Line$/, ""),
+  },
+  {
+    id: "iconoir",
+    label: "Iconoir",
+    prefix: "iconoir",
+    categories: ICONOIR_ICON_CATEGORIES,
+  },
+];
+
+function resolveInitialTab(icon?: string): TabKey {
+  if (!icon) return "emoji";
+  if (icon.startsWith("lucide:")) return "lucide";
+  if (icon.startsWith("tabler:")) return "tabler";
+  if (icon.startsWith("ph-duotone:") || icon.startsWith("phosphor-duotone:")) return "phosphor-duotone";
+  if (icon.startsWith("ph:") || icon.startsWith("phosphor:")) return "phosphor";
+  if (icon.startsWith("remix:")) return "remix";
+  if (icon.startsWith("iconoir:")) return "iconoir";
+  return "emoji";
+}
 
 export default function IconPickerDialog({
   open,
@@ -66,6 +135,7 @@ export default function IconPickerDialog({
     if (open) {
       setSelectedIcon(initialIcon || "");
       setSelectedColor(initialColor || "");
+      setActiveTab(resolveInitialTab(initialIcon));
       setSearchQuery("");
 
       const foundIdx = allColorItems.findIndex((item) => {
@@ -107,62 +177,37 @@ export default function IconPickerDialog({
     }).filter((cat) => cat.emojis.length > 0);
   }, [searchQuery, t]);
 
-  // Filtered Lucide Categories
-  const filteredLucideCategories = useMemo(() => {
+  const activeVectorPack = useMemo(
+    () => VECTOR_PACK_TABS.find((pack) => pack.id === activeTab) || null,
+    [activeTab]
+  );
+
+  // Filtered Vector Categories for the active icon pack tab
+  const filteredVectorCategories = useMemo(() => {
+    if (!activeVectorPack) return [];
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return LUCIDE_ICON_CATEGORIES;
+    if (!q) return activeVectorPack.categories;
 
-    return LUCIDE_ICON_CATEGORIES.map((cat) => {
-      const isCatMatch = cat.nameEn.toLowerCase().includes(q) || t(cat.nameKey).toLowerCase().includes(q);
-      return {
-        ...cat,
-        items: cat.items.filter(
-          (item) =>
-            isCatMatch ||
-            item.name.toLowerCase().includes(q) ||
-            item.tags.some((tag) => tag.toLowerCase().includes(q))
-        ),
-      };
-    }).filter((cat) => cat.items.length > 0);
-  }, [searchQuery, t]);
-
-  // Filtered Tabler Categories
-  const filteredTablerCategories = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return TABLER_ICON_CATEGORIES;
-
-    return TABLER_ICON_CATEGORIES.map((cat) => {
-      const isCatMatch = cat.nameEn.toLowerCase().includes(q) || t(cat.nameKey).toLowerCase().includes(q);
-      return {
-        ...cat,
-        items: cat.items.filter(
-          (item) =>
-            isCatMatch ||
-            item.name.toLowerCase().includes(q) ||
-            item.tags.some((tag) => tag.toLowerCase().includes(q))
-        ),
-      };
-    }).filter((cat) => cat.items.length > 0);
-  }, [searchQuery, t]);
-
-  // Filtered Phosphor Categories
-  const filteredPhosphorCategories = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return PHOSPHOR_ICON_CATEGORIES;
-
-    return PHOSPHOR_ICON_CATEGORIES.map((cat) => {
-      const isCatMatch = cat.nameEn.toLowerCase().includes(q) || t(cat.nameKey).toLowerCase().includes(q);
-      return {
-        ...cat,
-        items: cat.items.filter(
-          (item) =>
-            isCatMatch ||
-            item.name.toLowerCase().includes(q) ||
-            item.tags.some((tag) => tag.toLowerCase().includes(q))
-        ),
-      };
-    }).filter((cat) => cat.items.length > 0);
-  }, [searchQuery, t]);
+    return activeVectorPack.categories
+      .map((cat) => {
+        const isCatMatch = cat.nameEn.toLowerCase().includes(q) || t(cat.nameKey).toLowerCase().includes(q);
+        return {
+          ...cat,
+          items: cat.items.filter((item) => {
+            const displayName = activeVectorPack.formatDisplayName
+              ? activeVectorPack.formatDisplayName(item.name)
+              : item.name;
+            return (
+              isCatMatch ||
+              item.name.toLowerCase().includes(q) ||
+              displayName.toLowerCase().includes(q) ||
+              item.tags.some((tag) => tag.toLowerCase().includes(q))
+            );
+          }),
+        };
+      })
+      .filter((cat) => cat.items.length > 0);
+  }, [activeVectorPack, searchQuery, t]);
 
   const handleApply = () => {
     if (selectedIcon) {
@@ -184,8 +229,7 @@ export default function IconPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px] p-4 gap-3 rounded-2xl bg-card border-border/80 shadow-2xl">
-        <TooltipProvider delayDuration={200}>
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-[520px] p-4 gap-3 rounded-2xl bg-card border-border/80 shadow-2xl">
           <DialogHeader className="p-0 pb-1">
             <DialogTitle className="text-lg font-semibold leading-none tracking-tight">
               {title || t("iconPicker.title")}
@@ -193,7 +237,7 @@ export default function IconPickerDialog({
           </DialogHeader>
 
           {/* Selected Preview Banner & Color Palette */}
-          <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
+          <div className="rounded-xl border border-border bg-muted/40 p-3 space-y-2.5">
             <div className="flex items-center gap-3">
               <div
                 className="w-10 h-10 rounded-xl border border-border/60 bg-background flex items-center justify-center shadow-sm text-lg transition-all shrink-0"
@@ -202,12 +246,12 @@ export default function IconPickerDialog({
                 {selectedIcon ? (
                   renderCustomIcon(selectedIcon, "w-5 h-5", { color: isEmojiMode ? undefined : (selectedColor || undefined) })
                 ) : (
-                  <Smile className="w-5 h-5 text-muted-foreground/50" />
+                  <Smile className="w-5 h-5 text-muted-foreground/70" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-foreground truncate">
-                  {selectedIcon ? selectedIcon.replace(/^(emoji|lucide|tabler|ph):/, "") : t("iconPicker.noIconSelected")}
+                  {selectedIcon ? formatCustomIconName(selectedIcon) : t("iconPicker.noIconSelected")}
                 </p>
                 <p className="text-[10.5px] text-muted-foreground">
                   {isEmojiMode
@@ -226,7 +270,7 @@ export default function IconPickerDialog({
                     type="button"
                     onClick={() => setColorPage((p) => Math.max(0, p - 1))}
                     disabled={colorPage === 0}
-                    className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-20 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
+                    className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
                     aria-label={t("uiMisc.previousColorPage")}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -245,6 +289,7 @@ export default function IconPickerDialog({
                             <TooltipTrigger asChild>
                               <button
                                 type="button"
+                                aria-label={label}
                                 onClick={() => setSelectedColor(item.color)}
                                 className={`w-5 h-5 rounded-full border transition-all cursor-pointer shrink-0 flex items-center justify-center relative ${
                                   isSelected
@@ -252,11 +297,11 @@ export default function IconPickerDialog({
                                     : "opacity-80 hover:opacity-100 hover:scale-105 hover:border-primary"
                                 }`}
                                 style={{
-                                  backgroundColor: item.color || "var(--foreground)",
-                                  borderColor: item.color ? "transparent" : "var(--border)",
+                                  backgroundColor: item.color || "hsl(var(--foreground))",
+                                  borderColor: item.color ? "transparent" : "hsl(var(--border))",
                                 }}
                               >
-                                {isSelected && <Check className="w-3 h-3 text-white drop-shadow-sm" />}
+                                {isSelected && <Check className={`w-3 h-3 ${getContrastTextClass(item.color || "#111827")} drop-shadow-sm`} />}
                               </button>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="text-xs">
@@ -281,6 +326,7 @@ export default function IconPickerDialog({
                               <PopoverTrigger asChild>
                                 <button
                                   type="button"
+                                  aria-label={t("settings.themeCustom")}
                                   style={{
                                     backgroundColor: isCustomSelected ? selectedColor : undefined,
                                     backgroundImage: !isCustomSelected
@@ -293,7 +339,7 @@ export default function IconPickerDialog({
                                       : "opacity-80 hover:opacity-100 hover:scale-105"
                                   }`}
                                 >
-                                  <Palette className="w-2.5 h-2.5 text-white drop-shadow-md" />
+                                  <Palette className={`w-2.5 h-2.5 ${isCustomSelected ? getContrastTextClass(selectedColor) : "text-white"} drop-shadow-md`} />
                                 </button>
                               </PopoverTrigger>
                             </TooltipTrigger>
@@ -303,77 +349,33 @@ export default function IconPickerDialog({
                           </Tooltip>
                           <PopoverContent
                             align="start"
-                            className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
+                            className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md z-[60]"
                           >
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                  <Palette className="w-3.5 h-3.5 text-primary" />
-                                  {t("settings.customAccentColor")}
-                                </span>
-                                <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                                  {selectedColor || "#26A295"}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                                  <input
-                                    type="color"
-                                    value={
-                                      selectedColor && /^#[0-9A-Fa-f]{6}$/.test(selectedColor)
-                                        ? selectedColor
-                                        : "#26A295"
-                                    }
-                                    onChange={(e) => setSelectedColor(e.target.value)}
-                                    className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                                  />
-                                </div>
-                                <Input
-                                  value={selectedColor || "#26A295"}
-                                  onChange={(e) => setSelectedColor(e.target.value)}
-                                  placeholder="#26A295"
-                                  className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                                  maxLength={7}
-                                />
-                              </div>
-
-                              <div>
-                                <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                                  {t("settings.quickPresets")}
-                                </span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {[
-                                    "#26A295",
-                                    "#0ea5e9",
-                                    "#3b82f6",
-                                    "#6366f1",
-                                    "#8b5cf6",
-                                    "#d946ef",
-                                    "#ec4899",
-                                    "#f43f5e",
-                                    "#f97316",
-                                    "#eab308",
-                                    "#84cc16",
-                                    "#10b981",
-                                    "#14b8a6",
-                                    "#64748b",
-                                  ].map((color) => (
-                                    <button
-                                      key={color}
-                                      type="button"
-                                      style={{ backgroundColor: color }}
-                                      onClick={() => setSelectedColor(color)}
-                                      className={`h-5 w-5 rounded-full transition-transform cursor-pointer ${
-                                        selectedColor?.toLowerCase() === color.toLowerCase()
-                                          ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                          : "hover:scale-110 opacity-85 hover:opacity-100"
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-                              </div>
-
+                            <ColorPickerPanel
+                              title={t("settings.customAccentColor")}
+                              value={selectedColor || "#26A295"}
+                              fallbackColor="#26A295"
+                              commitMode="throttled"
+                              throttleMs={64}
+                              onChange={(hex) => setSelectedColor(hex)}
+                              presets={[
+                                "#26A295",
+                                "#0ea5e9",
+                                "#3b82f6",
+                                "#6366f1",
+                                "#8b5cf6",
+                                "#d946ef",
+                                "#ec4899",
+                                "#f43f5e",
+                                "#f97316",
+                                "#eab308",
+                                "#84cc16",
+                                "#10b981",
+                                "#14b8a6",
+                                "#64748b",
+                              ]}
+                              showPresetsLabel
+                            >
                               <div className="pt-2.5 border-t border-border/40">
                                 <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
                                   {t("settings.previewExample")}
@@ -384,7 +386,7 @@ export default function IconPickerDialog({
                                     style={{ color: selectedColor || "inherit" }}
                                   >
                                     {selectedIcon ? (
-                                      renderCustomIcon(selectedIcon, "w-4 h-4", {
+                                      renderCustomIcon(selectedIcon, "w-5 h-5", {
                                         color: selectedColor || undefined,
                                       })
                                     ) : (
@@ -393,14 +395,14 @@ export default function IconPickerDialog({
                                     <span>{t("settings.previewAccentText")}</span>
                                   </span>
                                   <span
-                                    className="px-2 py-0.5 rounded-lg text-[10px] font-medium text-white shadow-sm transition-colors"
+                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-medium shadow-sm transition-colors ${getContrastTextClass(selectedColor || "#26A295")}`}
                                     style={{ backgroundColor: selectedColor || "#26A295" }}
                                   >
                                     {t("settings.previewActive")}
                                   </span>
                                 </div>
                               </div>
-                            </div>
+                            </ColorPickerPanel>
                           </PopoverContent>
                         </Popover>
                       );
@@ -412,7 +414,7 @@ export default function IconPickerDialog({
                     type="button"
                     onClick={() => setColorPage((p) => Math.min(totalColorPages - 1, p + 1))}
                     disabled={colorPage === totalColorPages - 1}
-                    className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-20 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
+                    className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-35 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
                     aria-label={t("uiMisc.nextColorPage")}
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -444,6 +446,7 @@ export default function IconPickerDialog({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <input
               type="text"
+              aria-label={t("iconPicker.searchPlaceholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -453,11 +456,12 @@ export default function IconPickerDialog({
                 }
               }}
               placeholder={t("iconPicker.searchPlaceholder")}
-              className="w-full rounded-xl border border-border bg-background pl-9 pr-8 py-2 text-sm text-foreground outline-none focus:border-primary transition-colors min-w-0"
+              className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-8 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors min-w-0"
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label={t("home.clearSearch")}
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
               >
@@ -466,62 +470,50 @@ export default function IconPickerDialog({
             )}
           </div>
 
-          {/* Segmented Pill Toggle Switcher */}
-          <div className="flex rounded-xl bg-muted/60 p-1 text-xs font-semibold select-none border border-border/40 min-w-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab("emoji")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.98] cursor-pointer min-w-0 ${
-                activeTab === "emoji"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              😊 <span className="truncate">{t("iconPicker.tabEmoji")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("lucide")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
-                activeTab === "lucide"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span className="truncate">Lucide</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("tabler")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
-                activeTab === "tabler"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span className="truncate">Tabler</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("phosphor")}
-              className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
-                activeTab === "phosphor"
-                  ? "bg-background text-foreground shadow-sm font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span className="truncate">Phosphor</span>
-            </button>
-          </div>
+          {/* Icon Pack Tabs (Underline Style for >= 4 tabs) */}
+          <AppTabs
+            variant="underline"
+            size="sm"
+            fit="scroll"
+            ariaLabel={title || t("iconPicker.title")}
+            value={activeTab}
+            onValueChange={setActiveTab}
+            layoutId="iconPickerTab"
+            items={[
+              {
+                id: "emoji" as const,
+                icon: <span aria-hidden="true">😊</span>,
+                label: t("iconPicker.tabEmoji"),
+              },
+              ...VECTOR_PACK_TABS.map((packTab) => ({
+                id: packTab.id,
+                label: packTab.label,
+              })),
+            ]}
+          />
 
           {/* Scrollable Icon Grid Container */}
-          <div className="max-h-[260px] min-h-[160px] overflow-y-auto rounded-xl border border-border bg-muted/10 p-2.5 min-w-0">
+          <div
+            className={`max-h-[252px] min-h-[152px] overflow-y-auto rounded-xl border border-border bg-muted/30 p-2.5 min-w-0 ${
+              (activeTab === "emoji" && filteredEmojiCategories.length === 0) ||
+              (Boolean(activeVectorPack) && filteredVectorCategories.length === 0)
+                ? "flex flex-col"
+                : ""
+            }`}
+          >
             {activeTab === "emoji" && (
-              <div className="space-y-4">
+              filteredEmojiCategories.length === 0 ? (
+                <EmptyState
+                  variant="compact"
+                  icon={<Search />}
+                  title={t("iconPicker.noMatchingIcons")}
+                />
+              ) : (
+              <div className="space-y-3">
                 {filteredEmojiCategories.map((cat, idx) => (
-                  <div key={idx} className="space-y-1.5">
+                  <div key={idx} className="space-y-1">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      {t(cat.nameKey) || cat.nameEn}
+                      {t(cat.nameKey)}
                     </span>
                     <div className="grid grid-cols-8 gap-1.5">
                       {cat.emojis.map((emoji) => {
@@ -532,6 +524,7 @@ export default function IconPickerDialog({
                             <TooltipTrigger asChild>
                               <button
                                 type="button"
+                                aria-label={emoji}
                                 onClick={() => {
                                   setSelectedIcon(iconId);
                                   setSelectedColor("");
@@ -554,82 +547,46 @@ export default function IconPickerDialog({
                     </div>
                   </div>
                 ))}
-                {filteredEmojiCategories.length === 0 && (
-                  <div className="py-12 text-center text-xs text-muted-foreground">
-                    {t("iconPicker.noMatchingIcons")}
-                  </div>
-                )}
               </div>
+              )
             )}
 
-            {activeTab === "lucide" && (
-              <div className="space-y-4">
-                {filteredLucideCategories.map((cat, idx) => (
-                  <div key={idx} className="space-y-1.5">
+            {activeVectorPack && (
+              filteredVectorCategories.length === 0 ? (
+                <EmptyState
+                  variant="compact"
+                  icon={<Search />}
+                  title={t("iconPicker.noMatchingIcons")}
+                />
+              ) : (
+              <div className="space-y-3">
+                {filteredVectorCategories.map((cat, idx) => (
+                  <div key={idx} className="space-y-1">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      {t(cat.nameKey) || cat.nameEn}
+                      {t(cat.nameKey)}
                     </span>
                     <div className="grid grid-cols-6 gap-2">
                       {cat.items.map((item) => {
-                        const iconId = `lucide:${item.name}`;
+                        const iconId = `${activeVectorPack.prefix}:${item.name}`;
+                        const altIconId =
+                          activeVectorPack.id === "phosphor"
+                            ? `phosphor:${item.name}`
+                            : activeVectorPack.id === "phosphor-duotone"
+                            ? `phosphor-duotone:${item.name}`
+                            : null;
                         const IconComp = item.icon;
-                        const isSelected = selectedIcon === iconId;
+                        const isSelected = selectedIcon === iconId || (altIconId !== null && selectedIcon === altIconId);
+                        const displayName = activeVectorPack.formatDisplayName
+                          ? activeVectorPack.formatDisplayName(item.name)
+                          : item.name;
                         return (
                           <Tooltip key={item.name}>
                             <TooltipTrigger asChild>
                               <button
                                 type="button"
+                                aria-label={displayName}
                                 onClick={() => setSelectedIcon(iconId)}
-                                className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all duration-150 cursor-pointer min-h-[58px] ${
-                                  isSelected
-                                    ? "bg-primary/20 border-primary text-primary font-semibold shadow-sm"
-                                    : "border-border/60 bg-card hover:border-primary hover:bg-primary/10 text-muted-foreground hover:text-foreground"
-                                }`}
-                              >
-                                <IconComp
-                                  className="w-5 h-5 mb-1 shrink-0"
-                                  style={{ color: isSelected && selectedColor ? selectedColor : undefined }}
-                                />
-                                <span className="text-[10px] truncate max-w-full leading-tight">{item.name}</span>
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="text-xs">
-                              {item.name}
-                            </TooltipContent>
-                          </Tooltip>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-                {filteredLucideCategories.length === 0 && (
-                  <div className="py-12 text-center text-xs text-muted-foreground">
-                    {t("iconPicker.noMatchingIcons")}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === "tabler" && (
-              <div className="space-y-4">
-                {filteredTablerCategories.map((cat, idx) => (
-                  <div key={idx} className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      {t(cat.nameKey) || cat.nameEn}
-                    </span>
-                    <div className="grid grid-cols-6 gap-2">
-                      {cat.items.map((item) => {
-                        const iconId = `tabler:${item.name}`;
-                        const IconComp = item.icon;
-                        const isSelected = selectedIcon === iconId;
-                        const displayName = item.name.replace(/^Icon/, "");
-                        return (
-                          <Tooltip key={item.name}>
-                            <TooltipTrigger asChild>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedIcon(iconId)}
-                                className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all duration-150 cursor-pointer min-h-[58px] ${
+                                className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all duration-150 cursor-pointer min-h-[56px] ${
                                   isSelected
                                     ? "bg-primary/20 border-primary text-primary font-semibold shadow-sm"
                                     : "border-border/60 bg-card hover:border-primary hover:bg-primary/10 text-muted-foreground hover:text-foreground"
@@ -651,63 +608,10 @@ export default function IconPickerDialog({
                     </div>
                   </div>
                 ))}
-                {filteredTablerCategories.length === 0 && (
-                  <div className="py-12 text-center text-xs text-muted-foreground">
-                    {t("iconPicker.noMatchingIcons")}
-                  </div>
-                )}
               </div>
-            )}
-
-            {activeTab === "phosphor" && (
-              <div className="space-y-4">
-                {filteredPhosphorCategories.map((cat, idx) => (
-                  <div key={idx} className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      {t(cat.nameKey) || cat.nameEn}
-                    </span>
-                    <div className="grid grid-cols-6 gap-2">
-                      {cat.items.map((item) => {
-                        const iconId = `ph:${item.name}`;
-                        const IconComp = item.icon;
-                        const isSelected = selectedIcon === iconId;
-                        return (
-                          <Tooltip key={item.name}>
-                            <TooltipTrigger asChild>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedIcon(iconId)}
-                                className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all duration-150 cursor-pointer min-h-[58px] ${
-                                  isSelected
-                                    ? "bg-primary/20 border-primary text-primary font-semibold shadow-sm"
-                                    : "border-border/60 bg-card hover:border-primary hover:bg-primary/10 text-muted-foreground hover:text-foreground"
-                                }`}
-                              >
-                                <IconComp
-                                  className="w-5 h-5 mb-1 shrink-0"
-                                  style={{ color: isSelected && selectedColor ? selectedColor : undefined }}
-                                />
-                                <span className="text-[10px] truncate max-w-full leading-tight">{item.name}</span>
-                              </button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="text-xs">
-                              {item.name}
-                            </TooltipContent>
-                          </Tooltip>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-                {filteredPhosphorCategories.length === 0 && (
-                  <div className="py-12 text-center text-xs text-muted-foreground">
-                    {t("iconPicker.noMatchingIcons")}
-                  </div>
-                )}
-              </div>
+              )
             )}
           </div>
-        </TooltipProvider>
 
         {/* Standard Modal Footer */}
         <DialogFooter className="gap-2 sm:justify-between pt-1">

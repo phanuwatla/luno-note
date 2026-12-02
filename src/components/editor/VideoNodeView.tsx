@@ -3,7 +3,7 @@ import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { NodeViewWrapper, NodeViewProps } from "@tiptap/react";
 import { VideoOff, Maximize2, RotateCcw, X, Trash2, Link as LinkIcon } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -117,6 +117,16 @@ export function sanitizeVideoRelPath(raw: string): string {
   return clean;
 }
 
+function getInitialCachedVideoSrc(src?: string, dataRelativeSrc?: string): string | null {
+  if (src && /^(https?:|data:|blob:)/i.test(src)) return null;
+  const rawCandidate = (!/^(https?:|data:|blob:)/i.test(src || "") ? src : null) || dataRelativeSrc;
+  if (!rawCandidate) return null;
+  const cleanRel = sanitizeVideoRelPath(rawCandidate);
+  if (!cleanRel || /^(https?:|data:)/i.test(cleanRel)) return null;
+  const cached = videoLocalCache.get(cleanRel);
+  return cached && !cached.startsWith("luno-asset:") ? cached : null;
+}
+
 const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
   node,
   updateAttributes,
@@ -141,7 +151,18 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [hasError, setHasError] = useState(false);
-  const [localResolvedSrc, setLocalResolvedSrc] = useState<string | null>(null);
+  const [localResolvedSrc, setLocalResolvedSrc] = useState<string | null>(() =>
+    getInitialCachedVideoSrc(src, dataRelativeSrc)
+  );
+  const [isResolvingLocal, setIsResolvingLocal] = useState<boolean>(() => {
+    if (src && /^(https?:|data:|blob:)/i.test(src)) return false;
+    const rawCandidate = (!/^(https?:|data:|blob:)/i.test(src) ? src : null) || dataRelativeSrc;
+    if (!rawCandidate) return false;
+    const cleanRel = sanitizeVideoRelPath(rawCandidate);
+    if (!cleanRel || /^(https?:|data:)/i.test(cleanRel)) return false;
+    const cached = videoLocalCache.get(cleanRel);
+    return !(cached && !cached.startsWith("luno-asset:"));
+  });
   const [isResizing, setIsResizing] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -162,18 +183,21 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
     // If src is already a valid blob:, data:, or http(s): URL
     if (src && /^(https?:|data:|blob:)/i.test(src)) {
       setLocalResolvedSrc(null);
+      setIsResolvingLocal(false);
       return;
     }
 
     const rawCandidate = (!/^(https?:|data:|blob:)/i.test(src) ? src : null) || dataRelativeSrc;
     if (!rawCandidate) {
       setLocalResolvedSrc(null);
+      setIsResolvingLocal(false);
       return;
     }
 
     const cleanRel = sanitizeVideoRelPath(rawCandidate);
     if (!cleanRel || /^(https?:|data:)/i.test(cleanRel)) {
       setLocalResolvedSrc(null);
+      setIsResolvingLocal(false);
       return;
     }
 
@@ -181,18 +205,25 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
     if (cached && !cached.startsWith("luno-asset:")) {
       setLocalResolvedSrc(cached);
       setHasError(false);
+      setIsResolvingLocal(false);
       return;
     }
 
     let isCancelled = false;
+    setIsResolvingLocal(true);
     const resolveLocal = async () => {
       try {
         const inFlight = pendingVideoResolutions.get(cleanRel);
         if (inFlight) {
           const res = await inFlight;
-          if (!isCancelled && res) {
-            setLocalResolvedSrc(res);
-            setHasError(false);
+          if (!isCancelled) {
+            if (res) {
+              setLocalResolvedSrc(res);
+              setHasError(false);
+            } else {
+              setHasError(true);
+            }
+            setIsResolvingLocal(false);
           }
           return;
         }
@@ -256,6 +287,7 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
         if (!isCancelled && resolved) {
           setLocalResolvedSrc(resolved);
           setHasError(false);
+          setIsResolvingLocal(false);
           return;
         }
       } catch (err) {
@@ -264,6 +296,7 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
         pendingVideoResolutions.delete(cleanRel);
       }
       if (!isCancelled) {
+        setIsResolvingLocal(false);
         setHasError(true);
       }
     };
@@ -424,12 +457,14 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
       >
         <ContextMenu>
           <ContextMenuTrigger asChild onContextMenu={handleContextMenu}>
-            <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full transition-all duration-150 ${
+            <div
+              style={{ fontFamily: "var(--app-font-family, sans-serif)" }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full transition-all duration-150 ${
               selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
             }`}>
               <VideoOff className="w-3.5 h-3.5 opacity-60 shrink-0" />
               <span className="truncate max-w-[280px]">
-                {displayTitle || fileName || t("editor.videoLoadError") || "Video could not be loaded"}
+                {displayTitle || fileName || t("editor.videoLoadError")}
               </span>
             </div>
           </ContextMenuTrigger>
@@ -507,11 +542,12 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
         }}
       >
         <VideoPlayer
-          src={displaySrc}
+          src={isResolvingLocal ? "" : displaySrc}
           title={displayTitle}
           noteId={currentTabId}
           instanceId={instanceId}
           width={currentWidth}
+          isLoading={isResolvingLocal}
           dataRelativeSrc={dataRelativeSrc}
           onDelete={deleteNode}
           onResetSize={handleResetSize}
@@ -526,7 +562,7 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
         {isResizing && currentWidth && (
           <div
             style={{ fontFamily: "var(--app-font-family, sans-serif)" }}
-            className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-background/90 text-foreground border border-border text-[11px] font-semibold shadow-sm backdrop-blur-sm z-40 pointer-events-none"
+            className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-background/90 text-foreground border border-border text-[11px] font-semibold shadow-sm backdrop-blur-sm z-30 pointer-events-none"
           >
             {currentWidth}px
           </div>
@@ -534,81 +570,77 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
 
         {/* Hover Action Bar: Top Right */}
         {(isHovered || selected) && !isResizing && !isThisVideoInPip && (
-          <div className="absolute top-2 right-2 flex items-center gap-1.5 z-40 animate-in fade-in-0 duration-150">
+          <div className="absolute top-2 right-2 flex items-center gap-1.5 z-30 animate-in fade-in-0 duration-150">
             {/* Fullscreen Lightbox Preview Button */}
-            <TooltipProvider delayDuration={150}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    containerRef.current?.querySelector("video")?.pause();
+                    setIsPreviewOpen(true);
+                  }}
+                  className="p-1.5 rounded-lg bg-background/90 text-muted-foreground hover:text-foreground border border-border/80 shadow-sm backdrop-blur-sm transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="left">
+                {t("editor.videoViewFull")}
+              </TooltipContent>
+            </Tooltip>
+
+            {/* Reset Size Button (Shown if resized) */}
+            {currentWidth && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      containerRef.current?.querySelector("video")?.pause();
-                      setIsPreviewOpen(true);
-                    }}
+                    onClick={handleResetSize}
                     className="p-1.5 rounded-lg bg-background/90 text-muted-foreground hover:text-foreground border border-border/80 shadow-sm backdrop-blur-sm transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="left">
-                  {t("editor.videoViewFull")}
+                  {t("editor.videoResetSize")}
                 </TooltipContent>
               </Tooltip>
-
-              {/* Reset Size Button (Shown if resized) */}
-              {currentWidth && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={handleResetSize}
-                      className="p-1.5 rounded-lg bg-background/90 text-muted-foreground hover:text-foreground border border-border/80 shadow-sm backdrop-blur-sm transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="left">
-                    {t("editor.videoResetSize")}
-                  </TooltipContent>
-                </Tooltip>
-              )}
-            </TooltipProvider>
+            )}
           </div>
         )}
 
         {/* Resize Handle: Bottom Right */}
         {(isHovered || selected || isResizing) && (
-          <TooltipProvider delayDuration={150}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div
-                  onPointerDown={handlePointerDown}
-                  className={`absolute bottom-2 right-2 w-5 h-5 flex items-center justify-center rounded bg-background/90 text-muted-foreground hover:text-foreground border border-border shadow-sm cursor-nwse-resize z-40 backdrop-blur-sm transition-transform ${
-                    isResizing ? "scale-110 text-primary border-primary" : "hover:scale-105"
-                  }`}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div
+                onPointerDown={handlePointerDown}
+                className={`absolute bottom-2 right-2 w-5 h-5 flex items-center justify-center rounded bg-background/90 text-muted-foreground hover:text-foreground border border-border shadow-sm cursor-nwse-resize z-40 backdrop-blur-sm transition-transform ${
+                  isResizing ? "scale-110 text-primary border-primary" : "hover:scale-105"
+                }`}
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-3 h-3"
                 >
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="w-3 h-3"
-                  >
-                    <path d="M5 13h6a2 2 0 0 0 2-2V5" />
-                  </svg>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                {t("editor.videoResizeTooltip")}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+                  <path d="M5 13h6a2 2 0 0 0 2-2V5" />
+                </svg>
+              </div>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {t("editor.videoResizeTooltip")}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
 
@@ -620,10 +652,11 @@ const VideoNodeViewComponent: React.FC<NodeViewProps> = ({
         closeTooltip={`${t("editor.videoCloseFull")} (Esc)`}
       >
         <VideoPlayer
-          src={displaySrc}
+          src={isResolvingLocal ? "" : displaySrc}
           title={displayTitle}
           noteId={currentTabId}
           autoPlay
+          isLoading={isResolvingLocal}
           className="max-w-full max-h-[88vh]"
           onError={handlePlayerError}
         />

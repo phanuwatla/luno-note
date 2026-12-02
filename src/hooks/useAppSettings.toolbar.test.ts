@@ -6,7 +6,7 @@ import {
   normalizeSettings,
   useAppSettings,
 } from "./useAppSettings";
-import { getToolbarIcon } from "@/lib/iconPacks";
+import { getToolbarIcon, VALID_ICON_PACK_IDS } from "@/lib/iconPacks";
 
 describe("Toolbar Configuration - Superscript & Subscript", () => {
   it("includes superscript and subscript in DEFAULT_TOOLBAR_ORDER", () => {
@@ -124,7 +124,7 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
   });
 
   it("resolves qrCode icon across all icon packs", () => {
-    const packs = ["lucide", "tabler", "phosphor"] as const;
+    const packs = VALID_ICON_PACK_IDS;
     for (const pack of packs) {
       const QrIcon = getToolbarIcon("qrCode", pack);
       expect(QrIcon).toBeDefined();
@@ -135,7 +135,7 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
     expect(DEFAULT_TOOLBAR_ORDER).toContain("heading");
     expect(DEFAULT_HIDDEN_TOOLBAR_ITEMS).not.toContain("heading");
 
-    const packs = ["lucide", "tabler", "phosphor"] as const;
+    const packs = VALID_ICON_PACK_IDS;
     for (const pack of packs) {
       const HeadingIcon = getToolbarIcon("heading", pack);
       expect(HeadingIcon).toBeDefined();
@@ -176,7 +176,7 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
     expect(DEFAULT_HIDDEN_TOOLBAR_ITEMS).not.toContain("textColor");
     expect(DEFAULT_HIDDEN_TOOLBAR_ITEMS).not.toContain("align");
 
-    const packs = ["lucide", "tabler", "phosphor"] as const;
+    const packs = VALID_ICON_PACK_IDS;
     for (const pack of packs) {
       expect(getToolbarIcon("fontFamily", pack)).toBeDefined();
       expect(getToolbarIcon("fontSize", pack)).toBeDefined();
@@ -211,7 +211,7 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
     expect(loaded.toolbarItemsOrder).not.toContain("taskList");
     expect(loaded.toolbarItemsOrder).not.toContain("codeBlock");
 
-    const packs = ["lucide", "tabler", "phosphor"] as const;
+    const packs = VALID_ICON_PACK_IDS;
     for (const pack of packs) {
       expect(getToolbarIcon("list", pack)).toBeDefined();
       expect(getToolbarIcon("bulletList", pack)).toBeDefined();
@@ -245,7 +245,7 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
   });
 
   it("resolves video icon across all icon packs", () => {
-    const packs = ["lucide", "tabler", "phosphor"] as const;
+    const packs = VALID_ICON_PACK_IDS;
     for (const pack of packs) {
       const VideoIcon = getToolbarIcon("video", pack);
       expect(VideoIcon).toBeDefined();
@@ -280,6 +280,13 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
   it("respects showFileExtensions when set to true", () => {
     const loaded = normalizeSettings({ showFileExtensions: true });
     expect(loaded.showFileExtensions).toBe(true);
+  });
+
+  it("normalizes all valid iconPack values and falls back to lucide for invalid values", () => {
+    for (const pack of VALID_ICON_PACK_IDS) {
+      expect(normalizeSettings({ iconPack: pack }).iconPack).toBe(pack);
+    }
+    expect(normalizeSettings({ iconPack: "nonexistent-pack" } as any).iconPack).toBe("lucide");
   });
 });
 

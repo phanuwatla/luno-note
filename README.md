@@ -6,27 +6,27 @@
 
 ### Modern, High-Performance Note-Taking Application
 
-[![Version](https://img.shields.io/badge/version-1.6.0-26A295.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/tag/v1.6.0)
+[![Version](https://img.shields.io/badge/version-1.6.1-26A295.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/tag/v1.6.1)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Desktop%20%7C%20Web-06B6D4.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note)
-[![Release](https://img.shields.io/badge/release-v1.6.0-14B8A6.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.6.1-14B8A6.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note/releases/latest)
 [![Tests](https://img.shields.io/badge/tests-passing-10B981.svg?labelColor=64748B)](https://github.com/phanuwatla/luno-note)
 [![License](https://img.shields.io/badge/license-MIT-0EA5E9.svg?labelColor=64748B)](LICENSE)
 
-Luno Note is a robust, lightweight, and modern note-taking application engineered for productivity, structured thinking, and knowledge management. It integrates rich-text and Markdown editing, infinite visual Canvas boards (`.canvas`), a dual Cloud & Local AI assistant (Google Gemini + offline Ollama), hierarchical folder organization, visual version history with split-diff comparison, interactive PDF annotations, and automated desktop release updates.
+Luno Note is a robust, lightweight, and modern note-taking application engineered for productivity, structured thinking, and knowledge management. It integrates rich-text and Markdown editing, infinite visual Canvas boards (`.canvas`), a dual Cloud & Local AI assistant (Google Gemini + offline Ollama), hierarchical folder organization, visual version history with split-diff comparison, interactive PDF annotations, custom editor wallpapers, and automated desktop release updates.
 
-[Download Version 1.6.0](https://github.com/phanuwatla/luno-note/releases/latest) | [Key Features](#key-features) | [What Is New in Version 1.6.0](#what-is-new-in-version-160) | [Automatic Updates](#in-app-automatic-updates) | [Development](#development)
+[Download Version 1.6.1](https://github.com/phanuwatla/luno-note/releases/latest) | [Key Features](#key-features) | [What Is New in Version 1.6.1](#what-is-new-in-version-161) | [Automatic Updates](#in-app-automatic-updates) | [Development](#development)
 
 </div>
 
 ---
 
-## What Is New in Version 1.6.0
+## What Is New in Version 1.6.1
 
-- <img src="./assets/icons/git-fork.svg" width="16" height="16" align="center" /> **Luno Infinite Canvas (`.canvas`)**: Build spatial diagrams, mind maps, and research boards with Text & Sticky cards, 12 Flowchart/Basic SVG shapes, Group frames, freehand Pen/Highlighter/Eraser strokes, directional connectors, live workspace previews (Markdown, Code, PDF, DOCX, Audio, Video, Web links), Minimap, Outline/Backlinks inspector, 4 starter templates, and SVG / 2x PNG export.
-- <img src="./assets/icons/eye.svg" width="16" height="16" align="center" /> **Global Show File Extensions Toggle**: Toggle `.md`, `.txt`, `.canvas`, and media extensions cleanly across the Sidebar, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Notes, and AI citations from **Settings → General**.
-- <img src="./assets/icons/typography.svg" width="16" height="16" align="center" /> **Auto-Switch Keyboard Layout in System Fix Language**: Built-in Win32 `LunoFixLang` helper converts mistyped Thai/English text system-wide and automatically switches the active Windows keyboard layout with live tray/status monitoring.
-- <img src="./assets/icons/device-desktop.svg" width="16" height="16" align="center" /> **Unified Status Zoom Control (`StatusZoomControl`)**: Shared accessible `ZoomOut | % Preset Dropdown | ZoomIn` control aligned identically across the Rich-Text Editor, Relations Graph, and Web Viewer right panel.
-- <img src="./assets/icons/check.svg" width="16" height="16" align="center" /> **Scroll-Stable Editing, HTTP 206 Media Seeking & Quota-Resilient Storage**: Keeps cursor/scroll steady during Undo/Redo and Task Item interactions, adds HTTP `206` Byte-Range seeking for local video/audio over `luno-asset://`, adds one-click note Share Link copying, and protects `localStorage` with 4-tier quota eviction.
+- <img src="./assets/icons/palette.svg" width="16" height="16" align="center" /> **Custom Editor Wallpapers & Unified 60fps Color Picker**: Set a workspace/custom background image (up to 15 MB) with opacity, blur, fit, and position controls behind Markdown, Text, Code, Canvas, PDF, and Media views, paired with the shared `ColorPickerPanel` (`HSV / HEX / EyeDropper / Presets`) everywhere.
+- <img src="./assets/icons/typography.svg" width="16" height="16" align="center" /> **Instant Settings Search, 25 Fonts & 6 Icon Packs**: Filter Settings options & shortcuts live from the header search bar; pick from 25 built-in fonts (`Fira Code`, `Anuphan`, `Plus Jakarta Sans`, `Space Grotesk`, `K2D`, `Trirong`, `Pridi`, `Pixelify Sans`, `Charm`, and more), 6 icon packs (`Lucide`, `Tabler`, `Phosphor`, `Phosphor Duotone`, `Remix`, `Iconoir`), and paginated theme/pack galleries.
+- <img src="./assets/icons/git-fork.svg" width="16" height="16" align="center" /> **12 Canvas Starter Templates, Card Styling & Live Preview**: Expanded `.canvas` boards to 12 starter templates (`Mind Map`, `Kanban`, `Flowchart`, `Decision Tree`, `System Architecture`, `User Flow`, `SWOT`, `Retro`, `Roadmap`, `ER Diagram`, `Weekly Planner`, `Study`) plus per-card fonts/fills/borders, Group Arrange tools, and `CanvasEditorPreview`.
+- <img src="./assets/icons/file-text.svg" width="16" height="16" align="center" /> **PDF Corner Rotation, 12 Shapes & Searchable Emoji Picker**: Corner-proximity rotation with dynamic angle cursors, 8 additional flowchart/diagram shapes, snug multi-line text highlight rectangles, unified Save/Export dropdown, and a 10-category Emoji Picker with crisp Twemoji Country Flags.
+- <img src="./assets/icons/sparkles.svg" width="16" height="16" align="center" /> **Luno AI Session Isolation & Updated Product Knowledge**: Isolated multi-chat AbortControllers and non-duplicating chat auto-titling, refreshed v1.6.1 Luno AI knowledge, trailing `M↓` / `canvas` format indicators, accessible `AppTabs`, centered empty states, and descriptive toasts throughout.
 
 ---
 
@@ -41,7 +41,7 @@ Luno Note is a robust, lightweight, and modern note-taking application engineere
 - <img src="./assets/icons/history.svg" width="16" height="16" align="center" /> **Version History and Split-Diff Comparison**: Review granular revisions with side-by-side and unified diff viewers, and restore snapshots with one click.
 - <img src="./assets/icons/eye.svg" width="16" height="16" align="center" /> **Live Note Preview**: Seamlessly toggle between direct editor view and fully rendered Markdown presentation.
 - <img src="./assets/icons/template.svg" width="16" height="16" align="center" /> **Built-in Template Library**: Comprehensive collection of structured templates for meeting minutes, daily journals, project planning, sprint retrospectives, Cornell notes, and OKRs.
-- <img src="./assets/icons/palette.svg" width="16" height="16" align="center" /> **Customization and Visual Themes**: Select from Dark, Light, Sepia, Minimal, and Custom themes, with configurable typography, sizing, and icon sets (Lucide, Tabler, Phosphor).
+- <img src="./assets/icons/palette.svg" width="16" height="16" align="center" /> **Customization and Visual Themes**: Select from 8 Visual Styles (`Default`, `Paper`, `Midnight`, `Nord`, `Glass`, `Cyberpunk`, `Catppuccin`, `Neumorphism`), 19 Accent Themes + Custom Accent Color Picker, custom editor wallpapers, 25 built-in fonts + custom `.ttf/.otf/.woff/.woff2` uploads, and 6 icon packs (`Lucide`, `Tabler`, `Phosphor`, `Phosphor Duotone`, `Remix`, `Iconoir`).
 - <img src="./assets/icons/refresh.svg" width="16" height="16" align="center" /> **Automated Desktop Updates**: Background update detection and one-click installation on Windows via GitHub Releases.
 
 ---
@@ -54,7 +54,7 @@ Download the production installer directly from [GitHub Releases](https://github
 
 | Package | Description | Link |
 | :--- | :--- | :--- |
-| **`luno-note-setup-1.6.0.exe`** | Automated Windows installer with differential update support | [![Download v1.6.0](https://img.shields.io/badge/Download-v1.6.0-26A295?style=flat-square&logo=windows&logoColor=white)](https://github.com/phanuwatla/luno-note/releases/download/v1.6.0/luno-note-setup-1.6.0.exe) |
+| **`luno-note-setup-1.6.1.exe`** | Automated Windows installer with differential update support | [![Download v1.6.1](https://img.shields.io/badge/Download-v1.6.1-26A295?style=flat-square&logo=windows&logoColor=white)](https://github.com/phanuwatla/luno-note/releases/download/v1.6.1/luno-note-setup-1.6.1.exe) |
 
 <img src="./assets/callout-note.svg" alt="Note: Users running an earlier desktop installation can apply this update automatically by navigating to Settings > Check for Updates without manual re-installation." width="100%" />
 

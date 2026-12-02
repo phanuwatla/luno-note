@@ -13,7 +13,7 @@ describe("welcomeNote", () => {
     expect(content).toContain("tags:");
     expect(content).toContain("- welcome");
     expect(content).toContain("---\n# 👋 ยินดีต้อนรับสู่ Project Alpha!\nนี่คือพื้นที่สำหรับจดบันทึก");
-    expect(content).toContain("### 💡 ตัวอย่างรูปแบบการเขียน (Markdown & Interactive Features)\n* **ตัวหนา (Bold)**");
+    expect(content).toContain("### 💡 ตัวอย่างรูปแบบการเขียน (มาร์กดาวน์ & Interactive Features)\n* **ตัวหนา (Bold)**");
     expect(content).toContain("### ⌨️ คีย์ลัดที่มีประโยชน์\n| การทำงาน |");
     expect(content).toContain("return `Hello, ${name}! Welcome to Luno Note`;");
     expect(content).not.toContain("Welcome to Luno Note ✨");

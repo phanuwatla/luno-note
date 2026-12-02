@@ -194,7 +194,7 @@ export default function FloatingCalculator({
       onFocusWindow={onFocusWindow}
       title={t("editor.calculator")}
       defaultPosition={{ top: "12%", right: "6%" }}
-      widthClassName="w-[240px]"
+      widthClassName="w-[232px]"
       minimizeTooltip={t("editor.minimize")}
       expandTooltip={t("editor.expand")}
       closeTooltip={t("editor.close")}
@@ -238,43 +238,43 @@ export default function FloatingCalculator({
       }
     >
         {/* Screen Display */}
-        <div className="py-3 px-2 flex flex-col justify-end text-right min-h-[72px]">
-          <div className="text-xs text-primary/80 tracking-tight overflow-x-auto no-scrollbar min-h-[1.25rem]">
+        <div className="py-2.5 px-2 flex flex-col justify-end text-right min-h-[64px]">
+          <div className="text-xs text-primary/80 tracking-tight overflow-x-auto no-scrollbar min-h-[1.25rem] tabular-nums">
             {history || "\u00A0"}
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground overflow-x-auto no-scrollbar">
+          <div className="text-2xl font-bold tracking-tight text-foreground overflow-x-auto no-scrollbar tabular-nums">
             {display}
           </div>
         </div>
 
       {/* Buttons Grid */}
-      <div className="grid grid-cols-4 gap-1.5 pt-1 text-sm font-medium">
+      <div className="grid grid-cols-4 gap-1.5 pt-1 text-[13px] font-medium">
         {/* Row 1 */}
         <button
           type="button"
           onClick={handleClear}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
         >
           C
         </button>
         <button
           type="button"
           onClick={handleToggleSign}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
         >
           +/-
         </button>
         <button
           type="button"
           onClick={handlePercentage}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-foreground/10 text-foreground transition-all font-semibold cursor-pointer active:scale-95"
         >
           %
         </button>
         <button
           type="button"
           onClick={() => handleOperator("÷")}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
         >
           ÷
         </button>
@@ -283,28 +283,28 @@ export default function FloatingCalculator({
         <button
           type="button"
           onClick={() => handleDigit("7")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           7
         </button>
         <button
           type="button"
           onClick={() => handleDigit("8")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           8
         </button>
         <button
           type="button"
           onClick={() => handleDigit("9")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           9
         </button>
         <button
           type="button"
           onClick={() => handleOperator("×")}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
         >
           ×
         </button>
@@ -313,28 +313,28 @@ export default function FloatingCalculator({
         <button
           type="button"
           onClick={() => handleDigit("4")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           4
         </button>
         <button
           type="button"
           onClick={() => handleDigit("5")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           5
         </button>
         <button
           type="button"
           onClick={() => handleDigit("6")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           6
         </button>
         <button
           type="button"
           onClick={() => handleOperator("-")}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
         >
           -
         </button>
@@ -343,28 +343,28 @@ export default function FloatingCalculator({
         <button
           type="button"
           onClick={() => handleDigit("1")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           1
         </button>
         <button
           type="button"
           onClick={() => handleDigit("2")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           2
         </button>
         <button
           type="button"
           onClick={() => handleDigit("3")}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           3
         </button>
         <button
           type="button"
           onClick={() => handleOperator("+")}
-          className="h-10 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.05] hover:bg-primary/15 text-primary font-semibold text-base transition-all cursor-pointer active:scale-95"
         >
           +
         </button>
@@ -373,21 +373,21 @@ export default function FloatingCalculator({
         <button
           type="button"
           onClick={() => handleDigit("0")}
-          className="col-span-2 h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
+          className="col-span-2 h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-medium transition-all cursor-pointer active:scale-95"
         >
           0
         </button>
         <button
           type="button"
           onClick={handleDot}
-          className="h-10 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-semibold transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.08] text-foreground font-semibold transition-all cursor-pointer active:scale-95"
         >
           .
         </button>
         <button
           type="button"
           onClick={handleEquals}
-          className="h-10 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-base shadow-sm transition-all cursor-pointer active:scale-95"
+          className="h-9 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-base shadow-sm transition-all cursor-pointer active:scale-95"
         >
           =
         </button>

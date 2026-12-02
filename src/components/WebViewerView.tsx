@@ -20,7 +20,7 @@ import { AnimatePresence } from "framer-motion";
 import BrowserRightPanel from "@/components/BrowserRightPanel";
 import { addBrowserHistory } from "@/lib/browserStorage";
 import { resolveFaviconUrl, getFaviconCandidates } from "@/lib/faviconUtils";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -119,10 +119,9 @@ export default function WebViewerView({
   onSplit,
   isSplit = false,
 }: WebViewerViewProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const appSettings = useAppSettingsSafe();
   const settings = appSettings?.settings;
-  const isTh = language === "th";
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [currentUrl, setCurrentUrl] = useState(initialUrl || "https://www.google.com");
   const [inputUrl, setInputUrl] = useState(() => getFriendlyDisplayUrl(initialUrl || "https://www.google.com", title, displayUrl));
@@ -690,78 +689,81 @@ export default function WebViewerView({
   const isHttps = currentUrl.startsWith("https://");
 
   return (
-    <TooltipProvider delayDuration={350}>
+    <div
+      data-web-viewer="true"
+      className="flex flex-col h-full w-full bg-background select-none overflow-hidden"
+    >
+      {/* Browser Top Navigation Bar */}
       <div
-        data-web-viewer="true"
-        className="flex flex-col h-full w-full bg-background select-none overflow-hidden"
+        data-web-viewer-nav="true"
+        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-sidebar/50 border-b border-border/40 shrink-0"
       >
-        {/* Browser Top Navigation Bar */}
-        <div
-          data-web-viewer-nav="true"
-          className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-sidebar/50 border-b border-border/40 shrink-0"
-        >
-          {/* Navigation controls */}
-          <div className="flex items-center gap-0.5 shrink-0">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleGoBack}
-                  disabled={!canGoBack && isElectron}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{t("webViewer.back")}</TooltipContent>
-            </Tooltip>
+        {/* Navigation controls */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleGoBack}
+                disabled={!canGoBack && isElectron}
+                aria-label={t("webViewer.back")}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t("webViewer.back")}</TooltipContent>
+          </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleGoForward}
-                  disabled={!canGoForward && isElectron}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{t("webViewer.forward")}</TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleGoForward}
+                disabled={!canGoForward && isElectron}
+                aria-label={t("webViewer.forward")}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t("webViewer.forward")}</TooltipContent>
+          </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleReloadOrStop}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  {isLoading ? (
-                    <X className="h-3.5 w-3.5" />
-                  ) : (
-                    <RotateCw className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {isLoading ? (t("webViewer.stop")) : (t("webViewer.reload"))}
-              </TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleReloadOrStop}
+                aria-label={isLoading ? t("webViewer.stop") : t("webViewer.reload")}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                {isLoading ? (
+                  <X className="h-3.5 w-3.5" />
+                ) : (
+                  <RotateCw className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {isLoading ? (t("webViewer.stop")) : (t("webViewer.reload"))}
+            </TooltipContent>
+          </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleGoHome}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <Home className="h-3.5 w-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{t("webViewer.home")}</TooltipContent>
-            </Tooltip>
-          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                aria-label={t("webViewer.home")}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              >
+                <Home className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t("webViewer.home")}</TooltipContent>
+          </Tooltip>
+        </div>
 
           {/* Omnibox / Address Bar */}
           <form
@@ -775,7 +777,7 @@ export default function WebViewerView({
                   {isLocalPreview ? (
                     <FileCode className="h-3.5 w-3.5 text-blue-500" />
                   ) : isHttps ? (
-                    <Lock className="h-3.5 w-3.5 text-emerald-500" />
+                    <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <OctagonX className="h-3.5 w-3.5 text-destructive" />
                   )}
@@ -836,7 +838,7 @@ export default function WebViewerView({
                           aria-label={t("webViewer.insertToNote")}
                         >
                           {hasInserted ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-500 animate-in fade-in zoom-in-75 duration-150" />
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
                           ) : (
                             <FilePlus2 className="h-3.5 w-3.5" />
                           )}
@@ -878,7 +880,7 @@ export default function WebViewerView({
                       aria-label={t("webViewer.insertToNote")}
                     >
                       {hasInserted ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500 animate-in fade-in zoom-in-75 duration-150" />
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
                       ) : (
                         <FilePlus2 className="h-3.5 w-3.5" />
                       )}
@@ -898,7 +900,7 @@ export default function WebViewerView({
                   aria-label={t("webViewer.copyUrl")}
                 >
                   {hasCopied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-500 animate-in fade-in zoom-in-75 duration-150" />
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -959,7 +961,7 @@ export default function WebViewerView({
         <div className="flex-1 w-full h-full bg-background overflow-hidden flex flex-row">
           <div className="flex-1 relative w-full h-full bg-background overflow-hidden flex flex-col min-w-0">
             {loadError ? (
-              <div className="flex-1 w-full h-full bg-background overflow-y-auto p-6 sm:p-10 flex flex-col items-center justify-center">
+              <div className="flex-1 w-full h-full bg-background overflow-y-auto p-6 sm:p-8 flex flex-col items-center justify-center">
                 <div className="max-w-md w-full flex flex-col items-start text-left space-y-3.5 animate-in fade-in-50 duration-200">
                   {/* Lucide Frown Icon */}
                   <div className="text-muted-foreground/80 select-none pb-0.5">
@@ -987,20 +989,20 @@ export default function WebViewerView({
                   </div>
 
                   {/* Action Buttons - Slightly more rounded system style */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5">
                     <button
                       type="button"
                       onClick={() => handleNavigate(currentUrl)}
-                      className="px-4 py-2 text-xs font-medium rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm active:scale-95 cursor-pointer"
+                      className="h-9 px-4 text-[13px] font-medium rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm active:scale-95 cursor-pointer flex items-center"
                     >
                       {t("webViewer.retry")}
                     </button>
                     <button
                       type="button"
                       onClick={handleOpenExternal}
-                      className="px-3.5 py-2 text-xs font-medium rounded-xl border border-border/70 hover:bg-muted text-foreground transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                      className="h-9 px-3.5 text-[13px] font-medium rounded-xl border border-border/70 hover:bg-muted text-foreground transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <ExternalLink className="h-4 w-4" />
                       <span>{t("webViewer.openInExternalBrowserBtn")}</span>
                     </button>
                   </div>
@@ -1058,6 +1060,5 @@ export default function WebViewerView({
           </AnimatePresence>
         </div>
       </div>
-    </TooltipProvider>
   );
 }

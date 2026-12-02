@@ -15,8 +15,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "monospace"],
+        sans: ['"Twemoji Country Flags"', "var(--app-font-family)", "Inter", "system-ui", "sans-serif"],
+        mono: ['"Twemoji Country Flags"', "JetBrains Mono", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -65,8 +65,8 @@ export default {
       },
       borderRadius: {
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        md: "max(2px, calc(var(--radius) - 2px))",
+        sm: "max(2px, calc(var(--radius) - 4px))",
       },
       keyframes: {
         "accordion-down": {

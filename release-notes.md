@@ -1,3 +1,36 @@
+## Release Notes - Luno Note v1.6.1
+
+### Overview
+Luno Note version 1.6.1 expands personalization, visual note-taking, and system consistency across the workspace—introducing **Custom Editor Background Wallpapers**, **25 Built-in Fonts**, **6 Icon Packs**, **Instant Settings Search & Paginated Theme/Pack Galleries**, **12 Infinite Canvas Starter Templates with Card Typography & Group Arrange**, **PDF Corner-Proximity Rotation & 12 Vector Shapes**, a **Unified 60fps Color Picker**, **Searchable Emoji Picker with Country Flags**, **Per-Session Luno AI Isolation & Refreshed Product Knowledge**, and strict TypeScript/standards hardening.
+
+### Key Improvements & New Features
+
+#### 1. Custom Editor Background Wallpapers & Unified Color Picker (`ColorPickerPanel`)
+- **Workspace & Custom Wallpapers**: Upload background images (up to 15 MB) or pick from your workspace and tune Opacity, Blur, Fit (`Cover`, `Contain`, `Fill`, `Tile`), and Position seamlessly behind Markdown, Plain Text, CodeMirror, Infinite Canvas, PDF, and Media views.
+- **Unified 60fps Color Picker**: Replaced fragmented color inputs with a custom SV/Hue/HEX/EyeDropper/Preset panel shared across Settings, Editor, PDF, Canvas, Code Editor, Icon Picker, and QR Code dialogs.
+
+#### 2. Instant Settings Search, 25 Font Presets & 6 Icon Packs
+- **Live Settings Search**: Filter all Settings categories, preset option names, and keyboard shortcuts from the Settings top search bar.
+- **25 Built-in Fonts + Custom Font Uploads**: Added `Fira Code`, `Anuphan`, `Plus Jakarta Sans`, `Space Grotesk`, `K2D`, `Trirong`, `Pridi`, `Pixelify Sans`, and `Charm` bundled locally with Twemoji Country Flags polyfill.
+- **6 Icon Packs & Paginated Galleries**: Added `Phosphor Duotone`, `Remix Icon`, and `Iconoir` alongside `Lucide`, `Tabler`, and `Phosphor`—with 8-per-page paginated Accent Themes and 3-per-page Icon Packs.
+
+#### 3. Infinite Canvas Expansion (12 Starter Templates & Card Styling)
+- **12 Starter Canvas Boards**: Mind Map, Kanban Board, Flowchart, Study Notes, Decision Tree, System Architecture, User Flow, SWOT Analysis, Retrospective, Product Roadmap, ER Diagram, and Weekly Planner (plus configurable default Canvas template in Settings).
+- **Rich Card Controls & Preview**: Per-card font family, text color, horizontal/vertical alignment, border/fill customization, Group Arrange tools, and live `CanvasEditorPreview` in Version History.
+
+#### 4. PDF Editor, Emoji Picker & Shared Design System
+- **Upgraded PDF Annotator**: Corner-proximity rotation with dynamic angled SVG cursor, 12 vector shapes, snug multi-line text highlight rectangles, and consolidated Save/Export breadcrumb menu (`Save`, `Save As`, `PDF`, `Word .doc`, `Flattened PDF`, `Form Data PDF`).
+- **Searchable Emoji Picker & UI Primitives**: 10-category Emoji Picker with English/Thai keyword search, shared `AppTabs` (`underline` / `segmented`), compact trailing `M↓` / `canvas` format badges (`NoteFormatIndicator`), centered `EmptyState`, and mandatory descriptive toast messages across every action.
+
+#### 5. Luno AI Multi-Session Isolation & Knowledge Update
+- **Reliable Concurrent AI Chats**: Per-session `AbortController` and non-duplicating auto-title generation when switching chats mid-reply, plus refreshed Luno AI product knowledge covering all v1.6.1 features.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.1.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.6.0
 
 ### Overview

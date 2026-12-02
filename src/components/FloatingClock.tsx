@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { motion } from "framer-motion";
 import { FloatingWindow } from "@/components/shared/FloatingWindow";
+import { AppTabs } from "@/components/shared/AppTabs";
 import {
   X,
   GripHorizontal,
@@ -21,6 +21,7 @@ import {
   Maximize2
 } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -333,7 +334,7 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
       onFocusWindow={onFocusWindow}
       title={t("editor.clock")}
       defaultPosition={{ top: "16%", right: "12%" }}
-      widthClassName="w-[320px]"
+      widthClassName="w-[308px]"
       minimizeTooltip={t("editor.minimize")}
       expandTooltip={t("editor.expand")}
       closeTooltip={t("editor.close")}
@@ -384,111 +385,51 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
         </Tooltip>
       }
     >
-        {/* Tabs Navigation (Underline Style matching Image 2) */}
-        <div className="flex items-center justify-between border-b border-border/40 mt-2 mb-3 px-0.5 pb-1.5 text-xs font-medium relative">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setActiveTab("stopwatch")}
-                className={`py-1 px-0.5 flex items-center gap-1 transition-colors relative cursor-pointer ${
-                  activeTab === "stopwatch"
-                    ? "text-primary font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <TimerIcon className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{t("editor.stopwatch")}</span>
-                {activeTab === "stopwatch" && (
-                  <motion.div
-                    layoutId="clockTabUnderline"
-                    className="absolute -bottom-[7px] left-0 right-0 h-[2px] bg-primary rounded-full"
-                  />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t("editor.stopwatch")}</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setActiveTab("timer")}
-                className={`py-1 px-0.5 flex items-center gap-1 transition-colors relative cursor-pointer ${
-                  activeTab === "timer"
-                    ? "text-primary font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Hourglass className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{t("editor.timer")}</span>
-                {activeTab === "timer" && (
-                  <motion.div
-                    layoutId="clockTabUnderline"
-                    className="absolute -bottom-[7px] left-0 right-0 h-[2px] bg-primary rounded-full"
-                  />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t("editor.timer")}</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setActiveTab("alarm")}
-                className={`py-1 px-0.5 flex items-center gap-1 transition-colors relative cursor-pointer ${
-                  activeTab === "alarm"
-                    ? "text-primary font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Bell className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{t("editor.alarm")}</span>
-                {activeTab === "alarm" && (
-                  <motion.div
-                    layoutId="clockTabUnderline"
-                    className="absolute -bottom-[7px] left-0 right-0 h-[2px] bg-primary rounded-full"
-                  />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t("editor.alarm")}</TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setActiveTab("pomodoro")}
-                className={`py-1 px-0.5 flex items-center gap-1 transition-colors relative cursor-pointer ${
-                  activeTab === "pomodoro"
-                    ? "text-primary font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Target className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{t("editor.pomodoro")}</span>
-                {activeTab === "pomodoro" && (
-                  <motion.div
-                    layoutId="clockTabUnderline"
-                    className="absolute -bottom-[7px] left-0 right-0 h-[2px] bg-primary rounded-full"
-                  />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t("editor.pomodoro")}</TooltipContent>
-          </Tooltip>
-        </div>
+        {/* Tabs Navigation (Unified Underline Style) */}
+        <AppTabs
+          variant="underline"
+          size="sm"
+          fit="equal"
+          ariaLabel={t("editor.clock")}
+          value={activeTab}
+          onValueChange={setActiveTab}
+          layoutId="clockTabUnderline"
+          tooltipSide="top"
+          className="mt-2 mb-3"
+          items={[
+            {
+              id: "stopwatch",
+              icon: <TimerIcon className="h-3.5 w-3.5 shrink-0" />,
+              label: t("editor.stopwatch"),
+              tooltip: t("editor.stopwatch"),
+            },
+            {
+              id: "timer",
+              icon: <Hourglass className="h-3.5 w-3.5 shrink-0" />,
+              label: t("editor.timer"),
+              tooltip: t("editor.timer"),
+            },
+            {
+              id: "alarm",
+              icon: <Bell className="h-3.5 w-3.5 shrink-0" />,
+              label: t("editor.alarm"),
+              tooltip: t("editor.alarm"),
+            },
+            {
+              id: "pomodoro",
+              icon: <Target className="h-3.5 w-3.5 shrink-0" />,
+              label: t("editor.pomodoro"),
+              tooltip: t("editor.pomodoro"),
+            },
+          ]}
+        />
 
       {/* Mode Content */}
       <div className="pt-1 pb-0.5">
         {/* 1. STOPWATCH */}
         {activeTab === "stopwatch" && (
           <div className="flex flex-col items-center gap-3 py-1">
-            <div className="text-3xl font-bold tracking-tight text-foreground my-1">
+            <div className="text-[26px] leading-tight font-bold tracking-tight tabular-nums text-foreground my-0.5">
               {formatSwTime(swTime)}
             </div>
 
@@ -538,11 +479,11 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
 
             {/* Lap list */}
             {swLaps.length > 0 && (
-              <div className="w-full max-h-24 overflow-y-auto no-scrollbar border-t border-border/40 pt-2 mt-0.5 flex flex-col gap-1 text-[11px]">
+              <div className="w-full max-h-24 overflow-y-auto no-scrollbar border-t border-border/40 pt-1.5 mt-0.5 flex flex-col gap-1 text-[11px]">
                 {swLaps.map((lap, idx) => (
                   <div key={idx} className="flex justify-between items-center px-2 py-0.5 rounded-md bg-foreground/[0.02]">
                     <span className="text-muted-foreground">{t("editor.lap")} {swLaps.length - idx}</span>
-                    <span className="font-semibold">{formatSwTime(lap)}</span>
+                    <span className="font-semibold tabular-nums">{formatSwTime(lap)}</span>
                   </div>
                 ))}
               </div>
@@ -553,12 +494,12 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
         {/* 2. TIMER */}
         {activeTab === "timer" && (
           <div className="flex flex-col items-center gap-3 py-1">
-            <div className="text-3xl font-bold tracking-tight text-foreground my-1">
+            <div className="text-[26px] leading-tight font-bold tracking-tight tabular-nums text-foreground my-0.5">
               {formatTimer(timerLeft)}
             </div>
 
             {/* Presets */}
-            <div className="grid grid-cols-5 gap-0.5 p-0.5 bg-foreground/[0.04] rounded-xl text-[11px] font-medium w-full my-1">
+            <div className="grid grid-cols-5 gap-0.5 p-0.5 bg-foreground/[0.04] rounded-xl text-[11px] font-medium w-full my-0.5">
               {[60, 300, 600, 900, 1800].map((secs) => (
                 <button
                   key={secs}
@@ -614,9 +555,9 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
 
         {/* 3. ALARM */}
         {activeTab === "alarm" && (
-          <div className="flex flex-col gap-2.5 py-1">
+          <div className="flex flex-col gap-2 py-0.5">
             <div className="flex justify-between items-center text-xs pb-0.5">
-              <span className="text-muted-foreground flex items-center gap-1 font-semibold text-xs">
+              <span className="text-muted-foreground flex items-center gap-1 font-semibold text-xs tabular-nums">
                 <ClockIcon className="h-3.5 w-3.5" /> {currentTimeStr || "00:00:00"}
               </span>
               <Button
@@ -624,25 +565,25 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
                 variant="outline"
                 size="sm"
                 onClick={() => setShowAddAlarm(!showAddAlarm)}
-                className="h-7 px-2.5 rounded-xl border-border/70 text-foreground flex items-center gap-1 text-xs font-medium cursor-pointer"
+                className="h-8 px-3 rounded-xl border-border/70 text-foreground flex items-center gap-1 text-xs font-medium cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" /> {t("editor.add")}
               </Button>
             </div>
 
             {showAddAlarm && (
-              <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-card border border-border/60 shadow-sm text-xs my-0.5 animate-in fade-in-50 zoom-in-95 duration-150">
+              <div className="flex flex-col gap-3 p-3 rounded-2xl bg-card border border-border/60 shadow-sm text-xs my-0.5 animate-in fade-in-50 zoom-in-95 duration-150">
                 {/* System Select Dropdowns (Hours & Minutes matching system font dropdown) */}
-                <div className="flex items-center justify-center gap-3 py-1">
+                <div className="flex items-center justify-center gap-2.5 py-0.5">
                   <div className="flex flex-col items-center gap-1">
                     <span className="text-xs text-muted-foreground font-semibold">{t("editor.hour")}</span>
                     <Select value={alarmHour} onValueChange={setAlarmHour}>
-                      <SelectTrigger className="w-[84px] h-9 font-bold text-base bg-foreground/[0.04] hover:bg-foreground/[0.08] border-border/50 rounded-xl justify-between px-3">
+                      <SelectTrigger className="w-[80px] h-9 font-bold text-[15px] bg-foreground/[0.04] hover:bg-foreground/[0.08] border-border/50 rounded-xl justify-between px-3">
                         <SelectValue placeholder="07" />
                       </SelectTrigger>
-                      <SelectContent className="max-h-48 min-w-[84px]">
+                      <SelectContent className="max-h-48 min-w-[80px]">
                         {Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((h) => (
-                          <SelectItem key={h} value={h} showCheck={false} className="font-bold text-sm">
+                          <SelectItem key={h} value={h} showCheck={false} className="font-bold text-[13px]">
                             {h}
                           </SelectItem>
                         ))}
@@ -650,17 +591,17 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
                     </Select>
                   </div>
 
-                  <span className="font-bold text-xl text-muted-foreground/70 mt-4">:</span>
+                  <span className="font-bold text-lg text-muted-foreground/70 mt-4">:</span>
 
                   <div className="flex flex-col items-center gap-1">
                     <span className="text-xs text-muted-foreground font-semibold">{t("editor.minute")}</span>
                     <Select value={alarmMinute} onValueChange={setAlarmMinute}>
-                      <SelectTrigger className="w-[84px] h-9 font-bold text-base bg-foreground/[0.04] hover:bg-foreground/[0.08] border-border/50 rounded-xl justify-between px-3">
+                      <SelectTrigger className="w-[80px] h-9 font-bold text-[15px] bg-foreground/[0.04] hover:bg-foreground/[0.08] border-border/50 rounded-xl justify-between px-3">
                         <SelectValue placeholder="00" />
                       </SelectTrigger>
-                      <SelectContent className="max-h-48 min-w-[84px]">
+                      <SelectContent className="max-h-48 min-w-[80px]">
                         {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0")).map((m) => (
-                          <SelectItem key={m} value={m} showCheck={false} className="font-bold text-sm">
+                          <SelectItem key={m} value={m} showCheck={false} className="font-bold text-[13px]">
                             {m}
                           </SelectItem>
                         ))}
@@ -674,7 +615,7 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
                   placeholder={t("editor.alarmLabelPlaceholder")}
                   value={newAlarmLabel}
                   onChange={(e) => setNewAlarmLabel(e.target.value)}
-                  className="bg-foreground/[0.04] border border-border/50 rounded-xl px-3 py-2 outline-none text-foreground text-xs hover:border-primary/50 focus:border-primary focus:ring-0 shadow-none transition-all placeholder:text-muted-foreground/50"
+                  className="h-9 bg-foreground/[0.04] border border-border/50 rounded-xl px-3 py-2 outline-none text-foreground text-[13px] hover:border-primary/50 focus:border-primary focus:ring-0 shadow-none transition-all placeholder:text-muted-foreground/50"
                 />
 
                 <div className="flex gap-2 pt-0.5">
@@ -683,7 +624,7 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
                     variant="outline"
                     size="sm"
                     onClick={() => setShowAddAlarm(false)}
-                    className="h-9 flex-1 rounded-xl text-xs font-semibold cursor-pointer"
+                    className="h-8 flex-1 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     {t("editor.cancel")}
                   </Button>
@@ -692,7 +633,7 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
                     variant="default"
                     size="sm"
                     onClick={handleAddAlarm}
-                    className="h-9 flex-1 rounded-xl text-xs font-semibold cursor-pointer"
+                    className="h-8 flex-1 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     {t("editor.saveAlarm")}
                   </Button>
@@ -700,32 +641,24 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
               </div>
             )}
 
-            <div className="flex flex-col gap-2 max-h-40 overflow-y-auto no-scrollbar pt-0.5">
+            <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto no-scrollbar pt-0.5">
               {alarms.length === 0 ? (
-                <div className="text-center py-4 text-xs text-muted-foreground/60">
+                <div className="flex items-center justify-center text-center py-4 text-xs text-muted-foreground/60">
                   {t("editor.noAlarms")}
                 </div>
               ) : (
                 alarms.map((a) => (
                   <div key={a.id} className="flex items-center justify-between p-3 rounded-2xl bg-foreground/[0.03] hover:bg-foreground/[0.05] transition-colors border border-border/30 text-xs">
                     <div>
-                      <div className="font-bold text-lg leading-tight text-foreground">{a.time}</div>
+                      <div className="font-bold text-[17px] tabular-nums leading-tight text-foreground">{a.time}</div>
                       <div className="text-xs text-muted-foreground mt-0.5">{a.label}</div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleAlarm(a.id)}
-                        className={`w-9 h-5 rounded-full transition-colors relative p-0.5 cursor-pointer ${
-                          a.enabled ? "bg-primary" : "bg-foreground/20"
-                        }`}
-                      >
-                        <div
-                          className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                            a.enabled ? "translate-x-4" : "translate-x-0"
-                          }`}
-                        />
-                      </button>
+                      <Switch
+                        checked={a.enabled}
+                        onCheckedChange={() => toggleAlarm(a.id)}
+                        aria-label={a.label || a.time}
+                      />
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <button
@@ -749,7 +682,7 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
         {/* 4. POMODORO */}
         {activeTab === "pomodoro" && (
           <div className="flex flex-col items-center gap-3 py-1">
-            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-foreground/[0.04] rounded-xl text-[11px] font-medium w-full my-1">
+            <div className="grid grid-cols-3 gap-0.5 p-0.5 bg-foreground/[0.04] rounded-xl text-[11px] font-medium w-full my-0.5">
               <button
                 type="button"
                 onClick={() => switchPomoMode("work")}
@@ -779,12 +712,12 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
               </button>
             </div>
 
-            <div className="text-3xl font-bold tracking-tight text-foreground my-1">
+            <div className="text-[26px] leading-tight font-bold tracking-tight tabular-nums text-foreground my-0.5">
               {formatTimer(pomoTimeLeft)}
             </div>
 
-            <div className="text-[11px] text-muted-foreground font-medium my-0.5">
-              {t("editor.completedSessions")} <span className="font-bold text-foreground">{pomoSessions}</span>
+            <div className="text-[11px] text-muted-foreground font-medium">
+              {t("editor.completedSessions")} <span className="font-bold text-foreground tabular-nums">{pomoSessions}</span>
             </div>
 
             <div className="flex items-center gap-2 my-0.5">

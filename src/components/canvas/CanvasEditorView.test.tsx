@@ -7,6 +7,7 @@ import { videoLocalCache } from "@/components/editor/VideoNodeView";
 import { CanvasEditorView } from "./CanvasEditorView";
 import { computeResponsiveWebScale } from "@/lib/canvas/canvasGeometry";
 import { clearCanvasClipboard } from "@/lib/canvas/canvasClipboard";
+import { clearCanvasHistorySession } from "@/lib/canvas/canvasHistory";
 
 beforeAll(() => {
   if (typeof globalThis.DOMRect === "undefined") {
@@ -98,6 +99,7 @@ describe("CanvasEditorView Component", () => {
   beforeEach(() => {
     localStorage.clear();
     clearCanvasClipboard();
+    clearCanvasHistorySession();
   });
 
   const makeCanvasNote = (content: string, id = "canvas-1"): Note => ({
@@ -119,7 +121,8 @@ describe("CanvasEditorView Component", () => {
     fireEvent.click(addCardBtn);
     const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
     expect(viewport).toBeTruthy();
-    fireEvent.pointerDown(viewport, { button: 0, clientX: 300, clientY: 240 });
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 300, clientY: 240, pointerId: 1 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 300, clientY: 240, pointerId: 1 });
 
     await waitFor(() => {
       expect(onContentChange).toHaveBeenCalled();
@@ -1441,10 +1444,11 @@ describe("CanvasEditorView Component", () => {
     expect(linkHeader.className).toContain("text-sm");
 
     const edgeLabel = screen.getByText("relates to");
+    expect(edgeLabel.getAttribute("data-canvas-edge-label")).toBe("true");
     expect(edgeLabel.className).toContain("text-[13px]");
     expect(edgeLabel.className).toContain("bg-background");
-    expect(edgeLabel.className).not.toContain("shadow-sm");
-    expect(edgeLabel.className.split(/\s+/)).not.toContain("border");
+    expect(edgeLabel.className).not.toContain("border");
+    expect(edgeLabel.className).not.toContain("shadow");
   });
 
   it("renders floating Edit button on Group header bar and auto-fits group edit input without overflow", async () => {
@@ -1796,6 +1800,8 @@ describe("CanvasEditorView Component", () => {
 
   it("lets user insert flowchart and diagram shapes with inline editable text from the shape picker", async () => {
     const { container, onContentChange } = renderCanvas(makeCanvasNote("", "canvas-shapes-insert"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
 
     const insertShapeBtn = screen.getByRole("button", { name: /Insert Shape|แทรกรูปทรง/ });
     fireEvent.click(insertShapeBtn);
@@ -1808,6 +1814,10 @@ describe("CanvasEditorView Component", () => {
     expect(diamondBtn.querySelector("svg")?.getAttribute("class") || "").not.toContain("text-foreground");
     fireEvent.click(diamondBtn);
 
+    expect(insertShapeBtn).toHaveAttribute("data-active", "true");
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 300, clientY: 220, pointerId: 1 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 300, clientY: 220, pointerId: 1 });
+
     const textarea = await screen.findByPlaceholderText(/Write Markdown|พิมพ์ข้อความ/);
     fireEvent.change(textarea, { target: { value: "Decision Gate" } });
     fireEvent.blur(textarea);
@@ -1816,8 +1826,8 @@ describe("CanvasEditorView Component", () => {
       const diamondNode = container.querySelector('[data-canvas-node-shape="diamond"]');
       expect(diamondNode).not.toBeNull();
       expect(diamondNode?.querySelectorAll('[data-canvas-shape-svg="true"] path').length).toBe(1);
+      expect(screen.getByText("Decision Gate")).toBeInTheDocument();
     });
-    expect(screen.getByText("Decision Gate")).toBeInTheDocument();
 
     const lastPayload = onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1];
     const parsedAfterDiamond = JSON.parse(lastPayload);
@@ -1833,6 +1843,9 @@ describe("CanvasEditorView Component", () => {
     fireEvent.click(screen.getByRole("button", { name: /Insert Shape|แทรกรูปทรง/ }));
     const cylinderBtn = await screen.findByRole("button", { name: /Cylinder|ทรงกระบอก/ });
     fireEvent.click(cylinderBtn);
+
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 520, clientY: 260, pointerId: 2 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 520, clientY: 260, pointerId: 2 });
 
     const cylTextarea = await screen.findByPlaceholderText(/Write Markdown|พิมพ์ข้อความ/);
     fireEvent.change(cylTextarea, { target: { value: "Users DB" } });
@@ -1991,5 +2004,703 @@ describe("CanvasEditorView Component", () => {
     fireEvent.pointerMove(viewport, { pointerType: "mouse", buttons: 0, clientX: 700, clientY: 400, pointerId: 12 });
     const afterHover = container.querySelector('[data-canvas-node-id="card-target"]') as HTMLElement;
     expect(afterHover.style.transform).toContain(`translate3d(${movedTarget.x}px, ${movedTarget.y}px, 0)`);
+  });
+
+  it("exposes theme hooks on search box, card actions, connector ports, and active toolbar buttons", async () => {
+    const doc = JSON.stringify({
+      nodes: [
+        {
+          id: "link-card",
+          type: "link",
+          x: 60,
+          y: 60,
+          width: 300,
+          height: 220,
+          url: "https://example.com",
+          title: "Example Site",
+        },
+        {
+          id: "text-card",
+          type: "text",
+          x: 420,
+          y: 60,
+          width: 240,
+          height: 140,
+          text: "Findable note text",
+        },
+      ],
+      edges: [],
+    });
+
+    const { container } = renderCanvas(makeCanvasNote(doc, "canvas-theme-hooks"));
+
+    expect(container.querySelector('[data-canvas-view="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-canvas-card-actions="true"]')).not.toBeNull();
+
+    const port = container.querySelector('[data-canvas-connector-port="true"]');
+    expect(port?.className).toContain("bg-background");
+    expect(port?.className).not.toContain("bg-card");
+
+    const selectTool = container.querySelector('[data-canvas-toolbar="true"] button[aria-pressed="true"]');
+    expect(selectTool?.getAttribute("data-active")).toBe("true");
+
+    const searchToggle = screen.getByRole("button", { name: "Search" });
+    fireEvent.click(searchToggle);
+
+    const searchBox = await waitFor(() => {
+      const el = document.querySelector('[data-search-box="true"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const searchInput = searchBox.querySelector("input") as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Findable" } });
+
+    expect(await screen.findByRole("button", { name: /clear search/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /previous match/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /next match/i })).toBeInTheDocument();
+  });
+
+  it("aligns Pen, Highlighter, and Eraser tools with PDF Editor (independent settings, presets, eraser size)", async () => {
+    const { onContentChange } = renderCanvas(makeCanvasNote("", "canvas-pdf-parity"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+
+    // 1. Pen tool uses PDF-aligned defaults (#000000, 3px) and 16 stroke presets + custom hex input
+    fireEvent.click(screen.getByRole("button", { name: /^Pen$|^ปากกา$/ }));
+    const penOptionsBtn = screen.getByRole("button", { name: /Stroke Color & Width|สีและความหนาเส้น/ });
+    fireEvent.click(penOptionsBtn);
+
+    const penBlueSwatch = await screen.findByRole("button", { name: "#3b82f6" });
+    fireEvent.click(penBlueSwatch);
+    fireEvent.click(penOptionsBtn); // close popover
+
+    // Draw a pen stroke
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 200, clientY: 200, pointerId: 21 });
+    fireEvent.pointerMove(viewport, { button: 0, buttons: 1, clientX: 260, clientY: 220, pointerId: 21 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 260, clientY: 220, pointerId: 21 });
+
+    // 2. Switch to Highlighter: maintains independent yellow #facc15 & 16px width (not clobbered by Pen)
+    fireEvent.click(screen.getByRole("button", { name: /^Highlighter$|^ปากกาไฮไลต์$/ }));
+    const hlOptionsBtn = screen.getByRole("button", { name: /Highlight Color & Size|สีและความหนาไฮไลต์/ });
+    fireEvent.click(hlOptionsBtn);
+    expect(await screen.findByText("16px")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#4ade80" })).toBeInTheDocument();
+    fireEvent.click(hlOptionsBtn);
+
+    // Draw a highlighter stroke
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 300, clientY: 300, pointerId: 22 });
+    fireEvent.pointerMove(viewport, { button: 0, buttons: 1, clientX: 360, clientY: 310, pointerId: 22 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 360, clientY: 310, pointerId: 22 });
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.luno?.strokes).toHaveLength(2);
+      expect(latest.luno.strokes[0]).toMatchObject({ tool: "pen", color: "#3b82f6", width: 3 });
+      expect(latest.luno.strokes[1]).toMatchObject({ tool: "highlighter", color: "#facc15", width: 16 });
+    });
+
+    // 3. Switch to Eraser: shows PDF-aligned Eraser Size control (default 20px) and erases stroke on click
+    fireEvent.click(screen.getByRole("button", { name: /^Eraser$|^ยางลบ$/ }));
+    const eraserSizeBtn = screen.getByRole("button", { name: /Eraser Size|ขนาดยางลบ/ });
+    expect(eraserSizeBtn).toHaveTextContent("20");
+    fireEvent.click(eraserSizeBtn);
+    expect(await screen.findByText("20px")).toBeInTheDocument();
+  });
+
+  it("allows selecting, recoloring, and deleting freehand strokes with Select tool and supports Thai tool shortcuts", async () => {
+    const strokeBoard = JSON.stringify({
+      nodes: [],
+      edges: [],
+      luno: {
+        version: 1,
+        strokes: [
+          {
+            id: "stroke-1",
+            tool: "pen",
+            color: "#000000",
+            width: 4,
+            points: [
+              { x: 0, y: 0 },
+              { x: 100, y: 0 },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { onContentChange } = renderCanvas(makeCanvasNote(strokeBoard, "canvas-stroke-select"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+
+    // Thai keyboard layout tool shortcuts (ย -> pen, ท -> highlighter, ำ -> eraser, อ -> select)
+    fireEvent.keyDown(viewport, { key: "ย", code: "" });
+    expect(screen.getByRole("button", { name: /^Pen$|^ปากกา$/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(viewport, { key: "ท", code: "" });
+    expect(screen.getByRole("button", { name: /^Highlighter$|^ปากกาไฮไลต์$/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(viewport, { key: "ำ", code: "" });
+    expect(screen.getByRole("button", { name: /^Eraser$|^ยางลบ$/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(viewport, { key: "อ", code: "" });
+    expect(screen.getByRole("button", { name: /^Select$|^เลือก$/ })).toHaveAttribute("aria-pressed", "true");
+
+    // Click center of fitted viewport where stroke-1 sits (center of 1000x700 viewport = 500, 350)
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 500, clientY: 350, pointerId: 30 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 500, clientY: 350, pointerId: 30 });
+
+    // Contextual stroke options & Delete button become active for the selected pen stroke
+    const strokeOptionsBtn = await screen.findByRole("button", { name: /Stroke Color & Width|สีและความหนาเส้น/ });
+    fireEvent.click(strokeOptionsBtn);
+    fireEvent.click(await screen.findByRole("button", { name: "#f43f5e" }));
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.luno.strokes[0].color).toBe("#f43f5e");
+    });
+
+    // Delete selected stroke via toolbar Delete button
+    const deleteBtn = screen.getByRole("button", { name: /Delete Selection|ลบสิ่งที่เลือก/ });
+    expect(deleteBtn).not.toBeDisabled();
+    fireEvent.click(deleteBtn);
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.luno?.strokes ?? []).toHaveLength(0);
+    });
+  });
+
+  it("shows PDF-aligned Font Size control for Text tool and selected text cards", async () => {
+    const textBoard = JSON.stringify({
+      nodes: [
+        { id: "txt-1", type: "text", x: 100, y: 100, width: 260, height: 120, text: "Editable Card" },
+      ],
+      edges: [],
+    });
+
+    const { onContentChange } = renderCanvas(makeCanvasNote(textBoard, "canvas-font-size"));
+
+    // Select the text card
+    const card = screen.getByText("Editable Card").closest("[data-canvas-node-id]") as HTMLElement;
+    fireEvent.pointerDown(card, { button: 0, clientX: 120, clientY: 120 });
+
+    const fontSizeTrigger = await screen.findByRole("button", { name: /Font Size|ขนาดตัวอักษร/ });
+    expect(fontSizeTrigger).toBeInTheDocument();
+
+    // Open Font Size dropdown via pointerDown (Radix DropdownMenu trigger)
+    fireEvent.pointerDown(fontSizeTrigger, { button: 0, ctrlKey: false });
+    const size24 = await screen.findByText("24px");
+    fireEvent.click(size24);
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.nodes[0].fontScale).toBeCloseTo(24 / 15, 2);
+    });
+  });
+
+  it("does not revert deleted or inserted nodes when container resizes before debounced note.content updates", async () => {
+    const resizeCallbacks: ResizeObserverCallback[] = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    let currentWidth = 900;
+    let currentHeight = 650;
+    const clientWidthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => currentWidth);
+    const clientHeightSpy = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => currentHeight);
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        resizeCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const initialBoard = JSON.stringify({
+        nodes: [
+          { id: "n-keep", type: "text", x: 100, y: 100, width: 220, height: 120, text: "Keep Me" },
+          { id: "n-gone", type: "text", x: 420, y: 100, width: 220, height: 120, text: "Delete Without Ghost" },
+        ],
+        edges: [],
+      });
+
+      const { onContentChange } = renderCanvas(makeCanvasNote(initialBoard, "canvas-resize-no-revert"));
+
+      // Select and delete the second node while parent note.content is still stale (debounced)
+      const targetCard = screen.getByText("Delete Without Ghost").closest("[data-canvas-node-id]") as HTMLElement;
+      fireEvent.pointerDown(targetCard, { button: 0, clientX: 460, clientY: 140 });
+      fireEvent.pointerUp(targetCard, { button: 0, clientX: 460, clientY: 140 });
+
+      const deleteBtn = screen.getByRole("button", { name: /Delete Selection|ลบสิ่งที่เลือก/ });
+      fireEvent.click(deleteBtn);
+
+      await waitFor(() => {
+        expect(screen.queryByText("Delete Without Ghost")).not.toBeInTheDocument();
+        expect(onContentChange).toHaveBeenCalled();
+      });
+
+      // Trigger a container resize while note.content prop still contains initialBoard
+      currentWidth = 1040;
+      currentHeight = 720;
+      act(() => {
+        for (const cb of resizeCallbacks) {
+          cb([], {} as ResizeObserver);
+        }
+      });
+
+      // The deleted node must NOT reappear during the debounce window
+      expect(screen.queryByText("Delete Without Ghost")).not.toBeInTheDocument();
+      expect(screen.getByText("Keep Me")).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+      clientWidthSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    }
+  });
+
+  it("ignores stale delayed note.content echoes and CRLF normalization while still applying genuine external restores", async () => {
+    const initialBoard = JSON.stringify({
+      nodes: [
+        { id: "n-1", type: "text", x: 100, y: 100, width: 220, height: 120, text: "Card One" },
+      ],
+      edges: [],
+    });
+
+    const onContentChange = vi.fn();
+    const onRequestSave = vi.fn();
+    const noteId = "canvas-stale-echo";
+    const renderWithContent = (content: string) => (
+      <AppSettingsProvider>
+        <TooltipProvider delayDuration={0}>
+          <div className="h-[720px] w-[1080px] relative">
+            <div id="breadcrumb-save-status-main" />
+            <div id="breadcrumb-editor-actions-main" />
+            <CanvasEditorView
+              note={makeCanvasNote(content, noteId)}
+              notes={[makeCanvasNote(content, noteId)]}
+              paneId="main"
+              isVisible={true}
+              readOnly={false}
+              saveStatus="saved"
+              lastEditedTime={Date.now()}
+              onContentChange={onContentChange}
+              onRequestSave={onRequestSave}
+            />
+          </div>
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+
+    const view = render(renderWithContent(initialBoard));
+
+    // Edit 1: Insert a new text card (emits payload1)
+    const addCardBtn = screen.getByRole("button", { name: /Add Text Card|เพิ่มการ์ดข้อความ/ });
+    fireEvent.click(addCardBtn);
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 320, clientY: 240, pointerId: 1 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 320, clientY: 240, pointerId: 1 });
+
+    await waitFor(() => {
+      expect(onContentChange).toHaveBeenCalledTimes(1);
+    });
+    const payload1 = onContentChange.mock.calls[0]?.[1] as string;
+    expect(JSON.parse(payload1).nodes).toHaveLength(2);
+
+    // Exit inline editing of the newly added card and delete Card One -> Edit 2 (emits payload2)
+    fireEvent.keyDown(document.activeElement || window, { key: "Escape" });
+    const cardOne = screen.getByText("Card One").closest("[data-canvas-node-id]") as HTMLElement;
+    fireEvent.pointerDown(cardOne, { button: 0, clientX: 120, clientY: 120 });
+    fireEvent.pointerUp(cardOne, { button: 0, clientX: 120, clientY: 120 });
+    fireEvent.click(screen.getByRole("button", { name: /Delete Selection|ลบสิ่งที่เลือก/ }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Card One")).not.toBeInTheDocument();
+      expect(onContentChange.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    const payload2 = onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string;
+    expect(JSON.parse(payload2).nodes).toHaveLength(1);
+
+    // Delayed stale echo of Edit 1 arrives via note.content prop — must NOT resurrect Card One
+    view.rerender(renderWithContent(payload1));
+    expect(screen.queryByText("Card One")).not.toBeInTheDocument();
+
+    // Latest Edit 2 arrives with Windows CRLF line endings — must preserve Undo history without resetting
+    const payload2Crlf = payload2.replace(/\n/g, "\r\n");
+    view.rerender(renderWithContent(payload2Crlf));
+    expect(screen.queryByText("Card One")).not.toBeInTheDocument();
+    const undoBtn = screen.getByRole("button", { name: /Undo|เลิกทำ/ });
+    expect(undoBtn).not.toBeDisabled();
+
+    // Genuine external update (e.g. Version History restore) after edits settled MUST still apply
+    const restoredBoard = JSON.stringify({
+      nodes: [
+        { id: "n-restored", type: "text", x: 50, y: 50, width: 220, height: 120, text: "Restored Snapshot" },
+      ],
+      edges: [],
+    });
+    view.rerender(renderWithContent(restoredBoard));
+    expect(screen.getByText("Restored Snapshot")).toBeInTheDocument();
+  });
+
+  it("uses drag-to-draw workflow with border/fill controls on Insert Shape, removes PDF Shapes dropdown, and renders actual shapes in Mini Map", async () => {
+    localStorage.setItem("luno-canvas-minimap-open", "true");
+    const { container, onContentChange } = renderCanvas(makeCanvasNote("", "canvas-insert-shape-drag"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+
+    // PDF Editor's separate Shapes ("รูปร่าง") dropdown must NOT be present in Canvas toolbar
+    expect(screen.queryByRole("button", { name: /^Shapes$|^รูปร่าง$/ })).toBeNull();
+
+    // 1. Open Insert Shape ("แทรกรูปทรง"), choose Diamond, configure Fill Color & drag-to-draw
+    const insertShapeBtn = screen.getByRole("button", { name: /Insert Shape|แทรกรูปทรง/ });
+    fireEvent.click(insertShapeBtn);
+    fireEvent.click(await screen.findByRole("button", { name: /Diamond|สี่เหลี่ยมขนมเปียกปูน/ }));
+    expect(insertShapeBtn).toHaveAttribute("data-active", "true");
+
+    const fillBtn = await screen.findByRole("button", { name: /Shape Fill Color|สีภายในรูปร่าง/ });
+    fireEvent.click(fillBtn);
+    fireEvent.click(await screen.findByRole("button", { name: "#3b82f6" }));
+    fireEvent.click(fillBtn); // close popover
+
+    fireEvent.pointerDown(viewport, { button: 0, buttons: 1, clientX: 200, clientY: 200, pointerId: 40 });
+    fireEvent.pointerMove(viewport, { button: 0, buttons: 1, clientX: 380, clientY: 320, pointerId: 40 });
+    fireEvent.pointerUp(viewport, { button: 0, buttons: 0, clientX: 380, clientY: 320, pointerId: 40 });
+
+    await waitFor(() => {
+      const doc = JSON.parse(onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string);
+      expect(doc.nodes).toHaveLength(1);
+      expect(doc.nodes[0]).toMatchObject({
+        type: "text",
+        shape: "diamond",
+        width: 180,
+        height: 120,
+        fillColor: "#3b82f6",
+      });
+    });
+
+    // 2. Verify Mini Map renders the diamond as a vector <path> (not a plain <rect>)
+    const minimapSvg = container.querySelector('[data-canvas-minimap-svg="true"]');
+    expect(minimapSvg).not.toBeNull();
+    const minimapDiamondGroup = minimapSvg?.querySelector('g[data-minimap-node-shape="diamond"]');
+    expect(minimapDiamondGroup).not.toBeNull();
+    expect(minimapDiamondGroup?.querySelector("path")?.getAttribute("d")).toContain("Z");
+    expect(minimapDiamondGroup?.querySelector("path")?.getAttribute("fill")).toMatch(
+      /rgb\(59,\s*130,\s*246\)|#3b82f6/i
+    );
+
+    // 3. Nudge the selected shape node with Shift+ArrowRight (+10px)
+    const beforeDoc = JSON.parse(onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string);
+    const xBefore = beforeDoc.nodes[0].x;
+    fireEvent.keyDown(viewport, { key: "ArrowRight", code: "ArrowRight", shiftKey: true });
+
+    await waitFor(() => {
+      const afterDoc = JSON.parse(onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string);
+      expect(afterDoc.nodes[0].x).toBe(xBefore + 10);
+    });
+  });
+
+  it("renders vector paths, cylinder details, and pill radii accurately in CanvasMinimap", () => {
+    localStorage.setItem("luno-canvas-minimap-open", "true");
+    const shapeBoard = JSON.stringify({
+      nodes: [
+        { id: "n-circle", type: "text", shape: "circle", x: 0, y: 0, width: 150, height: 150, text: "O" },
+        { id: "n-cyl", type: "text", shape: "cylinder", x: 220, y: 0, width: 180, height: 128, text: "DB" },
+        { id: "n-pill", type: "text", shape: "pill", x: 460, y: 0, width: 200, height: 68, text: "Start" },
+        { id: "n-card", type: "text", x: 0, y: 220, width: 220, height: 100, text: "Card" },
+      ],
+      edges: [],
+    });
+
+    const { container } = renderCanvas(makeCanvasNote(shapeBoard, "canvas-minimap-shapes"));
+    const minimapSvg = container.querySelector('[data-canvas-minimap-svg="true"]');
+    expect(minimapSvg).not.toBeNull();
+
+    expect(minimapSvg?.querySelectorAll('g[data-minimap-node-shape="circle"] path').length).toBe(1);
+    expect(minimapSvg?.querySelectorAll('g[data-minimap-node-shape="cylinder"] path').length).toBe(2);
+
+    const pillRect = minimapSvg?.querySelector('rect[data-minimap-node-shape="pill"]');
+    expect(pillRect).not.toBeNull();
+    const pillH = Number(pillRect?.getAttribute("height") || 0);
+    const pillRx = Number(pillRect?.getAttribute("rx") || 0);
+    expect(pillRx).toBeCloseTo(pillH / 2, 1);
+
+    const cardRect = minimapSvg?.querySelector('rect[data-minimap-node-shape="card"]');
+    expect(cardRect?.getAttribute("rx")).toBe("2");
+  });
+
+  it("shows a distinct sticky note placement cursor when the Sticky Note tool is active", () => {
+    renderCanvas(makeCanvasNote("", "canvas-sticky-cursor"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sticky Note|โน้ตแปะ/ }));
+    expect(viewport.className).toContain("cursor-crosshair");
+    expect(viewport.style.cursor).toContain("data:image/svg+xml");
+    expect(viewport.style.cursor).toContain("crosshair");
+  });
+
+  it("defaults text and shape cards to Center Middle alignment and lets user change horizontal & vertical alignment", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "txt-align", type: "text", x: 100, y: 100, width: 240, height: 140, text: "Align Me" },
+        { id: "shp-align", type: "text", shape: "diamond", x: 400, y: 100, width: 200, height: 140, text: "Diamond" },
+      ],
+      edges: [],
+    });
+
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-text-align"));
+
+    // Both text card and shape card default to center + middle
+    const txtCard = container.querySelector('[data-canvas-node-id="txt-align"]') as HTMLElement;
+    const shpCard = container.querySelector('[data-canvas-node-id="shp-align"]') as HTMLElement;
+    expect(txtCard.querySelector('[data-canvas-text-align="center"][data-canvas-vertical-align="middle"]')).not.toBeNull();
+    expect(shpCard.querySelector('[data-canvas-text-align="center"][data-canvas-vertical-align="middle"]')).not.toBeNull();
+
+    // Select text card and open Text Align popover
+    fireEvent.pointerDown(txtCard, { button: 0, clientX: 140, clientY: 140 });
+    fireEvent.pointerUp(txtCard, { button: 0, clientX: 140, clientY: 140 });
+
+    const alignTrigger = await screen.findByRole("button", { name: /Text Align|จัดตำแหน่งข้อความ/ });
+    fireEvent.click(alignTrigger);
+
+    // Change horizontal to Right and vertical to Bottom
+    fireEvent.click(await screen.findByRole("button", { name: /Align Right|ชิดขวา/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Align Bottom|ชิดล่าง/ }));
+
+    await waitFor(() => {
+      expect(txtCard.querySelector('[data-canvas-text-align="right"][data-canvas-vertical-align="bottom"]')).not.toBeNull();
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.nodes[0]).toMatchObject({
+        id: "txt-align",
+        textAlign: "right",
+        verticalAlign: "bottom",
+      });
+    });
+  });
+
+  it("shows Group Arrange popover when a group is selected and arranges children inside it", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "grp-1", type: "group", x: 0, y: 0, width: 460, height: 360, label: "My Group" },
+        { id: "child-1", type: "text", x: 40, y: 40, width: 120, height: 60, text: "First" },
+        { id: "child-2", type: "text", x: 260, y: 180, width: 120, height: 60, text: "Second" },
+      ],
+      edges: [],
+    });
+
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-group-arrange"));
+
+    const groupEl = container.querySelector('[data-canvas-node-id="grp-1"]') as HTMLElement;
+    fireEvent.pointerDown(groupEl, { button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(groupEl, { button: 0, clientX: 20, clientY: 20 });
+
+    const groupArrangeTrigger = await screen.findByRole("button", {
+      name: /Arrange items in group|จัดเรียงวัตถุในกลุ่ม/,
+    });
+    fireEvent.click(groupArrangeTrigger);
+
+    // Click Arrange in a column
+    fireEvent.click(await screen.findByRole("button", { name: /Arrange in a column|จัดเรียงเป็นคอลัมน์แนวตั้ง/ }));
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      const c1 = latest.nodes.find((n: { id: string }) => n.id === "child-1");
+      const c2 = latest.nodes.find((n: { id: string }) => n.id === "child-2");
+      expect(c1.x).toBe(c2.x);
+      expect(c2.y).toBe(c1.y + c1.height + 20);
+    });
+  });
+
+  it("applies custom text color and font family directly onto Canvas card ProseMirror content", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "styled-1", type: "text", x: 100, y: 100, width: 260, height: 120, text: "Styled Text" },
+      ],
+      edges: [],
+    });
+
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-color-font"));
+    const card = container.querySelector('[data-canvas-node-id="styled-1"]') as HTMLElement;
+    fireEvent.pointerDown(card, { button: 0, clientX: 140, clientY: 140 });
+    fireEvent.pointerUp(card, { button: 0, clientX: 140, clientY: 140 });
+
+    // 1. Change Text Color -> #f43f5e
+    const textColorTrigger = await screen.findByRole("button", { name: /Text Color|สีตัวอักษร/ });
+    fireEvent.click(textColorTrigger);
+    fireEvent.click(await screen.findByRole("button", { name: "#f43f5e" }));
+    fireEvent.click(textColorTrigger);
+
+    // 2. Change Font Family -> Prompt
+    const fontFamilyTrigger = await screen.findByRole("button", { name: /Font Family|แบบอักษร/ });
+    fireEvent.pointerDown(fontFamilyTrigger, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByText(/Prompt/));
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.nodes[0]).toMatchObject({
+        id: "styled-1",
+        textColor: "#f43f5e",
+        fontFamily: "prompt",
+      });
+      const proseMirror = card.querySelector(".ProseMirror") as HTMLElement | null;
+      expect(proseMirror).not.toBeNull();
+      expect(proseMirror?.style.color).toMatch(/rgb\(244,\s*63,\s*94\)|#f43f5e/i);
+      expect(proseMirror?.style.fontFamily).toContain("Prompt");
+    });
+  });
+
+  it("renders icons in the Edge Style dropdown and edits connection labels inline on the edge", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "n1", type: "text", x: 60, y: 120, width: 160, height: 80, text: "Start" },
+        { id: "n2", type: "text", x: 380, y: 120, width: 160, height: 80, text: "End" },
+      ],
+      edges: [
+        { id: "e1", fromNode: "n1", fromSide: "right", toNode: "n2", toSide: "left", label: "ผ่าน" },
+      ],
+    });
+
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-edge-inline"));
+
+    // Select the edge by clicking its hit path
+    const hitEdgePath = container.querySelector('svg path[stroke="transparent"]') as SVGPathElement;
+    expect(hitEdgePath).not.toBeNull();
+    fireEvent.pointerDown(hitEdgePath);
+
+    // 1. Open Edge Style dropdown and verify leading SVG icons exist on all 3 options
+    const edgeStyleTrigger = await screen.findByRole("button", { name: /Curved|เส้นโค้ง/ });
+    expect(edgeStyleTrigger.querySelector("svg")).not.toBeNull();
+    fireEvent.pointerDown(edgeStyleTrigger, { button: 0, ctrlKey: false });
+    const orthogonalItem = await screen.findByText(/Orthogonal|เส้นหักมุม/);
+    expect(orthogonalItem.closest('[role="menuitem"]')?.querySelector("svg")).not.toBeNull();
+    fireEvent.click(orthogonalItem);
+
+    // 2. Click Edit Edge Label button -> opens inline editor directly on the connection (no modal dialog)
+    const editLabelBtn = screen.getByRole("button", { name: /Edit Connection Label|แก้ไขข้อความบนเส้นเชื่อม/ });
+    fireEvent.click(editLabelBtn);
+
+    const inlineEditorWrap = await waitFor(() => {
+      const el = container.querySelector('[data-canvas-edge-label-editor="true"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    const inlineInput = inlineEditorWrap.querySelector("input") as HTMLInputElement;
+    expect(inlineInput.value).toBe("ผ่าน");
+    fireEvent.change(inlineInput, { target: { value: "อนุมัติแล้ว" } });
+    fireEvent.keyDown(inlineInput, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-canvas-edge-label-editor="true"]')).toBeNull();
+      expect(screen.getByText("อนุมัติแล้ว")).toBeInTheDocument();
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.edges[0]).toMatchObject({
+        id: "e1",
+        style: "step",
+        label: "อนุมัติแล้ว",
+      });
+    });
+  });
+
+  it("preserves Undo and Redo history when unmounting/switching away to another tab and returning", async () => {
+    const noteId = "canvas-undo-persist";
+    const view1 = renderCanvas(makeCanvasNote("", noteId));
+    const viewport1 = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+
+    // Add a text card so Undo stack has 1 entry
+    fireEvent.click(screen.getByRole("button", { name: /Add Text Card|เพิ่มการ์ดข้อความ/ }));
+    fireEvent.pointerDown(viewport1, { button: 0, buttons: 1, clientX: 300, clientY: 220, pointerId: 1 });
+    fireEvent.pointerUp(viewport1, { button: 0, buttons: 0, clientX: 300, clientY: 220, pointerId: 1 });
+
+    await waitFor(() => {
+      expect(view1.onContentChange).toHaveBeenCalled();
+    });
+    const savedContent = view1.onContentChange.mock.calls[view1.onContentChange.mock.calls.length - 1]?.[1] as string;
+    expect(JSON.parse(savedContent).nodes).toHaveLength(1);
+
+    // Simulate switching away to another tab (unmount CanvasEditorView)
+    view1.unmount();
+
+    // Simulate switching back to the same Canvas tab with its saved content
+    const view2 = renderCanvas(makeCanvasNote(savedContent, noteId));
+    const undoBtn = screen.getByRole("button", { name: /Undo|เลิกทำ/ });
+    expect(undoBtn).not.toBeDisabled();
+
+    // Undo should remove the card and enable Redo
+    fireEvent.click(undoBtn);
+    await waitFor(() => {
+      expect(view2.onContentChange).toHaveBeenCalled();
+      const afterUndo = JSON.parse(
+        view2.onContentChange.mock.calls[view2.onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(afterUndo.nodes).toHaveLength(0);
+    });
+    const redoBtn = screen.getByRole("button", { name: /Redo|ทำซ้ำ/ });
+    expect(redoBtn).not.toBeDisabled();
+  });
+
+  it("allows toggling task checkboxes directly on non-editing Canvas cards", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        {
+          id: "task-card-1",
+          type: "text",
+          x: 100,
+          y: 100,
+          width: 260,
+          height: 160,
+          textAlign: "left",
+          verticalAlign: "top",
+          text: "### Tasks\n- [x] Done item\n- [ ] Pending item",
+        },
+      ],
+      edges: [],
+    });
+
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-checkbox-toggle"));
+
+    const checkboxes = await waitFor(() => {
+      const inputs = Array.from(
+        container.querySelectorAll('[data-canvas-node-id="task-card-1"] input[type="checkbox"]')
+      ) as HTMLInputElement[];
+      expect(inputs).toHaveLength(2);
+      return inputs;
+    });
+
+    expect(checkboxes[0].checked).toBe(true);
+    expect(checkboxes[1].checked).toBe(false);
+
+    // Click the unchecked checkbox without entering edit mode
+    fireEvent.pointerDown(checkboxes[1], { button: 0, buttons: 1 });
+    fireEvent.click(checkboxes[1]);
+
+    await waitFor(() => {
+      expect(onContentChange).toHaveBeenCalled();
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.nodes[0].text).toBe("### Tasks\n- [x] Done item\n- [x] Pending item");
+    });
+
+    // Card should remain in preview mode (no textarea edit mode opened)
+    expect(container.querySelector('[data-canvas-node-id="task-card-1"] textarea')).toBeNull();
   });
 });

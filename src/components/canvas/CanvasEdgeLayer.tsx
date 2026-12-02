@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CanvasEdge,
   CanvasNode,
@@ -12,6 +12,7 @@ import {
   resolveAutoEdgeSides,
   resolveCanvasColorToken,
 } from "@/lib/canvas/canvasGeometry";
+import { useTranslation } from "@/hooks/useTranslation";
 
 const EDGE_STROKE_WIDTH = 2;
 const SELECTED_EDGE_STROKE_WIDTH = 2.8;
@@ -32,10 +33,14 @@ interface CanvasEdgeLayerProps {
   viewport: CanvasViewport;
   groupRef?: React.RefObject<SVGGElement | null>;
   selectedEdgeId: string | null;
+  editingEdgeId?: string | null;
   draftEdge: DraftEdgePreview | null;
   isDark: boolean;
+  interactive?: boolean;
   onSelectEdge: (edgeId: string) => void;
   onDoubleClickEdge: (edgeId: string) => void;
+  onCommitEdgeLabel?: (edgeId: string, nextLabel: string) => void;
+  onCancelEdgeLabel?: () => void;
 }
 
 /**
@@ -47,11 +52,31 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
   viewport,
   groupRef,
   selectedEdgeId,
+  editingEdgeId = null,
   draftEdge,
   isDark,
+  interactive = true,
   onSelectEdge,
   onDoubleClickEdge,
+  onCommitEdgeLabel,
+  onCancelEdgeLabel,
 }: CanvasEdgeLayerProps) {
+  const { t } = useTranslation();
+  const [draftLabel, setDraftLabel] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
+
+  useEffect(() => {
+    if (!editingEdgeId) return;
+    const target = edgesRef.current.find((e) => e.id === editingEdgeId);
+    setDraftLabel(target?.label || "");
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+  }, [editingEdgeId]);
+
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   const edgeItems = useMemo(() => {
@@ -126,7 +151,7 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
   return (
     <svg
       className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-      aria-hidden="true"
+      aria-hidden={editingEdgeId ? undefined : "true"}
     >
       <g ref={groupRef} transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}>
         {edgeItems.map(({ edge, fromPt, toPt, hasEndArrow, hasStartArrow, geom, accentColor }) => {
@@ -139,22 +164,27 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
           const groupOpacity = isSelected || accentColor ? 1 : 0.65;
 
           return (
-            <g key={edge.id} className="pointer-events-auto cursor-pointer">
+            <g
+              key={edge.id}
+              className={interactive ? "pointer-events-auto cursor-pointer" : "pointer-events-none"}
+            >
               {/* Wide invisible hit target for easy selection */}
-              <path
-                d={geom.path}
-                fill="none"
-                stroke="transparent"
-                strokeWidth={hitStrokeWidth}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onSelectEdge(edge.id);
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  onDoubleClickEdge(edge.id);
-                }}
-              />
+              {interactive && (
+                <path
+                  d={geom.path}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={hitStrokeWidth}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectEdge(edge.id);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onDoubleClickEdge(edge.id);
+                  }}
+                />
+              )}
 
               <g opacity={groupOpacity} className="pointer-events-none">
                 {/* Visible edge stroke */}
@@ -186,35 +216,89 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
                 )}
               </g>
 
-              {/* Optional inline edge label */}
-              {edge.label && (
+              {/* Optional inline edge label & inline editor (matches Group Label editing) */}
+              {(edge.label || editingEdgeId === edge.id) && (
                 <g
                   transform={`translate(${geom.midPoint.x}, ${geom.midPoint.y})`}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onSelectEdge(edge.id);
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    onDoubleClickEdge(edge.id);
-                  }}
+                  onPointerDown={
+                    interactive && editingEdgeId !== edge.id
+                      ? (e) => {
+                          e.stopPropagation();
+                          onSelectEdge(edge.id);
+                        }
+                      : undefined
+                  }
+                  onDoubleClick={
+                    interactive && editingEdgeId !== edge.id
+                      ? (e) => {
+                          e.stopPropagation();
+                          onDoubleClickEdge(edge.id);
+                        }
+                      : undefined
+                  }
                 >
                   <foreignObject
-                    x={-130}
-                    y={-18}
-                    width={260}
-                    height={36}
+                    x={-160}
+                    y={-22}
+                    width={320}
+                    height={44}
                     className="overflow-visible"
                   >
                     <div className="flex h-full w-full items-center justify-center">
-                      <span
-                        style={{ fontFamily: "var(--app-font-family, inherit)" }}
-                        className={`max-w-[240px] truncate rounded-md bg-background px-2 py-0.5 text-[13px] font-medium ${
-                          isSelected ? "text-primary" : "text-foreground/90"
-                        }`}
-                      >
-                        {edge.label}
-                      </span>
+                      {editingEdgeId === edge.id ? (
+                        <div
+                          data-canvas-edge-label-editor="true"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          className="inline-grid w-max min-w-[48px] max-w-[280px] grid-cols-[minmax(0,1fr)] items-center overflow-hidden rounded bg-background px-1.5 py-0.5 text-[13px] font-medium leading-tight text-foreground"
+                          style={{
+                            fontFamily: "var(--app-font-family, inherit)",
+                          }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="invisible col-start-1 row-start-1 whitespace-pre pr-1 text-[13px] font-medium leading-tight"
+                          >
+                            {draftLabel || t("canvas.edgeLabelPlaceholder")}
+                          </span>
+                          <input
+                            ref={inputRef}
+                            autoFocus
+                            size={1}
+                            value={draftLabel}
+                            placeholder={t("canvas.edgeLabelPlaceholder")}
+                            aria-label={t("canvas.editEdgeLabel")}
+                            onChange={(e) => setDraftLabel(e.target.value)}
+                            onBlur={() => onCommitEdgeLabel?.(edge.id, draftLabel)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                onCommitEdgeLabel?.(edge.id, draftLabel);
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                onCancelEdgeLabel?.();
+                              }
+                            }}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            className="col-start-1 row-start-1 w-full min-w-0 overflow-hidden bg-transparent text-center text-[13px] font-medium leading-tight text-foreground placeholder:text-muted-foreground/60 outline-none selection:bg-primary/20"
+                          />
+                        </div>
+                      ) : (
+                        <span
+                          data-canvas-edge-label="true"
+                          style={{ fontFamily: "var(--app-font-family, inherit)" }}
+                          className={`max-w-[240px] truncate rounded bg-background px-1.5 py-0.5 text-[13px] font-medium ${
+                            isSelected ? "text-primary" : "text-foreground/90"
+                          }`}
+                        >
+                          {edge.label}
+                        </span>
+                      )}
                     </div>
                   </foreignObject>
                 </g>

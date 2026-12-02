@@ -15,8 +15,11 @@ import type {
   CanvasNodeSide,
   CanvasPoint,
   CanvasStroke,
+  CanvasStrokeTool,
   CanvasSummary,
+  CanvasTextAlign,
   CanvasTextNode,
+  CanvasVerticalAlign,
   CanvasViewport,
 } from "./canvasTypes";
 import { extractNoteLinks } from "@/lib/graphUtils";
@@ -43,6 +46,16 @@ const VALID_SHAPES = new Set<CanvasNodeShape>([
 ]);
 const VALID_GRIDS = new Set<CanvasGridStyle>(["dots", "lines", "none"]);
 const VALID_BG_STYLES = new Set<CanvasGroupBackgroundStyle>(["cover", "ratio", "repeat"]);
+const VALID_TEXT_ALIGNS = new Set<CanvasTextAlign>(["left", "center", "right"]);
+const VALID_VERTICAL_ALIGNS = new Set<CanvasVerticalAlign>(["top", "middle", "bottom"]);
+const VALID_STROKE_TOOLS = new Set<CanvasStrokeTool>([
+  "pen",
+  "highlighter",
+  "rectangle",
+  "circle",
+  "line",
+  "arrow",
+]);
 
 export const MIN_CANVAS_ZOOM = 0.15;
 export const MAX_CANVAS_ZOOM = 3.0;
@@ -117,6 +130,15 @@ export function sanitizeCanvasFilePath(rawPath: unknown): string {
   return segments.join("/");
 }
 
+const SAFE_FONT_FAMILY_ID_RE = /^[a-zA-Z0-9 _-]{1,80}$/;
+
+function sanitizeCanvasFontFamily(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || !SAFE_FONT_FAMILY_ID_RE.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
   id: string;
   x: number;
@@ -126,6 +148,15 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
   color?: CanvasColor;
   shape?: CanvasNodeShape;
   fontScale?: number;
+  fontFamily?: string;
+  textColor?: CanvasColor;
+  textAlign?: CanvasTextAlign;
+  verticalAlign?: CanvasVerticalAlign;
+  borderColor?: CanvasColor;
+  borderWidth?: number;
+  noStroke?: boolean;
+  fillColor?: CanvasColor;
+  fillOpacity?: number;
 } {
   const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `node-${index + 1}`;
   const x = Math.round(clampNumber(raw.x, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE, 0));
@@ -139,8 +170,27 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
       : undefined;
   const fontScale =
     raw.fontScale !== undefined
-      ? clampNumber(raw.fontScale, 0.75, 2.0, 1)
+      ? clampNumber(raw.fontScale, 0.5, 3.5, 1)
       : undefined;
+  const fontFamily = sanitizeCanvasFontFamily(raw.fontFamily);
+  const textColor = sanitizeCanvasColor(raw.textColor);
+  const textAlign =
+    typeof raw.textAlign === "string" && VALID_TEXT_ALIGNS.has(raw.textAlign as CanvasTextAlign)
+      ? (raw.textAlign as CanvasTextAlign)
+      : undefined;
+  const verticalAlign =
+    typeof raw.verticalAlign === "string" &&
+    VALID_VERTICAL_ALIGNS.has(raw.verticalAlign as CanvasVerticalAlign)
+      ? (raw.verticalAlign as CanvasVerticalAlign)
+      : undefined;
+  const borderColor = sanitizeCanvasColor(raw.borderColor);
+  const borderWidth =
+    raw.borderWidth !== undefined ? clampNumber(raw.borderWidth, 1, 24, 1.5) : undefined;
+  const noStroke = raw.noStroke === true ? true : undefined;
+  const fillColor =
+    raw.fillColor === "none" ? "none" : sanitizeCanvasColor(raw.fillColor);
+  const fillOpacity =
+    raw.fillOpacity !== undefined ? Math.round(clampNumber(raw.fillOpacity, 10, 100, 100)) : undefined;
 
   return {
     id,
@@ -151,6 +201,15 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
     ...(color ? { color } : {}),
     ...(shape && shape !== "card" ? { shape } : {}),
     ...(fontScale !== undefined && fontScale !== 1 ? { fontScale } : {}),
+    ...(fontFamily ? { fontFamily } : {}),
+    ...(textColor ? { textColor } : {}),
+    ...(textAlign ? { textAlign } : {}),
+    ...(verticalAlign ? { verticalAlign } : {}),
+    ...(borderColor ? { borderColor } : {}),
+    ...(borderWidth !== undefined ? { borderWidth } : {}),
+    ...(noStroke ? { noStroke } : {}),
+    ...(fillColor ? { fillColor } : {}),
+    ...(fillOpacity !== undefined ? { fillOpacity } : {}),
   };
 }
 
@@ -284,10 +343,22 @@ function parseCanvasStroke(raw: unknown, index: number): CanvasStroke | null {
 
   if (points.length === 0) return null;
 
-  const tool = obj.tool === "highlighter" ? "highlighter" : "pen";
+  const tool: CanvasStrokeTool =
+    typeof obj.tool === "string" && VALID_STROKE_TOOLS.has(obj.tool as CanvasStrokeTool)
+      ? (obj.tool as CanvasStrokeTool)
+      : "pen";
   const color = sanitizeCanvasColor(obj.color) || "4";
-  const width = clampNumber(obj.width, 1, 48, tool === "highlighter" ? 18 : 3);
-  const opacity = obj.opacity !== undefined ? clampNumber(obj.opacity, 0.1, 1, tool === "highlighter" ? 0.38 : 1) : undefined;
+  const width = clampNumber(obj.width, 1, 48, tool === "highlighter" ? 16 : 3);
+  const opacity = obj.opacity !== undefined ? clampNumber(obj.opacity, 0.1, 1, tool === "highlighter" ? 0.4 : 1) : undefined;
+  const fillColor =
+    obj.fillColor === null ? null : sanitizeCanvasColor(obj.fillColor);
+  const fillOpacity =
+    obj.fillOpacity !== undefined ? Math.round(clampNumber(obj.fillOpacity, 10, 100, 100)) : undefined;
+  const noStroke = obj.noStroke === true ? true : undefined;
+  const rotation =
+    obj.rotation !== undefined
+      ? Math.round(clampNumber(obj.rotation, -360, 360, 0) * 100) / 100
+      : undefined;
   const id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `stroke-${index + 1}`;
 
   return {
@@ -296,6 +367,10 @@ function parseCanvasStroke(raw: unknown, index: number): CanvasStroke | null {
     color,
     width,
     ...(opacity !== undefined ? { opacity } : {}),
+    ...(fillColor ? { fillColor } : {}),
+    ...(fillOpacity !== undefined ? { fillOpacity } : {}),
+    ...(noStroke ? { noStroke } : {}),
+    ...(rotation !== undefined && Math.abs(rotation) > 0.01 ? { rotation } : {}),
     points,
   };
 }

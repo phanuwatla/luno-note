@@ -21,7 +21,7 @@ import {
 import { SparklesIcon as Sparkles } from "@/components/icons/SparklesIcon";
 import type { Note } from "@/hooks/useNotes";
 import { Columns2Icon } from "@/components/icons/Columns2Icon";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getFaviconCandidates } from "@/lib/faviconUtils";
 import {
   ContextMenu,
@@ -235,7 +235,7 @@ const TabItem = React.memo(function TabItem({
           }}
           data-tab-item="true"
           data-active={isActive ? "true" : "false"}
-          className={`group flex flex-1 min-w-[38px] max-w-[190px] cursor-pointer items-center gap-1.5 rounded-t-xl px-2.5 py-2 text-xs transition-all duration-150 luno-tab-enter ${
+          className={`group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-1.5 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 luno-tab-enter ${
             isDragging ? "opacity-40 scale-[0.98] bg-muted/60" : ""
           } ${
             isActive
@@ -254,8 +254,8 @@ const TabItem = React.memo(function TabItem({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    className="rounded-md p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-70 hover:opacity-100 text-muted-foreground hover:text-foreground"
-                    tabIndex={-1}
+                    aria-label={t("editor.splitTab")}
+                    className="rounded-md p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-70 group-focus-within:opacity-70 focus-visible:opacity-100 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground hover:text-foreground"
                     onClick={(e) => {
                       e.stopPropagation();
                       onSplitTab(note.id);
@@ -272,10 +272,11 @@ const TabItem = React.memo(function TabItem({
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className={`rounded-md p-0.5 transition-colors ${
+                  aria-label={t("editor.closeTab")}
+                  className={`rounded-md p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isActive
                       ? "text-muted-foreground hover:text-foreground hover:bg-muted/80"
-                      : "opacity-0 group-hover:opacity-70 hover:opacity-100 text-muted-foreground hover:bg-muted"
+                      : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70 focus-visible:opacity-100 hover:opacity-100 text-muted-foreground hover:bg-muted"
                   }`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -480,7 +481,6 @@ function TabBarComponent({
   }, []);
 
   return (
-    <TooltipProvider delayDuration={420}>
       <div
         data-tabbar="true"
         className="flex items-center justify-between bg-sidebar-accent/50 h-10 select-none shrink-0 border-b border-border/30"
@@ -492,11 +492,13 @@ function TabBarComponent({
         >
           {tabs.length === 0 ? (
             <div
+              data-tab-item="true"
+              data-active="true"
               style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-              className="group flex flex-1 min-w-[38px] max-w-[190px] cursor-pointer items-center gap-2 rounded-t-xl px-3 py-2 text-xs transition-all duration-150 bg-background text-foreground shadow-sm border-t border-x border-border/40 font-semibold"
+              className="group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-2 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 bg-background text-foreground shadow-sm border-t border-x border-border/40 font-semibold"
             >
-              <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 flex-1 truncate">{(t as any)("editor.newTab") || "New tab"}</span>
+              <FileText className="h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">{t("editor.newTab")}</span>
             </div>
           ) : (
             tabs.map((note, index) => {
@@ -523,7 +525,7 @@ function TabBarComponent({
                 : isWhatsNew
                 ? (note.title || note.fileName || `Luno Note v${APP_VERSION}`)
                 : isLunoAi
-                ? "Luno AI"
+                ? t("lunoAi.title")
                 : isTemplates
                 ? (t("sidebar.templates"))
                 : isRelations
@@ -533,7 +535,7 @@ function TabBarComponent({
                 : isTags
                 ? (t("sidebar.tags"))
                 : isWebViewer
-                ? (note.title || note.fileName || t("webViewer.title") || "Web Viewer")
+                ? (note.title || note.fileName || t("webViewer.title"))
                 : getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"));
               const isDragging = draggedIndex === index;
 
@@ -574,6 +576,7 @@ function TabBarComponent({
                 <button
                   type="button"
                   onClick={onNewTab}
+                  aria-label={t("editor.newTab")}
                   style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/80 hover:bg-background/60 hover:text-foreground transition-colors mb-0.5 ml-1"
                 >
@@ -588,7 +591,6 @@ function TabBarComponent({
         {/* Custom Windows Controls (-, □, ✕) */}
         <WindowControls />
       </div>
-    </TooltipProvider>
   );
 }
 

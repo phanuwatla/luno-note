@@ -56,7 +56,7 @@ export function CanvasFilePickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl p-5 gap-3.5 max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("canvas.pickFileTitle")}</DialogTitle>
           <DialogDescription>{t("canvas.pickFileDescription")}</DialogDescription>
@@ -70,7 +70,7 @@ export function CanvasFilePickerDialog({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("canvas.searchFilesPlaceholder")}
-              className="w-full rounded-xl border border-border bg-background pl-9 pr-8 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary transition-colors min-w-0"
+              className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-8 py-2 text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary transition-colors min-w-0"
               autoFocus
             />
             {query && (
@@ -85,7 +85,7 @@ export function CanvasFilePickerDialog({
             )}
           </div>
 
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-border/60 bg-background/60 p-1.5 space-y-0.5">
+          <div className={`max-h-72 overflow-y-auto rounded-xl border border-border/60 bg-background/60 p-1.5 ${filteredNotes.length === 0 ? "min-h-[148px] flex flex-col" : "space-y-0.5"}`}>
             {filteredNotes.length === 0 ? (
               <EmptyState
                 variant="compact"
@@ -106,7 +106,7 @@ export function CanvasFilePickerDialog({
                       onOpenChange(false);
                       setQuery("");
                     }}
-                    className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted/70 cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] transition-colors hover:bg-muted/70 cursor-pointer"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <NoteIcon note={item} className="h-4 w-4" alwaysShow />

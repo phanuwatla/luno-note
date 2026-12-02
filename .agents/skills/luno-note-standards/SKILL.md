@@ -18,6 +18,22 @@ For full rule details and examples, read the authoritative documents in `docs/st
 
 ---
 
+## 0. Strict Scope Discipline — Zero Unrequested Changes (MANDATORY)
+
+**NEVER change anything arbitrarily or outside the direct impact of the user's request.** Every edit must be surgical and strictly justified by the task at hand.
+
+1. **Do NOT alter unmentioned aspects**:
+   - **Visual / Design / Canvas / Layout**: When asked to fix logic, bugs, performance, accessibility, or wiring, do NOT change existing colors, borders, strokes, hover/focus visuals, icon/button sizes, bar heights, typography, spacing, opacity, or layout unless explicitly requested or directly broken by the bug.
+   - **Behavior / Logic / Defaults**: When asked to adjust styling, UI, or copy, do NOT alter existing interaction flows, state defaults, physics/algorithms, keyboard shortcuts, settings, or persistence behavior.
+   - **Copy / Translations / Structure**: Do NOT rewrite existing user-facing labels, rename symbols/files, reorganize imports/sections, or perform opportunistic refactors in untouched areas of a file or across unrelated files.
+2. **Respect Existing Working Implementation**:
+   - Treat existing visuals, interactions, and behavior as intentional until the user asks to change them.
+   - If you spot an unrelated bug, visual polish idea, or refactoring opportunity outside the current request, **leave it untouched** and briefly mention it to the user so they can decide.
+3. **Self-Audit Diff Before Delivery**:
+   - Review your `git diff` line by line before finishing. Revert any accidental or "nice-to-have" change that does not directly serve the user's prompt.
+
+---
+
 ## A. UI/UX Preservation Rules (`LN-UI-01`, `LN-TW-01`, `LN-MDL-01`, `LN-ZIDX-01`)
 
 1. **Inspect Reference UI First**: Before building or editing any view, inspect existing Luno Note reference screens (`HomeView`, `SettingsTabView`, `FavoritesTabView`, `TrashView`, `WorkspaceMediaPickerShell`). Preserve Luno Note's visual identity rather than inventing a different style.
@@ -25,11 +41,11 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - Use semantic CSS variables (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`, `bg-destructive`) — never hardcoded light/dark palette colors for surfaces or text.
    - Keep `rounded-2xl` on dialogs, floating windows, and settings cards; `rounded-xl` on buttons, inputs, menus, and toasts; `rounded-full` on pills.
    - Keep crisp input borders (`focus:border-primary`, no fuzzy ring glow).
-   - Keep toasts neutral (`bg-card` + `text-foreground` title) with semantic status color on the **icon** only.
+   - Keep toasts neutral (`bg-card` + `text-foreground` title) with semantic status color on the **icon** only. Every toast (`toast({ title, description })` and custom `<Toast>` items) **MUST** include a clear, localized `description` (`<ToastDescription>`) — never title-only (enforced by required `description` in `src/hooks/use-toast.ts`).
    - Use `bg-destructive text-destructive-foreground hover:bg-destructive/90` for destructive actions (never hardcoded `bg-red-600`).
 3. **Tailwind CSS v3.4 Validity Only**:
    - NEVER use Tailwind v4 classes (`shadow-2xs`, `shadow-xs`, `rounded-xs`) or unbracketed custom opacity steps (`/8`, `/12`, `/18`). Use `shadow-sm`, `rounded-sm`, `bg-primary/[0.08]`, `bg-primary/[0.12]`, `bg-primary/[0.18]`, `z-20`, `py-0.5`.
-   - In `src/index.css`, scope dark overrides for `midnight` / `cyberpunk` strictly under `.dark[data-style="..."]`, and never clobber `.rounded-full` or `[role="switch"]` border-radius.
+   - In `src/index.css`, scope dark overrides for `midnight` / `cyberpunk` strictly under `.dark:root[data-app-style="..."]`, and never clobber `.rounded-full` or `[role="switch"]` border-radius.
 4. **Overlay Tiers & Strict 7-Tier Z-Index Scale**:
    - Confirmation / destructive prompts → `<AlertDialog>` (`sm:max-w-md`, safe Enter behavior).
    - Forms / pickers / info modals → `<Dialog>` (`w-[calc(100vw-2rem)] sm:w-full`, `rounded-2xl`, scrollable on small viewports — never blocking `overflow-hidden`).
@@ -51,7 +67,7 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - Every `ipcMain.handle` file I/O handler MUST use non-blocking `fs.promises.*` so main-process event loops never freeze during auto-save or media loads.
    - Every method exposed in `electron/preload.js` MUST be declared in `src/vite-env.d.ts` (`interface ElectronAPI`) — NEVER add `[key: string]: any` or `(window as any).electronAPI` / `Record<string, Function>`.
 2. **Zero Wildcard Icon Imports & On-Demand Heavy Asset Loading**:
-   - NEVER use `import * as ...` on `lucide-react`, `@tabler/icons-react`, or `@phosphor-icons/react`. Register pack icons via explicit named imports in `src/lib/iconRegistries.ts`.
+   - NEVER use `import * as ...` on `lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, or `iconoir-react`. Register pack icons via explicit named imports in `src/lib/iconRegistries.ts`.
    - NEVER eagerly inject large UMD/browser scripts (such as `mammoth.browser.min.js`) at application startup in `src/main.tsx` or `index.html`; lazy-load them on demand when the feature is invoked (`ensureMammothLoaded()` in `src/lib/docxUtils.ts`).
 3. **React & Canvas Performance Hygiene**:
    - Wrap expensive initializers in lazy `useState(() => ...)` / `useRef`.
@@ -96,6 +112,7 @@ Always check and reuse these canonical shared modules first:
 - **UI Primitives** (`src/components/ui/`): 15 pure Radix primitives (`alert-dialog`, `button`, `context-menu`, `dialog`, `dropdown-menu`, `input`, `label`, `popover`, `select`, `slider`, `switch`, `textarea`, `toast`, `toaster`, `tooltip`).
 - **Shared Domain Components** (`src/components/shared/`):
   - `NoteIcon` — file/system/custom/locked icons respecting `showFileIcons` & `iconPack`
+  - `NoteFormatIndicator` — compact trailing format badge (`M↓` for Markdown, `canvas` for Canvas) in file trees, breadcrumb dropdowns, and pickers
   - `EmptyState` — consistent empty views across tabs & panels
   - `PageLoader` — standardized startup-style page/view loading state across views, Suspense fallbacks, and media loaders
   - `MediaLightbox` — accessible full-screen media preview overlay
@@ -104,9 +121,12 @@ Always check and reuse these canonical shared modules first:
   - `ShortcutsSection` & `AboutUpdateCard` — shared Settings/Help cards
   - `NoteCollectionPrimitives` — shared sort/filter/badge/view-mode hooks & helpers
   - `EditorCheckbox` — accessible task-style checkbox
+  - `EditorBackgroundLayer` — shared non-interactive background image layer rendered behind all editors (Markdown, Plain Text, CodeMirror, Canvas, PDF, Media)
   - `StatusZoomControl` — unified PDF/Canvas-style `ZoomOut | % Dropdown | ZoomIn` control across views
+  - `ColorPickerPanel` — unified 60fps custom SV/Hue/HEX/EyeDropper/Presets color picker panel across Settings, Editor, PDF, Canvas, Code Editor, Icon Picker, and QR Code Dialog (never use native `<input type="color">`)
+  - `AppTabs` — unified accessible tab bar primitive (`underline` for navigation/panel headers and any tablist with ≥ 4 tabs; `segmented` strictly for 2–3 mode/source options inside dialogs/cards)
 - **Editor Shared Modules** (`src/components/editor/`): `WorkspaceMediaPickerShell`, `TableInteractiveOverlay`, `slashItems.tsx`, `turndownService.ts`, `extensions/editorExtensions.ts`.
-- **Shared Utilities** (`src/lib/`): `storageUtils.ts` (`safeSetLocalStorageItem`, `pruneEvictableLocalStorage`, `saveNoteRecoveryBackup`, `clearNoteRecoveryBackup`, `trimSnapshotListForLocalStorage`), `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
+- **Shared Utilities** (`src/lib/`): `annotationPresets.ts` (`ANNOTATION_STROKE_COLORS`, `ANNOTATION_HIGHLIGHT_COLORS`, `ANNOTATION_FONT_SIZES`, `ANNOTATION_TOOL_DEFAULTS`, `ANNOTATION_TOOL_RANGES`), `colorUtils.ts` (`hsvToHex`, `hexToHsv`, `parseColorToHex`, `normalizeHexColor`), `storageUtils.ts` (`safeSetLocalStorageItem`, `pruneEvictableLocalStorage`, `saveNoteRecoveryBackup`, `clearNoteRecoveryBackup`, `trimSnapshotListForLocalStorage`), `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
 
 ---
 
@@ -126,8 +146,9 @@ Always check and reuse these canonical shared modules first:
 ## F. Mandatory Pre-Delivery Enforcement Checklist
 
 Before finishing ANY code task in Luno Note, verify every item:
+- [ ] **Strict Scope Audit**: Reviewed `git diff` — zero unrequested changes to visual design, styling, layout, canvas rendering, behavior, defaults, copy, or unrelated files outside the direct impact of the user's request.
 - [ ] Reused existing `shared/` / `ui/` / `lib/` primitives where applicable (no copy-paste duplication).
-- [ ] All Tailwind classes are valid v3.4 utilities; Z-index strictly follows the 7-tier scale; overlays match their intent tier (`AlertDialog` vs `Dialog` vs `MediaLightbox` vs `FloatingWindow`).
+- [ ] All Tailwind classes are valid v3.4 utilities; Z-index strictly follows the 7-tier scale; overlays match their intent tier (`AlertDialog` vs `Dialog` vs `MediaLightbox` vs `FloatingWindow`); every toast includes a localized `description`.
 - [ ] All UI text exists in BOTH `src/translation/en.ts` and `src/translation/th.ts` with matching `{placeholders}`, zero inline `isTh?` ternaries, and zero dead `t() || ...` fallbacks.
 - [ ] No wildcard icon imports (`import * as ...`), no new `ElectronAPI` `any`/`Function` casts, no leaked secrets/locked-note backups.
 - [ ] All verification gates executed and passing:

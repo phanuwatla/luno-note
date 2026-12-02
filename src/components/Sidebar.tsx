@@ -3,6 +3,7 @@ import { Note } from "@/hooks/useNotes";
 import { isEncryptedNote, isLockableTextFile } from "@/lib/noteCrypto";
 import { getDefaultFileIconKey, getNoteDisplayName, getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
 import {
   Plus,
   Search,
@@ -27,7 +28,6 @@ import {
   HelpCircle,
   Sun,
   Moon,
-  ArrowDown,
   X,
   LogOut,
   Cloud,
@@ -60,13 +60,21 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { toast } from "@/hooks/use-toast";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PanelRightCloseIcon } from "@/components/icons/PanelRightCloseIcon";
 import { PanelRightOpenIcon } from "@/components/icons/PanelRightOpenIcon";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useAppSettings } from "@/hooks/useAppSettings";
+import {
+  useAppSettings,
+  DEFAULT_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  clampSidebarWidth,
+} from "@/hooks/useAppSettings";
+import SplitResizer from "@/components/SplitResizer";
 import { useTrash, type TrashedNote } from "@/hooks/useTrash";
 import { EditorCheckbox } from "@/components/shared/EditorCheckbox";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { PageLoader } from "@/components/shared/PageLoader";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import { getTagColorClass } from "@/lib/tagColors";
@@ -332,6 +340,8 @@ function getThemeHighlightStyles(theme: string): React.CSSProperties {
   switch (theme) {
     case "rose":
     case "ruby":
+    case "crimson":
+    case "coral":
       return {
         backgroundColor: "rgba(34, 211, 238, 0.35)", // Sky Cyan
         color: "inherit",
@@ -340,6 +350,7 @@ function getThemeHighlightStyles(theme: string): React.CSSProperties {
         fontWeight: 500,
       };
     case "violet":
+    case "lavender":
     case "fuchsia":
     case "indigo":
       return {
@@ -351,6 +362,7 @@ function getThemeHighlightStyles(theme: string): React.CSSProperties {
       };
     case "orange":
     case "amber":
+    case "gold":
       return {
         backgroundColor: "rgba(99, 102, 241, 0.30)", // Electric Indigo Blue
         color: "inherit",
@@ -359,7 +371,10 @@ function getThemeHighlightStyles(theme: string): React.CSSProperties {
         fontWeight: 500,
       };
     case "emerald":
+    case "teal":
+    case "mint":
     case "lime":
+    case "default":
       return {
         backgroundColor: "rgba(251, 191, 36, 0.35)", // Warm Golden Amber
         color: "inherit",
@@ -368,6 +383,7 @@ function getThemeHighlightStyles(theme: string): React.CSSProperties {
         fontWeight: 500,
       };
     case "blue":
+    case "sky":
     case "cyan":
       return {
         backgroundColor: "rgba(251, 146, 60, 0.35)", // Coral Orange
@@ -463,27 +479,6 @@ function NoteIcon({ note, active }: { note: Note; active: boolean }) {
   return <SharedNoteIcon note={note} className="h-3.5 w-3.5" active={active} />;
 }
 
-function MarkdownIndicator({ active, className = "" }: { active: boolean; className?: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className={`flex shrink-0 items-center justify-end gap-[1px] text-[10px] font-bold leading-none select-none cursor-default ${
-            active ? "text-primary opacity-90" : "text-muted-foreground/70"
-          } ${className}`}
-          aria-label="Markdown"
-        >
-          <span>M</span>
-          <ArrowDown className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="left" sideOffset={4}>
-        Markdown
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 function getNoteExtension(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
@@ -519,7 +514,7 @@ function SidebarComponent({
   onOpenFolder,
   onCloseWorkspace,
   confirmBeforeDelete = false,
-  sidebarWidth = 280,
+  sidebarWidth,
   isMobile = false,
   sidebarOpen = true,
   onOpenSidebar,
@@ -541,6 +536,10 @@ function SidebarComponent({
 }: SidebarProps) {
   const { settings, updateSetting, setFolderIcon, removeFolderIcon, moveFolderIcons, setFileIcon, removeFileIcon } = useAppSettings();
   const [iconPickerTarget, setIconPickerTarget] = useState<{ type: "folder"; path: string } | { type: "note"; note: Note } | null>(null);
+  const [resizingWidth, setResizingWidth] = useState<number | null>(null);
+  const [isResizing, setIsResizing] = useState(false);
+  const dragStartWidthRef = useRef<number>(DEFAULT_SIDEBAR_WIDTH);
+  const resizingWidthRef = useRef<number | null>(null);
 
   const handleRemoveNoteIcon = useCallback(
     (targetNote: Note) => {
@@ -1739,11 +1738,6 @@ function SidebarComponent({
     const noteLabel = hasTreeView
       ? getNoteDisplayName(note, showFileExtensions, t("editor.untitled"))
       : getTitleOrFileDisplayName(note, showFileExtensions, t("editor.untitled"));
-    const isMarkdownNote = Boolean(
-      note.fileName?.toLowerCase().endsWith(".md") ||
-      note.fileName?.toLowerCase().endsWith(".markdown") ||
-      note.contentFormat === "markdown"
-    );
 
     const isMultiSelected = selectedNoteIds.has(note.id) && selectedNoteIds.size > 1;
     const targetNotes = isMultiSelected ? notes.filter((n) => selectedNoteIds.has(n.id)) : [note];
@@ -1784,13 +1778,13 @@ function SidebarComponent({
                     badge.style.left = "-9999px";
                     badge.style.padding = "4px 10px";
                     badge.style.borderRadius = "9999px";
-                    badge.style.background = "var(--primary, #0d9488)";
-                    badge.style.color = "#ffffff";
+                    badge.style.background = "hsl(var(--primary))";
+                    badge.style.color = "hsl(var(--primary-foreground))";
                     badge.style.fontSize = "12px";
                     badge.style.fontWeight = "600";
                     badge.style.boxShadow = "0 4px 12px rgba(0,0,0,0.25)";
                     badge.style.pointerEvents = "none";
-                    badge.style.zIndex = "90";
+                    badge.style.zIndex = "30";
                     badge.innerText = `📄 ${dragNotes.length} ${t("sidebar.files")}`;
                     document.body.appendChild(badge);
                     event.dataTransfer.setDragImage(badge, 20, 15);
@@ -1811,7 +1805,7 @@ function SidebarComponent({
               onContextMenu={() => {
                 if (!selectedNoteIds.has(note.id)) setSingleSelectedNote(note.id);
               }}
-              className={`relative flex w-full items-center gap-1.5 px-3 ${settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13px]"} text-left transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none ${
+              className={`relative flex w-full items-center gap-1.5 px-3 ${settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"} text-left transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
                 activeNoteId === note.id || selectedNoteIds.has(note.id)
                   ? "bg-sidebar-accent text-foreground font-semibold"
                   : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
@@ -1829,7 +1823,7 @@ function SidebarComponent({
               <NoteIcon note={note} active={activeNoteId === note.id} />
               <span className={`truncate ${activeNoteId === note.id ? "font-semibold text-primary" : "font-normal"}`}>{noteLabel}</span>
               <div className="ml-auto flex items-center gap-1.5 shrink-0">
-                {isMarkdownNote && <MarkdownIndicator active={activeNoteId === note.id} />}
+                <NoteFormatIndicator note={note} active={activeNoteId === note.id} tooltipSide="left" />
                 {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
               </div>
             </button>
@@ -1990,13 +1984,13 @@ function SidebarComponent({
                   badge.style.left = "-9999px";
                   badge.style.padding = "4px 10px";
                   badge.style.borderRadius = "9999px";
-                  badge.style.background = "var(--primary, #0d9488)";
-                  badge.style.color = "#ffffff";
+                  badge.style.background = "hsl(var(--primary))";
+                  badge.style.color = "hsl(var(--primary-foreground))";
                   badge.style.fontSize = "12px";
                   badge.style.fontWeight = "600";
                   badge.style.boxShadow = "0 4px 12px rgba(0,0,0,0.25)";
                   badge.style.pointerEvents = "none";
-                  badge.style.zIndex = "90";
+                  badge.style.zIndex = "30";
                   badge.innerText = `📄 ${dragNotes.length} ${t("sidebar.files")}`;
                   document.body.appendChild(badge);
                   event.dataTransfer.setDragImage(badge, 20, 15);
@@ -2018,8 +2012,8 @@ function SidebarComponent({
               if (!selectedNoteIds.has(note.id)) setSingleSelectedNote(note.id);
             }}
             className={`w-full flex flex-col gap-1 px-3 ${
-              settings.sidebarDensity === "compact" ? "py-1.5 text-[12.5px]" : "py-2 text-[13px]"
-            } text-left transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none ${
+              settings.sidebarDensity === "compact" ? "py-1.5 text-xs" : "py-2 text-[13px]"
+            } text-left transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
               activeNoteId === note.id || selectedNoteIds.has(note.id)
                 ? "bg-sidebar-accent font-semibold text-foreground"
                 : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
@@ -2037,7 +2031,7 @@ function SidebarComponent({
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {isMarkdownNote && <MarkdownIndicator active={activeNoteId === note.id} />}
+                <NoteFormatIndicator note={note} active={activeNoteId === note.id} tooltipSide="left" />
                 {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
                 <span className="shrink-0 text-[10px] text-muted-foreground">
                   {formatSidebarDate(note.updatedAt, settings.dateFormat, settings.timeFormat, settings.language)}
@@ -2192,7 +2186,7 @@ function SidebarComponent({
         <ContextMenuTrigger asChild>
           <div className="group/tree-item relative w-full">
             <div
-              className="sticky w-full bg-sidebar"
+              className="sticky w-full bg-sidebar/80 backdrop-blur-sm"
               style={{
                 top: `${depth * (settings.sidebarDensity === "compact" ? 26 : 30)}px`,
                 zIndex: 20 - Math.min(depth, 10),
@@ -2229,7 +2223,7 @@ function SidebarComponent({
                   handleDropToFolder(node.path);
                 }}
                 onContextMenu={() => setSelectedFolderPath(node.path)}
-                className={`relative flex w-full items-center gap-1.5 px-3 bg-sidebar ${settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13.5px]"} font-medium transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none ${
+                className={`relative flex w-full items-center gap-1.5 px-3 bg-transparent ${settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"} font-medium transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
                   dropTargetFolderPath === node.path
                     ? "bg-sidebar-accent/50 text-foreground"
                     : "text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/50"
@@ -2411,8 +2405,20 @@ function SidebarComponent({
 
   const isCompactLayout = settings?.appLayout === "compact";
   const isCollapsed = !isCompactLayout && sidebarOpen === false && !isMobile;
-  const explorerWidth = sidebarWidth || 280;
-  const currentWidth = isMobile ? undefined : (isCompactLayout ? (sidebarOpen ? 52 + explorerWidth : 52) : (isCollapsed ? 52 : explorerWidth));
+  const getMaxSidebarWidth = useCallback(() => {
+    if (typeof window === "undefined" || window.innerWidth <= 0) {
+      return MAX_SIDEBAR_WIDTH;
+    }
+    const railOffset = isCompactLayout ? 48 : 0;
+    const viewportCap = window.innerWidth - 320 - railOffset;
+    return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, viewportCap));
+  }, [isCompactLayout]);
+  const baseExplorerWidth = clampSidebarWidth(
+    sidebarWidth ?? settings?.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH,
+    getMaxSidebarWidth()
+  );
+  const explorerWidth = resizingWidth ?? baseExplorerWidth;
+  const currentWidth = isMobile ? undefined : (isCompactLayout ? (sidebarOpen ? 48 + explorerWidth : 48) : (isCollapsed ? 48 : explorerWidth));
   const pack = settings?.iconPack || "lucide";
   const renderIcon = (toolId: string, className = "h-4 w-4") => {
     const IconComp = getToolbarIcon(toolId, pack);
@@ -2597,15 +2603,15 @@ function SidebarComponent({
   );
 
   return (
-    <TooltipProvider delayDuration={150}>
       <aside
+        data-sidebar="sidebar"
         className={
           `flex ${isCompactLayout ? "flex-row" : "flex-col"} border-r border-sidebar-border bg-sidebar text-sidebar-foreground h-full shrink-0 select-none overflow-hidden ` +
-          (isMobile ? 'fixed left-0 top-0 z-50 w-[90vw] max-w-[320px] shadow-2xl' : 'relative')
+          (isMobile ? 'fixed left-0 top-0 z-30 w-[90vw] max-w-[320px] shadow-2xl' : 'relative')
         }
         style={!isMobile ? {
           width: `${currentWidth}px`,
-          transition: 'width 240ms cubic-bezier(0.16, 1, 0.3, 1)',
+          transition: isResizing ? 'none' : 'width 240ms cubic-bezier(0.16, 1, 0.3, 1)',
           willChange: 'width',
         } : undefined}
       >
@@ -2618,17 +2624,17 @@ function SidebarComponent({
              - Workspace Explorer Panel is shown adjacent when sidebarOpen is true
              ========================================================================= */
           <>
-            {/* 1. Permanent Left Icon Rail (52px) */}
+            {/* 1. Permanent Left Icon Rail (48px) */}
             <div
               data-activity-bar="true"
-              className="flex flex-col items-center h-full w-[52px] min-w-[52px] py-3 justify-between shrink-0 border-r border-sidebar-border/30 animate-in fade-in duration-150"
+              className="flex flex-col items-center h-full w-[48px] min-w-[48px] py-2.5 justify-between shrink-0 border-r border-sidebar-border/30 animate-in fade-in duration-150"
             >
-              <div className="flex flex-col items-center gap-2.5 w-full px-1.5">
+              <div className="flex flex-col items-center gap-2 w-full px-1.5">
                 {/* Top Logo */}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl">
-                      <img src={lunoLogo} alt="Luno Logo" className="h-5 w-5 object-contain shrink-0 luno-app-logo" />
+                      <img src={lunoLogo} alt="Luno Logo" className="h-[18px] w-[18px] object-contain shrink-0 luno-app-logo" />
                     </div>
                   </TooltipTrigger>
                   <TooltipContent side="right" sideOffset={8}>
@@ -2644,6 +2650,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.workspace")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "workspace") {
                           onClose?.();
@@ -2673,6 +2680,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.searchShortPlaceholder")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "search") {
                           onClose?.();
@@ -2710,6 +2718,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.templates")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "templates") {
                           onClose?.();
@@ -2737,6 +2746,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.lunoAi")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "luno-ai") {
                           onClose?.();
@@ -2764,6 +2774,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.favorites")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "favorites") {
                           onClose?.();
@@ -2791,6 +2802,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.tags")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "tags") {
                           onClose?.();
@@ -2818,6 +2830,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.trash")}
                       onClick={() => {
                         if (sidebarOpen && activeSection === "trash") {
                           onClose?.();
@@ -2847,6 +2860,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.help")}
                       onClick={onOpenHelp}
                       className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                     >
@@ -2861,6 +2875,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("settings.title")}
                       onClick={onOpenSettings}
                       className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                     >
@@ -2875,6 +2890,7 @@ function SidebarComponent({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("sidebar.toggleTheme")}
                       onClick={() => updateSetting("colorScheme", settings.colorScheme === "dark" ? "light" : "dark")}
                       className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                     >
@@ -2913,7 +2929,7 @@ function SidebarComponent({
                         event.stopPropagation();
                         handleDropToFolder("__opened_root__");
                       }}
-                      className={`flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg transition-colors ${
+                      className={`flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg transition-colors ${
                         dropTargetFolderPath === "__opened_root__" ? "bg-sidebar-accent/50 text-foreground" : ""
                       }`}
                     >
@@ -2930,6 +2946,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.sort")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -2949,6 +2966,7 @@ function SidebarComponent({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                                aria-label={t("sidebar.openFolder")}
                                 className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 onClick={() => void onOpenFolder()}
                               >
@@ -2968,6 +2986,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.newNote")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   {renderIcon("plus", "h-3.5 w-3.5")}
@@ -3028,12 +3047,13 @@ function SidebarComponent({
                     </div>
 
                     {/* Workspace File/Folder List */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${effectiveNotes.length === 0 && !hasTreeView ? "flex flex-col" : ""}`}>
                       {effectiveNotes.length === 0 && !hasTreeView ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground">
-                          <Folder size={24} className="mb-2 opacity-30 text-primary" />
-                          <p className="text-xs">{t("sidebar.noNotes")}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={<Folder className="opacity-50 text-primary" />}
+                          title={t("sidebar.noNotes")}
+                        />
                       ) : hasTreeView ? (
                         renderFolderNode(folderTree)
                       ) : (
@@ -3044,7 +3064,7 @@ function SidebarComponent({
                 ) : activeSection === "search" ? (
                   <>
                     {/* Search Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {t("sidebar.searchShortPlaceholder")} ({searchFilteredNotes.length})
                       </span>
@@ -3096,9 +3116,9 @@ function SidebarComponent({
                     </div>
 
                     {/* Search Input Box */}
-                    <div className="px-3 py-1">
-                      <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-2.5 py-1.5 border border-sidebar-border/40 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-                        {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground")}
+                    <div className="px-3 pt-2 pb-1">
+                      <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 border border-sidebar-border/40 focus-within:border-primary shadow-none transition-all">
+                        {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                         <input
                           ref={searchInputRef}
                           data-sidebar-search="true"
@@ -3106,18 +3126,19 @@ function SidebarComponent({
                           placeholder={isMobile ? t("sidebar.searchShortPlaceholder") : t("sidebar.searchPlaceholder")}
                           value={query}
                           onChange={(e) => setQuery(e.target.value)}
-                          className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                          className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
                         />
                       </div>
                     </div>
 
                     {/* Search Results */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${searchFilteredNotes.length === 0 ? "flex flex-col" : ""}`}>
                       {searchFilteredNotes.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground">
-                          <FileText size={22} className="mb-2 opacity-40" />
-                          <p className="text-xs">{query || searchFilterType !== "all" ? t("sidebar.noResults") : t("sidebar.noNotes")}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={query || searchFilterType !== "all" ? <Search /> : <FileText />}
+                          title={query || searchFilterType !== "all" ? t("sidebar.noResults") : t("sidebar.noNotes")}
+                        />
                       ) : (
                         searchFilteredNotes.map((note) => renderNote(note, 0, false))
                       )}
@@ -3126,7 +3147,7 @@ function SidebarComponent({
                 ) : activeSection === "templates" ? (
                   <>
                     {/* Templates Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {t("sidebar.templates")} ({totalFilteredTemplates})
                       </span>
@@ -3140,6 +3161,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("trash.filterTooltip")}
                                   className={`h-6 w-6 rounded-md shrink-0 transition-colors ${
                                     templatesFilterType !== "all"
                                       ? "text-primary hover:text-primary hover:bg-sidebar-accent"
@@ -3164,6 +3186,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.sort")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -3178,12 +3201,13 @@ function SidebarComponent({
                     </div>
 
                     {/* Templates Category Folders & Items */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${totalFilteredTemplates === 0 ? "flex flex-col" : ""}`}>
                       {totalFilteredTemplates === 0 ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground">
-                          <LayoutTemplate size={24} className="mb-2 opacity-30 text-primary" />
-                          <p className="text-xs">{t("sidebar.noTemplatesMatchFilter")}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={<LayoutTemplate className="text-primary/70" />}
+                          title={t("sidebar.noTemplatesMatchFilter")}
+                        />
                       ) : (
                         <div className="space-y-0.5">
                           {TEMPLATE_CATEGORIES.map((cat) => {
@@ -3220,8 +3244,8 @@ function SidebarComponent({
                                   type="button"
                                   onClick={() => toggleTemplateFolder(cat.id)}
                                   className={`flex w-full items-center gap-1.5 px-3 ${
-                                    settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13.5px]"
-                                  } font-medium transition-colors rounded-lg outline-none select-none text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
+                                    settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
+                                  } font-medium transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
                                   style={{ paddingLeft: "12px" }}
                                 >
                                   <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`} />
@@ -3260,9 +3284,9 @@ function SidebarComponent({
                                                 if (isMobile) onClose?.();
                                               }}
                                               className={`relative flex w-full items-center gap-1.5 px-3 ${
-                                                settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13px]"
-                                              } text-left transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground`}
-                                              style={{ paddingLeft: "26px" }}
+                                                settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
+                                              } text-left transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground`}
+                                              style={{ paddingLeft: "30px" }}
                                             >
                                               {settings.showGuideLines && (
                                                 <span
@@ -3299,7 +3323,7 @@ function SidebarComponent({
                 ) : activeSection === "luno-ai" ? (
                   <>
                     {/* Luno AI Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {lunoAiHistoryOpen
                           ? (t("lunoAi.chatHistory"))
@@ -3315,7 +3339,8 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="h-6 w-6 rounded-md text-foreground hover:text-red-500 hover:bg-sidebar-accent cursor-pointer"
+                                  aria-label={t("lunoAi.clearAll")}
+                                  className="h-6 w-6 rounded-md text-foreground hover:text-destructive hover:bg-sidebar-accent cursor-pointer"
                                   onClick={() => {
                                     window.dispatchEvent(new CustomEvent("luno-ai:clear-history"));
                                   }}
@@ -3333,6 +3358,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("lunoAi.closePanel")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer"
                                   onClick={() => {
                                     window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
@@ -3353,6 +3379,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("lunoAi.newChat")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                   onClick={() => {
                                     window.dispatchEvent(new CustomEvent("luno-ai:new-chat"));
@@ -3371,6 +3398,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("lunoAi.chatHistory")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                   onClick={() => {
                                     window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
@@ -3425,7 +3453,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, "Note"),
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, t("editor.noteLabel")),
                               }),
                             });
                           }}
@@ -3460,7 +3488,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, "Note"),
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, t("editor.noteLabel")),
                               }),
                             });
                           }}
@@ -3476,7 +3504,7 @@ function SidebarComponent({
                 ) : activeSection === "favorites" ? (
                   <>
                     {/* Favorites Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {t("sidebar.favorites")} ({filteredFavoriteNotes.length})
                       </span>
@@ -3489,6 +3517,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("trash.filterTooltip")}
                                   className={`h-6 w-6 rounded-md shrink-0 transition-colors ${
                                     favoritesFilterType !== "all"
                                       ? "text-primary hover:text-primary hover:bg-sidebar-accent"
@@ -3512,6 +3541,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.sort")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -3526,12 +3556,13 @@ function SidebarComponent({
                     </div>
 
                     {/* Favorites List */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filteredFavoriteNotes.length === 0 ? "flex flex-col" : ""}`}>
                       {filteredFavoriteNotes.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground">
-                          <Star size={24} className="mb-2 opacity-30 text-amber-500" />
-                          <p className="text-xs">{t("sidebar.noFavorites")}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={<Star className="text-amber-500/70" />}
+                          title={t("sidebar.noFavorites")}
+                        />
                       ) : (
                         filteredFavoriteNotes.map((note) => renderNote(note, 0, false))
                       )}
@@ -3540,7 +3571,7 @@ function SidebarComponent({
                 ) : activeSection === "tags" ? (
                   <>
                     {/* Tags Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {t("sidebar.tags")} ({vaultTagCounts.length})
                       </span>
@@ -3553,6 +3584,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("trash.filterTooltip")}
                                   className={`h-6 w-6 rounded-md shrink-0 transition-colors ${
                                     tagsFilterType !== "all"
                                       ? "text-primary hover:text-primary hover:bg-sidebar-accent"
@@ -3576,6 +3608,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.sort")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -3590,12 +3623,13 @@ function SidebarComponent({
                     </div>
 
                     {/* Tags List / Expandable Tree */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${vaultTagCounts.length === 0 ? "flex flex-col" : ""}`}>
                       {vaultTagCounts.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground">
-                          <Tag size={24} className="mb-2 opacity-30 text-primary" />
-                          <p className="text-xs">{t("sidebar.noTags")}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={<Tag className="text-primary/70" />}
+                          title={t("sidebar.noTags")}
+                        />
                       ) : (
                         <div className="space-y-0.5">
                           {vaultTagCounts.map(({ tag, count: _count, lower }) => {
@@ -3622,8 +3656,8 @@ function SidebarComponent({
                                   type="button"
                                   onClick={() => toggleTag(lower)}
                                   className={`flex w-full items-center gap-1.5 px-3 ${
-                                    settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13.5px]"
-                                  } font-medium transition-colors rounded-lg outline-none select-none text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
+                                    settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
+                                  } font-medium transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
                                   style={{ paddingLeft: "12px" }}
                                 >
                                   <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`} />
@@ -3654,7 +3688,7 @@ function SidebarComponent({
                 ) : activeSection === "trash" ? (
                   <>
                     {/* Trash Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg">
+                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
                       <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
                         {t("sidebar.trash")} ({filteredTrashList.length})
                       </span>
@@ -3668,6 +3702,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("trash.filterTooltip")}
                                   className={`h-6 w-6 rounded-md shrink-0 transition-colors ${
                                     trashFilterType !== "all"
                                       ? "text-primary hover:text-primary hover:bg-sidebar-accent"
@@ -3692,6 +3727,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("sidebar.sort")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                                 >
                                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -3712,6 +3748,7 @@ function SidebarComponent({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  aria-label={t("trash.moreOptions")}
                                   className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent shrink-0 transition-colors"
                                 >
                                   <MoreHorizontal className="h-3.5 w-3.5" />
@@ -3789,12 +3826,13 @@ function SidebarComponent({
                     </div>
 
                     {/* Trash List */}
-                    <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-2 flex flex-col">
+                    <div className="no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-2 flex flex-col">
                       {filteredTrashList.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted-foreground my-auto">
-                          <Trash2 size={24} className="mb-2 opacity-30 text-muted-foreground" />
-                          <p className="text-xs font-medium">{currentTrashList.length === 0 ? (t("trash.emptyTrashEmpty")) : (t("sidebar.noFilesMatchFilter"))}</p>
-                        </div>
+                        <EmptyState
+                          variant="compact"
+                          icon={<Trash2 />}
+                          title={currentTrashList.length === 0 ? t("trash.emptyTrashEmpty") : t("sidebar.noFilesMatchFilter")}
+                        />
                       ) : (
                         <div className="space-y-0.5 flex-1">
                           {filteredTrashList.map((item) => {
@@ -3815,7 +3853,7 @@ function SidebarComponent({
                                       }
                                     }}
                                     className={`group relative flex w-full items-center justify-between gap-1.5 px-3 ${
-                                      settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13px]"
+                                      settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
                                     } text-left transition-colors rounded-lg outline-none focus:outline-none select-none cursor-pointer ${
                                       isSelected
                                         ? "bg-sidebar-accent text-foreground font-semibold"
@@ -3842,7 +3880,8 @@ function SidebarComponent({
                                             type="button"
                                             variant="ghost"
                                             size="icon"
-                                            className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent opacity-0 group-hover:opacity-100 transition-opacity"
+                                            aria-label={t("trash.moreOptions")}
+                                            className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
                                           >
                                             <MoreHorizontal className="h-3.5 w-3.5" />
                                           </Button>
@@ -3894,15 +3933,15 @@ function SidebarComponent({
 
                     {/* Selected Items Quick Action Bar (Fixed at bottom, outside scroll area) */}
                     {selectedTrashIds.length > 0 && (
-                      <div className="px-3 py-2 border-t border-sidebar-border/60 bg-sidebar flex items-center justify-between gap-1.5 shrink-0 select-none">
+                      <div className="px-3 py-2 border-t border-sidebar-border/60 bg-sidebar/80 backdrop-blur-sm flex items-center justify-between gap-1.5 shrink-0 select-none">
                         <span className="text-[11px] font-medium text-muted-foreground truncate">
                           {t("trash.selected", { v0: selectedTrashIds.length })}
                         </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={handleRestoreSelectedTrash}
-                            className="px-2.5 py-1 rounded-[10px] bg-transparent text-foreground hover:bg-sidebar-accent hover:text-foreground text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+                            className="px-2 py-1 rounded-lg bg-transparent text-foreground hover:bg-sidebar-accent hover:text-foreground text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all shrink-0"
                           >
                             <RotateCcw className="h-3 w-3" />
                             <span>{t("versionHistoryPanel.restore")}</span>
@@ -3910,7 +3949,7 @@ function SidebarComponent({
                           <button
                             type="button"
                             onClick={() => handlePromptDeleteSelectedTrash()}
-                            className="px-2.5 py-1 rounded-[10px] bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+                            className="px-2 py-1 rounded-lg bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all shrink-0"
                           >
                             <Trash2 className="h-3 w-3" />
                             <span>{t("sidebar.delete2")}</span>
@@ -3927,19 +3966,20 @@ function SidebarComponent({
           /* =========================================================================
              DEFAULT LAYOUT - COLLAPSED STATE (Existing)
              ========================================================================= */
-          <div key="collapsed" className="flex flex-col items-center h-full w-[52px] min-w-[52px] py-3 justify-between animate-in fade-in duration-150">
-            <div className="flex flex-col items-center gap-2.5 w-full px-1.5">
+          <div key="collapsed" className="flex flex-col items-center h-full w-[48px] min-w-[48px] py-2.5 justify-between animate-in fade-in duration-150">
+            <div className="flex flex-col items-center gap-2 w-full px-1.5">
               {/* Top Logo / Open Sidebar Hover Button */}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.openSidebar")}
                     onClick={onOpenSidebar}
                     className="group relative flex h-9 w-9 items-center justify-center rounded-xl transition-all duration-200 hover:bg-primary/10 hover:text-primary"
                   >
                     {/* Normal state: Logo */}
                     <span className="transition-all duration-200 group-hover:scale-0 group-hover:opacity-0 flex items-center justify-center">
-                      <img src={lunoLogo} alt="Luno Logo" className="h-5 w-5 object-contain shrink-0 luno-app-logo" />
+                      <img src={lunoLogo} alt="Luno Logo" className="h-[18px] w-[18px] object-contain shrink-0 luno-app-logo" />
                     </span>
 
                     {/* Hover state: Open Sidebar Button */}
@@ -3961,6 +4001,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.searchShortPlaceholder")}
                     onClick={handleFocusSearchFromCollapsed}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors shrink-0"
                   >
@@ -3977,6 +4018,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.home")}
                     onClick={() => {
                       onSelect("home");
                       if (isMobile) onClose?.();
@@ -4000,6 +4042,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.templates")}
                     onClick={() => {
                       onSelect("templates");
                       if (isMobile) onClose?.();
@@ -4023,6 +4066,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.lunoAi")}
                     onClick={() => {
                       onSelect("luno-ai");
                       if (isMobile) onClose?.();
@@ -4046,6 +4090,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.favorites")}
                     onClick={() => {
                       onSelect("favorites");
                       if (isMobile) onClose?.();
@@ -4069,6 +4114,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.tags")}
                     onClick={() => {
                       onSelect("tags");
                       if (isMobile) onClose?.();
@@ -4092,6 +4138,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.trash")}
                     onClick={() => {
                       onSelect("trash");
                       if (isMobile) onClose?.();
@@ -4118,6 +4165,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.openFolderAction")}
                     onClick={() => void onOpenFolder?.()}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors shrink-0"
                   >
@@ -4136,7 +4184,8 @@ function SidebarComponent({
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors shrink-0 outline-none"
+                        aria-label={t("sidebar.newNote")}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {renderIcon("plus", "h-4 w-4")}
                       </button>
@@ -4185,6 +4234,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("sidebar.help")}
                     onClick={onOpenHelp}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                   >
@@ -4199,6 +4249,7 @@ function SidebarComponent({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    aria-label={t("settings.title")}
                     onClick={onOpenSettings}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                   >
@@ -4215,14 +4266,14 @@ function SidebarComponent({
           /* =========================================================================
              DEFAULT LAYOUT - EXPANDED STATE (Existing)
              ========================================================================= */
-          <div key="expanded" className="flex flex-col h-full w-full min-w-[280px] animate-in fade-in duration-150">
+          <div key="expanded" className="flex flex-col h-full w-full min-w-0 animate-in fade-in duration-150">
             {/* Brand Header */}
-            <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2">
+            <div className="flex h-10 shrink-0 items-center justify-between px-3.5 border-b border-sidebar-border/30">
               <div className="flex items-center gap-2.5">
-                <div className="relative flex h-[22px] w-[22px] items-center justify-center shrink-0">
-                  <img src={lunoLogo} alt="Luno Logo" className="h-[22px] w-auto object-contain shrink-0 luno-app-logo" />
+                <div className="relative flex h-[20px] w-[20px] items-center justify-center shrink-0">
+                  <img src={lunoLogo} alt="Luno Logo" className="h-[20px] w-auto object-contain shrink-0 luno-app-logo" />
                 </div>
-                <span className="font-krona text-[16px] font-normal tracking-tight text-foreground">Luno</span>
+                <span className="font-krona text-[15px] font-normal tracking-tight text-foreground">Luno</span>
               </div>
 
               <Button type="button" variant="ghost" size="icon" className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors" onClick={onClose}>
@@ -4232,9 +4283,9 @@ function SidebarComponent({
             </div>
 
             {/* Search Input Box */}
-            <div className="px-3 py-1">
-              <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 py-2 border border-sidebar-border/40 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-                {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground")}
+            <div className="px-3 pt-2 pb-1">
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 border border-sidebar-border/40 focus-within:border-primary shadow-none transition-all">
+                {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
                   data-sidebar-search="true"
@@ -4242,7 +4293,7 @@ function SidebarComponent({
                   placeholder={isMobile ? t("sidebar.searchShortPlaceholder") : t("sidebar.searchPlaceholder")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                  className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
                 />
               </div>
             </div>
@@ -4351,7 +4402,7 @@ function SidebarComponent({
                 event.stopPropagation();
                 handleDropToFolder("__opened_root__");
               }}
-              className={`flex items-center justify-between px-3.5 pt-3.5 pb-1.5 rounded-lg transition-colors ${
+              className={`flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg transition-colors ${
                 dropTargetFolderPath === "__opened_root__" ? "bg-sidebar-accent/50 text-foreground" : ""
               }`}
             >
@@ -4368,6 +4419,7 @@ function SidebarComponent({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          aria-label={t("sidebar.sort")}
                           className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                         >
                           <ArrowUpDown className="h-3.5 w-3.5" />
@@ -4386,6 +4438,7 @@ function SidebarComponent({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={t("sidebar.openFolder")}
                         className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                         onClick={() => void onOpenFolder()}
                       >
@@ -4403,6 +4456,7 @@ function SidebarComponent({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          aria-label={t("sidebar.newNote")}
                           className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
                         >
                           {renderIcon("plus", "h-3.5 w-3.5")}
@@ -4446,12 +4500,13 @@ function SidebarComponent({
             </div>
 
             {/* Tree Content */}
-            <div className="no-scrollbar flex-1 overflow-y-auto px-1.5 pb-4">
+            <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filtered.length === 0 && (query || !hasTreeView) ? "flex flex-col" : ""}`}>
               {filtered.length === 0 && (query || !hasTreeView) ? (
-                <div className="flex flex-col items-center justify-center px-6 py-16 text-center text-muted-foreground">
-                  <FileText size={24} className="mb-3 opacity-40" />
-                  <p className="text-sm">{query ? t("sidebar.noResults") : t("sidebar.noNotes")}</p>
-                </div>
+                <EmptyState
+                  variant="compact"
+                  icon={query ? <Search /> : <FileText />}
+                  title={query ? t("sidebar.noResults") : t("sidebar.noNotes")}
+                />
               ) : hasTreeView && !query ? (
                 renderFolderNode(folderTree)
               ) : (
@@ -4460,7 +4515,7 @@ function SidebarComponent({
             </div>
 
             {/* Sidebar Footer */}
-            <div className="border-t border-sidebar-border/60 px-3 py-2 flex items-center justify-between shrink-0 bg-sidebar">
+            <div className="border-t border-sidebar-border/60 px-3 py-2 flex items-center justify-between shrink-0 bg-sidebar/80 backdrop-blur-sm">
               <div className="flex items-center gap-1">
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -4468,6 +4523,7 @@ function SidebarComponent({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      aria-label={t("common.settings")}
                       className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors"
                       onClick={onOpenSettings}
                     >
@@ -4482,6 +4538,7 @@ function SidebarComponent({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      aria-label={t("sidebar.help")}
                       className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                       onClick={onOpenHelp}
                     >
@@ -4497,6 +4554,7 @@ function SidebarComponent({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    aria-label={t("sidebar.toggleTheme")}
                     className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors"
                     onClick={() => updateSetting("colorScheme", settings.colorScheme === "dark" ? "light" : "dark")}
                   >
@@ -4518,7 +4576,7 @@ function SidebarComponent({
 
           <div className="space-y-4 py-2">
             <div>
-              <label htmlFor="create-file-name" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="create-file-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
                 {t("sidebar.fileNameLabel")}
               </label>
               <input
@@ -4539,12 +4597,12 @@ function SidebarComponent({
                     ? `Daily-${formatDateForFileName(new Date(), settings.dateFormat)}`
                     : "Untitled"
                 }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
               />
             </div>
 
             <div>
-              <label htmlFor="new-file-ext" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="new-file-ext" className="mb-1.5 block text-[13px] font-medium text-foreground">
                 {t("sidebar.fileTypeLabel")}
               </label>
               <Select value={newFileExt} onValueChange={(v) => setNewFileExt(v as "txt" | "md" | "html" | "css" | "js" | "canvas")}>
@@ -4582,7 +4640,7 @@ function SidebarComponent({
           </DialogHeader>
 
           <div className="py-1">
-            <label htmlFor="new-folder-name" className="mb-2 block text-sm font-medium text-foreground">
+            <label htmlFor="new-folder-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
               {t("sidebar.folderNameLabel")}
             </label>
             <input
@@ -4597,7 +4655,7 @@ function SidebarComponent({
                 }
               }}
               placeholder="Untitled"
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+              className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
             />
           </div>
 
@@ -4620,7 +4678,7 @@ function SidebarComponent({
           </DialogHeader>
 
           <div className="py-1">
-            <label htmlFor="rename-file-name" className="mb-2 block text-sm font-medium text-foreground">
+            <label htmlFor="rename-file-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
               {t("sidebar.fileNameLabel")}
             </label>
             <input
@@ -4634,7 +4692,7 @@ function SidebarComponent({
                   handleRenameFileFromDialog();
                 }
               }}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+              className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
             />
           </div>
 
@@ -4657,7 +4715,7 @@ function SidebarComponent({
           </DialogHeader>
 
           <div className="py-1">
-            <label htmlFor="rename-folder-name" className="mb-2 block text-sm font-medium text-foreground">
+            <label htmlFor="rename-folder-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
               {t("sidebar.folderNameLabel")}
             </label>
             <input
@@ -4671,7 +4729,7 @@ function SidebarComponent({
                   handleRenameFolderFromDialog();
                 }
               }}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+              className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
             />
           </div>
 
@@ -4844,8 +4902,53 @@ function SidebarComponent({
         />
       </Suspense>
     )}
+      {!isMobile && sidebarOpen && (
+        <SplitResizer
+          align="right"
+          width={6}
+          className="group absolute inset-y-0 right-0 z-20 focus:outline-none"
+          ariaLabel={t("sidebar.resizeSidebar")}
+          ariaValueMin={MIN_SIDEBAR_WIDTH}
+          ariaValueMax={getMaxSidebarWidth()}
+          ariaValueNow={explorerWidth}
+          onResizeStart={() => {
+            dragStartWidthRef.current = explorerWidth;
+            resizingWidthRef.current = explorerWidth;
+            setResizingWidth(explorerWidth);
+            setIsResizing(true);
+          }}
+          onResize={(_delta, totalDelta) => {
+            const nextWidth = clampSidebarWidth(
+              dragStartWidthRef.current + totalDelta,
+              getMaxSidebarWidth()
+            );
+            resizingWidthRef.current = nextWidth;
+            setResizingWidth(nextWidth);
+          }}
+          onResizeEnd={() => {
+            const finalWidth = resizingWidthRef.current;
+            setIsResizing(false);
+            resizingWidthRef.current = null;
+            setResizingWidth(null);
+            if (finalWidth !== null && finalWidth !== dragStartWidthRef.current) {
+              updateSetting("sidebarWidth", finalWidth);
+            }
+          }}
+          onDoubleClick={() => {
+            setIsResizing(false);
+            resizingWidthRef.current = null;
+            setResizingWidth(null);
+            updateSetting("sidebarWidth", DEFAULT_SIDEBAR_WIDTH);
+          }}
+          onKeyResize={(delta) => {
+            const nextWidth = clampSidebarWidth(explorerWidth + delta, getMaxSidebarWidth());
+            if (nextWidth !== explorerWidth) {
+              updateSetting("sidebarWidth", nextWidth);
+            }
+          }}
+        />
+      )}
       </aside>
-    </TooltipProvider>
   );
 }
 

@@ -10,6 +10,9 @@ import {
   LUCIDE_ICON_CATEGORIES,
   TABLER_ICON_CATEGORIES,
   PHOSPHOR_ICON_CATEGORIES,
+  PHOSPHOR_DUOTONE_ICON_CATEGORIES,
+  REMIX_ICON_CATEGORIES,
+  ICONOIR_ICON_CATEGORIES,
 } from "@/lib/iconPacks";
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ""): Set<string> {
@@ -120,6 +123,9 @@ describe("Translation Dictionary Integrity", () => {
       ...LUCIDE_ICON_CATEGORIES,
       ...TABLER_ICON_CATEGORIES,
       ...PHOSPHOR_ICON_CATEGORIES,
+      ...PHOSPHOR_DUOTONE_ICON_CATEGORIES,
+      ...REMIX_ICON_CATEGORIES,
+      ...ICONOIR_ICON_CATEGORIES,
     ];
     for (const cat of allCategories) {
       expect(enKeys.has(cat.nameKey), `Missing EN icon category: ${cat.nameKey}`).toBe(true);

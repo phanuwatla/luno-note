@@ -12,6 +12,6 @@ All contributors and AI agents working in this repository **MUST** follow the Lu
    - Reuse before rebuild (`src/components/shared/`, `src/components/ui/`, `src/lib/`).
    - Valid Tailwind CSS v3.4 classes only; strictly obey the 7-tier Z-index scale (`z-10`..`z-[90]`).
    - 100% localized UI in both `src/translation/en.ts` and `src/translation/th.ts` (zero inline `isTh?` ternaries, zero dead `t() || ...` fallbacks).
-   - Never use wildcard imports on icon packs (`lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`); register icons in `src/lib/iconRegistries.ts`.
+   - Never use wildcard imports on icon packs (`lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, `iconoir-react`); register icons in `src/lib/iconRegistries.ts`.
    - Maintain Electron workspace confinement (`isPathAllowedForIpc`), typed `ElectronAPI` (`src/vite-env.d.ts`), and backward compatibility with existing user vaults, settings, and PIN v1/v2 notes.
    - Verify every task with `npx tsc --noEmit`, `npm test`, and `npm run build` before delivery.

@@ -264,7 +264,7 @@ describe("showFileExtensions setting & formatting helpers", () => {
         />
       );
 
-      fireEvent.click(screen.getByRole("button", { name: "Properties" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Properties" }));
       expect(screen.getByText("target.md")).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("harness-toggle-ext"));
@@ -272,7 +272,7 @@ describe("showFileExtensions setting & formatting helpers", () => {
       expect(screen.queryByText("target.md")).not.toBeInTheDocument();
       expect(screen.getByText("target")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "Backlinks" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Backlinks" }));
       expect(screen.queryByText("source.md")).not.toBeInTheDocument();
       expect(screen.getByText("source")).toBeInTheDocument();
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
@@ -56,6 +56,7 @@ export interface NoteEditorPreviewProps {
   fontSize?: number;
   lineHeight?: string;
   fontFamily?: string;
+  textColor?: string;
   theme?: AppTheme;
   tagColorStyle?: "multicolor" | "accent";
   accentHeadings?: boolean;
@@ -70,6 +71,7 @@ export interface NoteEditorPreviewProps {
   scrollRef?: React.RefObject<HTMLDivElement | null>;
   onOpenWikilink?: (target: string) => void;
   onOpenWebUrl?: (url: string, title?: string) => void;
+  onToggleTaskCheckbox?: (taskIndex: number, checked: boolean) => void;
 }
 
 export default function NoteEditorPreview({
@@ -81,6 +83,7 @@ export default function NoteEditorPreview({
   fontSize,
   lineHeight,
   fontFamily,
+  textColor,
   theme,
   tagColorStyle,
   accentHeadings,
@@ -95,8 +98,35 @@ export default function NoteEditorPreview({
   scrollRef,
   onOpenWikilink,
   onOpenWebUrl,
+  onToggleTaskCheckbox,
 }: NoteEditorPreviewProps) {
   const { settings } = useAppSettings();
+  const onToggleTaskCheckboxRef = useRef(onToggleTaskCheckbox);
+  onToggleTaskCheckboxRef.current = onToggleTaskCheckbox;
+  const previewRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const rootEl = previewRootRef.current;
+    if (!rootEl) return;
+    const handleNativeCheckboxChange = (event: Event) => {
+      const handler = onToggleTaskCheckboxRef.current;
+      if (!handler) return;
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement) || target.type !== "checkbox") return;
+      const checkboxes = Array.from(
+        rootEl.querySelectorAll('ul[data-type="taskList"] input[type="checkbox"], li[data-checked] input[type="checkbox"]')
+      );
+      const taskIndex = checkboxes.indexOf(target);
+      if (taskIndex >= 0) {
+        event.stopPropagation();
+        handler(taskIndex, target.checked);
+      }
+    };
+    rootEl.addEventListener("change", handleNativeCheckboxChange);
+    return () => {
+      rootEl.removeEventListener("change", handleNativeCheckboxChange);
+    };
+  }, []);
   const isCard = variant === "card";
   const isCodeOnlyCard =
     isCard && (format === "code" || format === "css" || format === "javascript");
@@ -237,11 +267,13 @@ export default function NoteEditorPreview({
       attributes: {
         spellcheck: "false",
         lang: settings.language || "en",
-        style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};`,
+        style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};${textColor ? `color:${textColor};` : ""}`,
         class: `${EDITOR_CLASSES} luno-reading-view ${
-          isCard ? `!cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
+          isCard ? `!min-h-0 !cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
         } ${
-          resolvedAccentHeadings
+          textColor
+            ? "[&_p]:text-inherit [&_li]:text-inherit [&_blockquote]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit [&_h4]:text-inherit [&_h5]:text-inherit [&_h6]:text-inherit [&>h1:first-child]:text-inherit"
+            : resolvedAccentHeadings
             ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
             : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
         }`,
@@ -325,7 +357,9 @@ export default function NoteEditorPreview({
       Kbd,
       Toggle,
       TaskList,
-      CustomTaskItem,
+      CustomTaskItem.configure({
+        onReadOnlyChecked: () => Boolean(onToggleTaskCheckboxRef.current),
+      }),
       AudioExtension,
       VideoExtension,
       Table.configure({
@@ -584,18 +618,20 @@ export default function NoteEditorPreview({
         attributes: {
           spellcheck: "false",
           lang: settings.language || "en",
-          style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};`,
+          style: `font-size:${resolvedFontSize}px;line-height:${resolvedLineHeight};font-family:${resolvedFontFamily};${textColor ? `color:${textColor};` : ""}`,
           class: `${EDITOR_CLASSES} luno-reading-view ${
-            isCard ? `!cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
+            isCard ? `!min-h-0 !cursor-default [&>h1:first-child]:mb-3 ${isCodeOnlyCard ? "[&_.code-block-wrapper]:my-0" : ""}` : ""
           } ${
-            resolvedAccentHeadings
+            textColor
+              ? "[&_p]:text-inherit [&_li]:text-inherit [&_blockquote]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit [&_h4]:text-inherit [&_h5]:text-inherit [&_h6]:text-inherit [&>h1:first-child]:text-inherit"
+              : resolvedAccentHeadings
               ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
               : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
           }`,
         },
       },
     });
-  }, [editor, resolvedFontSize, resolvedLineHeight, resolvedFontFamily, resolvedAccentHeadings, isCard, isCodeOnlyCard, settings.language]);
+  }, [editor, resolvedFontSize, resolvedLineHeight, resolvedFontFamily, textColor, resolvedAccentHeadings, isCard, isCodeOnlyCard, settings.language]);
 
   const widthClass =
     resolvedEditorWidth === "compact"
@@ -623,7 +659,12 @@ export default function NoteEditorPreview({
 
   return (
     <div
-      ref={scrollRef as React.RefObject<HTMLDivElement>}
+      ref={(node) => {
+        previewRootRef.current = node;
+        if (scrollRef && "current" in scrollRef) {
+          (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+        }
+      }}
       onScroll={onScroll}
       onClick={(e) => {
         const target = e.target as HTMLElement;
@@ -634,13 +675,13 @@ export default function NoteEditorPreview({
       }}
       className={`editor-scroll-container ${
         scrollable ? "overflow-y-auto overflow-x-hidden flex-1 h-full" : ""
-      } w-full ${isCard ? "select-text bg-transparent" : "select-text bg-background"} ${className || ""}`}
+      } w-full select-text bg-transparent ${className || ""}`}
     >
       <div
         className={`flex w-full min-w-0 flex-col ${
           isCard
-            ? "max-w-none px-0 pt-0 pb-1 min-h-0"
-            : `${widthClass} px-4 pt-6 pb-12 sm:px-6 sm:pt-8 md:px-8 md:pt-10 lg:px-12 lg:pt-12 mx-auto min-h-full`
+            ? "max-w-none px-0 pt-0 pb-0 min-h-0"
+            : `${widthClass} px-4 pt-5 pb-10 sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:px-10 lg:pt-9 mx-auto min-h-full`
         } ${resolvedShowCodeLineNumbers ? "show-code-line-numbers" : ""} ${containerClassName || ""}`}
       >
         {((Array.isArray(displayTags) && displayTags.length > 0) || frontmatterProperties.length > 0) && (

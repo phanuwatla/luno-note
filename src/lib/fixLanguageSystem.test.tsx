@@ -24,6 +24,12 @@ import {
 import * as toastModule from "@/hooks/use-toast";
 import SettingsTabView from "@/components/SettingsTabView";
 import { AppSettingsProvider, useKeyboardLanguage } from "@/hooks/useAppSettings";
+import { Editor as TiptapEditor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import {
+  WrongLanguageSuggestion,
+  acceptWrongLanguageSuggestion,
+} from "@/components/editor/extensions/editorExtensions";
 
 const nodeRequire = createRequire(import.meta.url);
 const electronMapper = nodeRequire("../../electron/thaiKeyboardMapper.js") as {
@@ -1074,5 +1080,68 @@ describe("fixLanguageSystem", () => {
     input.setSelectionRange(0, 6);
     fireEvent.keyDown(input, { ctrlKey: true, shiftKey: true, key: "L", code: "KeyL" });
     expect(input.value).toBe("สวัสดี");
+  });
+
+  describe("WrongLanguageSuggestion Ghost Text Tab acceptance", () => {
+    it("switches keyboard layout and syncs indicator when fixLanguageSwitchKeyboard is enabled, and skips switching when disabled", async () => {
+      const switchSpy = vi.fn().mockResolvedValue(true);
+      const syncEvents: string[] = [];
+      const onSync = (e: Event) => {
+        const lang = (e as CustomEvent<{ lang?: string }>).detail?.lang;
+        if (lang) syncEvents.push(lang);
+      };
+      window.addEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, onSync);
+      window.electronAPI = { switchKeyboardLayout: switchSpy };
+
+      const editor = new TiptapEditor({
+        extensions: [
+          StarterKit,
+          WrongLanguageSuggestion.configure({ enabled: true }),
+        ],
+        content: "<p></p>",
+      });
+
+      try {
+        // 1. Enabled (default): EN-layout Thai ("l;ylfu" -> "สวัสดี") switches to "th"
+        setFixLanguageSwitchKeyboardEnabled(true);
+        editor.commands.setTextSelection(1);
+        editor.view.dispatch(editor.state.tr.insertText("l;ylfu", 1, 1));
+        expect(acceptWrongLanguageSuggestion(editor)).toBe(true);
+        expect(editor.getText()).toBe("สวัสดี");
+
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(switchSpy).toHaveBeenCalledWith("th");
+        expect(syncEvents).toEqual(["th"]);
+
+        // 2. Enabled: TH-layout English ("้ำสสน" -> "hello") switches to "en"
+        editor.commands.setContent("<p></p>");
+        editor.commands.setTextSelection(1);
+        editor.view.dispatch(editor.state.tr.insertText("้ำสสน", 1, 1));
+        expect(acceptWrongLanguageSuggestion(editor)).toBe(true);
+        expect(editor.getText()).toBe("hello");
+
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(switchSpy).toHaveBeenLastCalledWith("en");
+        expect(syncEvents).toEqual(["th", "en"]);
+
+        // 3. Disabled (shared fixLanguageSwitchKeyboard toggle OFF): replaces text without switching layout
+        setFixLanguageSwitchKeyboardEnabled(false);
+        editor.commands.setContent("<p></p>");
+        editor.commands.setTextSelection(1);
+        editor.view.dispatch(editor.state.tr.insertText("l;ylfu", 1, 1));
+        expect(acceptWrongLanguageSuggestion(editor)).toBe(true);
+        expect(editor.getText()).toBe("สวัสดี");
+
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(switchSpy).toHaveBeenCalledTimes(2);
+        expect(syncEvents).toEqual(["th", "en"]);
+      } finally {
+        editor.destroy();
+        window.removeEventListener(KEYBOARD_LANGUAGE_SYNC_EVENT, onSync);
+      }
+    });
   });
 });

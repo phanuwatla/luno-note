@@ -222,4 +222,47 @@ describe("FavoritesTabView & TagsTabView viewMode toggle", () => {
     expect(tagsHeading.parentElement?.querySelector("svg")).toBeNull();
     unmountTags();
   });
+
+  it("displays .pdf badge instead of .txt for favorite PDF files and excludes them from txt filter", () => {
+    const pdfNote: Note = {
+      id: "pdf-1",
+      title: "Guide",
+      content: "",
+      createdAt: Date.now() - 5000,
+      updatedAt: Date.now() - 2000,
+      fileName: "Guide.pdf",
+      fileType: "binary",
+      contentFormat: "plain",
+      isFavorite: true,
+      folderPath: "Docs",
+    };
+
+    render(
+      <AppSettingsProvider>
+        <FavoritesTabView
+          notes={[pdfNote]}
+          onOpenNote={vi.fn()}
+          onToggleFavorite={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    // List view should show .pdf badge and not .txt
+    expect(screen.getByText(".pdf")).toBeInTheDocument();
+    expect(screen.queryByText(".txt")).not.toBeInTheDocument();
+
+    // Text category pill should count 0 (not 1)
+    const txtFilterBtn = screen.getByRole("button", { name: /^(Text|ข้อความ) \(0\)$/i });
+    expect(txtFilterBtn).toBeInTheDocument();
+
+    // Switch to card view and verify .pdf badge is shown there too
+    const toggleBtn = screen.getByLabelText(/เปลี่ยนเป็นมุมมองการ์ด|Switch to card view/i);
+    fireEvent.click(toggleBtn);
+    expect(screen.getByText(".pdf")).toBeInTheDocument();
+    expect(screen.queryByText(".txt")).not.toBeInTheDocument();
+
+    // Filtering by Text should not match the PDF file
+    fireEvent.click(txtFilterBtn);
+    expect(screen.queryByText("Guide.pdf")).not.toBeInTheDocument();
+  });
 });

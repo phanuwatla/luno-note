@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   SlidersHorizontal,
   Palette,
@@ -96,9 +96,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
+import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, useAppSettings, useCustomFonts, useEditorBackground } from "@/hooks/useAppSettings";
+import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { saveCustomFont, renameCustomFont, deleteCustomFont, getFontDisplayFileSize, type CustomFont } from "@/lib/customFontStore";
+import {
+  saveEditorBackgroundImage,
+  clearEditorBackgroundImage,
+  resolveWorkspaceImageBlob,
+  getEditorBackgroundWorkspaceHandle,
+} from "@/lib/editorBackgroundStore";
+import { EditorBackgroundLayer } from "@/components/shared/EditorBackgroundLayer";
+import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePickerDialog";
 import { ICON_PACK_OPTIONS, IconPackId, TOOLBAR_ICON_MAP, getToolbarIcon } from "@/lib/iconPacks";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -114,6 +124,15 @@ import {
 import { useAppUpdate } from "@/hooks/useAppUpdate";
 import { ShortcutsSection } from "@/components/shared/ShortcutsSection";
 import { AboutUpdateCard } from "@/components/shared/AboutUpdateCard";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { useCollectionSearchShortcut } from "@/components/shared/NoteCollectionPrimitives";
+import { getScrollBehavior } from "@/lib/motion";
+import {
+  buildSettingsSearchCatalog,
+  searchSettingsCatalog,
+  highlightTextSegments,
+  type SettingsSearchItem,
+} from "@/lib/settingsSearch";
 import { exportWorkspaceBackupZip } from "@/lib/backupExporter";
 import { fetchAvailableModels, clearExhaustedModels, type AvailableModelOption } from "@/lib/geminiApi";
 import {
@@ -193,6 +212,83 @@ interface CategoryMeta {
 
 import type { Note } from "@/hooks/useNotes";
 
+const VISUAL_THEMES_PER_PAGE = 8;
+const ICON_PACKS_PER_PAGE = 3;
+
+interface SettingsPaginationBarProps {
+  testId: string;
+  page: number;
+  totalPages: number;
+  statusLabel: string;
+  prevLabel: string;
+  nextLabel: string;
+  prevIcon: React.ComponentType<{ className?: string }>;
+  nextIcon: React.ComponentType<{ className?: string }>;
+  getPageLabel: (pageNumber: number) => string;
+  onPageChange: (nextPage: number) => void;
+}
+
+/** Shared pagination bar for Visual Theme and Icon Pack grids in SettingsTabView. */
+function SettingsPaginationBar({
+  testId,
+  page,
+  totalPages,
+  statusLabel,
+  prevLabel,
+  nextLabel,
+  prevIcon: PrevIcon,
+  nextIcon: NextIcon,
+  getPageLabel,
+  onPageChange,
+}: SettingsPaginationBarProps) {
+  return (
+    <div
+      data-testid={testId}
+      className="flex items-center justify-between gap-2 pt-3 mt-1"
+    >
+      <span className="text-[11px] text-muted-foreground tabular-nums">
+        {statusLabel}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onPageChange(Math.max(0, page - 1))}
+          disabled={page === 0}
+          className="h-6 w-6 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          aria-label={prevLabel}
+        >
+          <PrevIcon className="h-3.5 w-3.5" />
+        </button>
+        <div className="flex items-center gap-1.5 px-1.5">
+          {Array.from({ length: totalPages }).map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onPageChange(idx)}
+              className={`h-1.5 rounded-full transition-all duration-200 cursor-pointer ${
+                page === idx
+                  ? "w-5 bg-primary"
+                  : "w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/60"
+              }`}
+              aria-label={getPageLabel(idx + 1)}
+              aria-current={page === idx ? "page" : undefined}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
+          disabled={page === totalPages - 1}
+          className="h-6 w-6 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          aria-label={nextLabel}
+        >
+          <NextIcon className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface SettingsTabViewProps {
   onClose?: () => void;
   initialCategory?: SettingsCategory;
@@ -220,13 +316,114 @@ export default function SettingsTabView({
   onOpenWebTab,
   onOpenWhatsNew,
 }: SettingsTabViewProps) {
-  const { settings, updateSetting, applyAppearanceStyle, resetSettings } = useAppSettings();
+  const { settings, updateSetting, updateSettings, applyAppearanceStyle, resetSettings } = useAppSettings();
   const { customFonts, refresh: refreshCustomFonts } = useCustomFonts();
+  const { imageUrl: editorBgUrl, meta: editorBgMeta } = useEditorBackground(settings.editorBackgroundImage);
   const fontFileInputRef = useRef<HTMLInputElement>(null);
+  const bgImageFileInputRef = useRef<HTMLInputElement>(null);
   const [fontToRename, setFontToRename] = useState<CustomFont | null>(null);
   const [fontRenameValue, setFontRenameValue] = useState("");
   const [fontToDelete, setFontToDelete] = useState<CustomFont | null>(null);
   const [isUploadingFont, setIsUploadingFont] = useState(false);
+  const [isUploadingBgImage, setIsUploadingBgImage] = useState(false);
+  const [bgWorkspacePickerOpen, setBgWorkspacePickerOpen] = useState(false);
+  const [draftBgOpacity, setDraftBgOpacity] = useState<number | null>(null);
+  const [draftBgBlur, setDraftBgBlur] = useState<number | null>(null);
+  const effectiveBgOpacity = draftBgOpacity ?? settings.editorBackgroundOpacity;
+  const effectiveBgBlur = draftBgBlur ?? settings.editorBackgroundBlur;
+
+  const handleEditorBgFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingBgImage(true);
+    try {
+      const saved = await saveEditorBackgroundImage(file, file.name);
+      updateSettings({
+        editorBackgroundImage: saved.token,
+        editorBackgroundEnabled: true,
+      });
+      toast({
+        title: t("settings.editorBgSavedSuccess"),
+        description: saved.meta.fileName,
+      });
+    } catch (err: unknown) {
+      const code = err instanceof Error ? err.message : "";
+      const descKey =
+        code === "IMAGE_TOO_LARGE"
+          ? "settings.editorBgTooLargeDesc"
+          : code === "UNSUPPORTED_IMAGE_FORMAT"
+          ? "settings.editorBgUnsupportedDesc"
+          : "settings.editorBgSaveFailedDesc";
+      toast({
+        title: t("settings.editorBgSaveFailed"),
+        description: t(descKey),
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingBgImage(false);
+      if (bgImageFileInputRef.current) {
+        bgImageFileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleSelectWorkspaceBgImage = async (targetNote: Note, relativePath: string, blobUrl?: string) => {
+    setBgWorkspacePickerOpen(false);
+    setIsUploadingBgImage(true);
+    try {
+      const fileName = targetNote.fileName || targetNote.title || "background.png";
+      const fullPath = (targetNote as Note & { fullPath?: string }).fullPath;
+      const blob = await resolveWorkspaceImageBlob({
+        fileName,
+        folderPath: targetNote.folderPath,
+        relativePath,
+        fullPath,
+        content: targetNote.content,
+        blobUrl,
+        noteId: targetNote.id,
+      });
+      if (!blob) {
+        throw new Error("LOAD_FAILED");
+      }
+      const saved = await saveEditorBackgroundImage(blob, fileName);
+      updateSettings({
+        editorBackgroundImage: saved.token,
+        editorBackgroundEnabled: true,
+      });
+      toast({
+        title: t("settings.editorBgSavedSuccess"),
+        description: saved.meta.fileName,
+      });
+    } catch (err: unknown) {
+      const code = err instanceof Error ? err.message : "";
+      const descKey =
+        code === "IMAGE_TOO_LARGE"
+          ? "settings.editorBgTooLargeDesc"
+          : code === "UNSUPPORTED_IMAGE_FORMAT"
+          ? "settings.editorBgUnsupportedDesc"
+          : "settings.editorBgSaveFailedDesc";
+      toast({
+        title: t("settings.editorBgSaveFailed"),
+        description: t(descKey),
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingBgImage(false);
+    }
+  };
+
+  const handleRemoveEditorBgImage = async () => {
+    await clearEditorBackgroundImage();
+    updateSettings({
+      editorBackgroundImage: "",
+      editorBackgroundEnabled: false,
+    });
+    toast({
+      title: t("settings.editorBgRemovedSuccess"),
+      description: t("settings.editorBgRemovedSuccessDesc"),
+    });
+  };
 
   const handleFontFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -300,7 +497,7 @@ export default function SettingsTabView({
       });
     }
   };
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>(() => {
     if (isValidSettingsCategory(initialCategory) && initialCategory !== "general") return initialCategory;
     try {
@@ -309,6 +506,46 @@ export default function SettingsTabView({
     } catch { /* ignore */ }
     return isValidSettingsCategory(initialCategory) ? initialCategory : "general";
   });
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearchIndex, setActiveSearchIndex] = useState(0);
+  const [highlightedSettingId, setHighlightedSettingId] = useState<string | null>(null);
+  const [showAllThemes, setShowAllThemes] = useState(false);
+  const [themePage, setThemePage] = useState(() => {
+    const idx = APPEARANCE_STYLE_OPTIONS.findIndex(
+      (s) => s.id === (settings.appearanceStyle || "default")
+    );
+    return idx >= 0 ? Math.floor(idx / VISUAL_THEMES_PER_PAGE) : 0;
+  });
+  const [showAllIconPacks, setShowAllIconPacks] = useState(false);
+  const [iconPackPage, setIconPackPage] = useState(() => {
+    const idx = ICON_PACK_OPTIONS.findIndex(
+      (p) => p.id === (settings.iconPack || "lucide")
+    );
+    return idx >= 0 ? Math.floor(idx / ICON_PACKS_PER_PAGE) : 0;
+  });
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const idx = APPEARANCE_STYLE_OPTIONS.findIndex(
+      (s) => s.id === (settings.appearanceStyle || "default")
+    );
+    if (idx >= 0) {
+      setThemePage(Math.floor(idx / VISUAL_THEMES_PER_PAGE));
+    }
+  }, [settings.appearanceStyle]);
+
+  useEffect(() => {
+    const idx = ICON_PACK_OPTIONS.findIndex(
+      (p) => p.id === (settings.iconPack || "lucide")
+    );
+    if (idx >= 0) {
+      setIconPackPage(Math.floor(idx / ICON_PACKS_PER_PAGE));
+    }
+  }, [settings.iconPack]);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevInitialCategoryRef = useRef<SettingsCategory>(initialCategory);
+
+  useCollectionSearchShortcut(searchInputRef);
 
   useEffect(() => {
     if (isValidSettingsCategory(initialCategory)) {
@@ -316,17 +553,28 @@ export default function SettingsTabView({
       try {
         localStorage.setItem("luno_last_settings_category", initialCategory);
       } catch { /* ignore */ }
+      if (prevInitialCategoryRef.current !== initialCategory) {
+        prevInitialCategoryRef.current = initialCategory;
+        setSearchQuery("");
+      }
     }
   }, [initialCategory]);
 
-  const handleSelectCategory = (catId: SettingsCategory) => {
-    if (!isValidSettingsCategory(catId)) return;
-    setActiveCategory(catId);
-    try {
-      localStorage.setItem("luno_last_settings_category", catId);
-    } catch { /* ignore */ }
-    onCategoryChange?.(catId);
-  };
+  const handleSelectCategory = useCallback(
+    (catId: SettingsCategory, options?: { keepHighlight?: boolean }) => {
+      if (!isValidSettingsCategory(catId)) return;
+      setActiveCategory(catId);
+      setSearchQuery("");
+      if (!options?.keepHighlight) {
+        setHighlightedSettingId(null);
+      }
+      try {
+        localStorage.setItem("luno_last_settings_category", catId);
+      } catch { /* ignore */ }
+      onCategoryChange?.(catId);
+    },
+    [onCategoryChange]
+  );
   const [showApiKey, setShowApiKey] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
@@ -334,6 +582,25 @@ export default function SettingsTabView({
   const [osUsername, setOsUsername] = useState<string>("");
   const [userNameValue, setUserNameValue] = useState<string>(() => settings.userName || "");
   const [globalFixLanguageStatus, setGlobalFixLanguageStatus] = useState<GlobalFixLanguageStatus | null>(null);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    return typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemPrefersDark(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  const effectiveAppIsDark =
+    settings.colorScheme === "dark" ||
+    (settings.colorScheme === "system" && systemPrefersDark);
 
   const isElectronDesktop = Boolean(window.electronAPI?.configureGlobalFixLanguage);
   const globalFixLanguageConflict = Boolean(
@@ -807,6 +1074,190 @@ export default function SettingsTabView({
 
   const currentCategory = categories.find((c) => c.id === safeActiveCategory) || categories[0];
 
+  const isSearching = searchQuery.trim().length > 0;
+  const driveConnected = isGoogleDriveConnected();
+  const toolbarToolLabelKeys = useMemo(
+    () => Object.values(TOOLBAR_TOOL_DEFS).map((def) => def.labelKey),
+    []
+  );
+
+  const searchCatalog = useMemo(
+    () =>
+      buildSettingsSearchCatalog({
+        language,
+        settings,
+        osUsername,
+        customFonts,
+        isElectronDesktop,
+        backgroundHelperSupported: Boolean(globalFixLanguageStatus?.backgroundHelperSupported),
+        availableModels,
+        ollamaModels,
+        isGoogleDriveConnected: driveConnected,
+        toolbarToolLabelKeys,
+        appVersion: APP_VERSION,
+      }),
+    [
+      language,
+      settings,
+      osUsername,
+      customFonts,
+      isElectronDesktop,
+      globalFixLanguageStatus?.backgroundHelperSupported,
+      availableModels,
+      ollamaModels,
+      driveConnected,
+      toolbarToolLabelKeys,
+    ]
+  );
+
+  const searchResults = useMemo(
+    () => searchSettingsCatalog(searchCatalog, searchQuery),
+    [searchCatalog, searchQuery]
+  );
+
+  const safeSearchIndex =
+    searchResults.orderedMatches.length > 0
+      ? Math.max(0, Math.min(activeSearchIndex, searchResults.orderedMatches.length - 1))
+      : -1;
+
+  useEffect(() => {
+    setActiveSearchIndex(0);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!highlightedSettingId || isSearching) return;
+    let clearTimer: number | undefined;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      if (container) {
+        const escapedId =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(highlightedSettingId)
+            : highlightedSettingId.replace(/"/g, '\\"');
+        const target = container.querySelector<HTMLElement>(`[data-setting-id="${escapedId}"]`);
+        if (target && typeof target.scrollIntoView === "function") {
+          target.scrollIntoView({
+            behavior: getScrollBehavior(),
+            block: "center",
+          });
+        }
+      }
+      clearTimer = window.setTimeout(() => {
+        setHighlightedSettingId((prev) => (prev === highlightedSettingId ? null : prev));
+      }, 2200);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+    };
+  }, [highlightedSettingId, safeActiveCategory, isSearching]);
+
+  const handleSelectSearchResult = useCallback(
+    (item: SettingsSearchItem) => {
+      if (item.targetId === "appearance-visual-theme") {
+        const q = searchQuery.trim().toLowerCase();
+        const matchedIdx = q
+          ? APPEARANCE_STYLE_OPTIONS.findIndex((s) => {
+              const name = t(s.nameKey as any).toLowerCase();
+              const desc = t(s.descKey as any).toLowerCase();
+              return s.id.toLowerCase().includes(q) || name.includes(q) || desc.includes(q);
+            })
+          : -1;
+        if (matchedIdx >= 0) {
+          setShowAllThemes(false);
+          setThemePage(Math.floor(matchedIdx / VISUAL_THEMES_PER_PAGE));
+        }
+      } else if (item.targetId === "appearance-icon-pack") {
+        const q = searchQuery.trim().toLowerCase();
+        const matchedIdx = q
+          ? ICON_PACK_OPTIONS.findIndex((p) => {
+              const name = t(p.nameKey as any).toLowerCase();
+              const desc = t(p.descKey as any).toLowerCase();
+              return (
+                p.id.toLowerCase().includes(q) ||
+                p.author.toLowerCase().includes(q) ||
+                name.includes(q) ||
+                desc.includes(q)
+              );
+            })
+          : -1;
+        if (matchedIdx >= 0) {
+          setShowAllIconPacks(false);
+          setIconPackPage(Math.floor(matchedIdx / ICON_PACKS_PER_PAGE));
+        }
+      }
+      setHighlightedSettingId(item.targetId);
+      handleSelectCategory(item.category, { keepHighlight: true });
+    },
+    [handleSelectCategory, searchQuery, t]
+  );
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const total = searchResults.orderedMatches.length;
+    if (e.key === "ArrowDown" && isSearching && total > 0) {
+      e.preventDefault();
+      const next = (safeSearchIndex + 1) % total;
+      setActiveSearchIndex(next);
+      const row = scrollContainerRef.current?.querySelector<HTMLElement>(
+        `[data-search-result-index="${next}"]`
+      );
+      if (row && typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ behavior: getScrollBehavior(), block: "nearest" });
+      }
+    } else if (e.key === "ArrowUp" && isSearching && total > 0) {
+      e.preventDefault();
+      const next = (safeSearchIndex - 1 + total) % total;
+      setActiveSearchIndex(next);
+      const row = scrollContainerRef.current?.querySelector<HTMLElement>(
+        `[data-search-result-index="${next}"]`
+      );
+      if (row && typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ behavior: getScrollBehavior(), block: "nearest" });
+      }
+    } else if (e.key === "Enter" && isSearching && safeSearchIndex >= 0) {
+      const targetMatch = searchResults.orderedMatches[safeSearchIndex];
+      if (targetMatch) {
+        e.preventDefault();
+        handleSelectSearchResult(targetMatch.item);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      if (searchQuery) {
+        setSearchQuery("");
+      } else {
+        searchInputRef.current?.blur();
+      }
+    }
+  };
+
+  const getSettingHighlightClass = (id: string) =>
+    highlightedSettingId === id
+      ? "ring-2 ring-primary/60 ring-offset-4 ring-offset-card bg-primary/[0.08] rounded-xl transition-all duration-300"
+      : "transition-all duration-300";
+
+  const renderHighlightedText = (text: string) => {
+    const segments = highlightTextSegments(text, searchQuery);
+    return segments.map((seg, idx) =>
+      seg.highlight ? (
+        <mark
+          key={idx}
+          className="bg-primary/[0.18] text-primary font-semibold rounded-sm px-0.5"
+        >
+          {seg.text}
+        </mark>
+      ) : (
+        <span key={idx}>{seg.text}</span>
+      )
+    );
+  };
+
+  const SearchIcon = getToolbarIcon("search", pack);
+  const ClearSearchIcon = getToolbarIcon("x", pack);
+  const ChevronRightIcon = getToolbarIcon("chevronRight", pack);
+  const ChevronLeftIcon = getToolbarIcon("chevronLeft", pack);
+  const ChevronDownIcon = getToolbarIcon("chevronDown", pack);
+
   const handleSave = () => {
     setSavedSuccess(true);
     toast({
@@ -826,22 +1277,61 @@ export default function SettingsTabView({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none">
+      <div
+        data-settings-view="true"
+        className="flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none"
+      >
         {/* Main 2-Column Responsive Content View */}
         <div className="flex-1 min-h-0 min-w-0 flex flex-col md:flex-row overflow-hidden">
           {/* Left Navigation Category Column (Collapses to horizontal scrollable nav below md) */}
           <nav
+            data-settings-nav="true"
             aria-label={t("settings.title")}
-            className="w-full md:w-60 border-b md:border-b-0 md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
+            className="w-full md:w-56 border-b md:border-b-0 md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
           >
-            <div className="px-4 py-3 md:px-5 md:py-4 border-b border-border/40 font-bold text-base md:text-lg text-foreground flex items-center justify-between">
-              <h1 className="text-base md:text-lg font-bold leading-none">{t("settings.title")}</h1>
+            <div className="px-4 py-3 md:px-5 md:py-3.5 border-b border-border/40 font-bold text-lg text-foreground flex items-center justify-between">
+              <h1 className="text-lg font-bold leading-none">{t("settings.title")}</h1>
+            </div>
+
+            {/* Settings Search Box */}
+            <div className="px-2 pt-2 pb-0.5 md:pb-1 shrink-0">
+              <div
+                data-settings-search-box="true"
+                className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary transition-all shadow-none group"
+              >
+                <SearchIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <input
+                  ref={searchInputRef}
+                  data-settings-search="true"
+                  type="text"
+                  placeholder={t("settings.searchPlaceholder")}
+                  aria-label={t("settings.searchPlaceholder")}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  className="w-full min-w-0 bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                    className="p-0.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+                    aria-label={t("home.clearSearch")}
+                  >
+                    <ClearSearchIcon className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-row md:flex-col md:flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto p-2 md:p-2.5 gap-1 md:gap-0 md:space-y-1 no-scrollbar overscroll-contain">
               {categories.map((cat) => {
                 const Icon = getToolbarIcon(cat.iconKey, pack);
-                const isActive = safeActiveCategory === cat.id;
+                const isActive = !isSearching && safeActiveCategory === cat.id;
+                const matchCount = searchResults.countsByCategory[cat.id] || 0;
 
                 return (
                   <button
@@ -849,16 +1339,31 @@ export default function SettingsTabView({
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => handleSelectCategory(cat.id)}
-                    className={`shrink-0 md:w-full flex items-center justify-between px-3 py-2 md:py-2.5 rounded-xl text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                    className={`shrink-0 md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                       isActive
                         ? "bg-primary/10 text-primary font-semibold shadow-sm"
+                        : isSearching && matchCount === 0
+                        ? "text-muted-foreground/50 hover:text-foreground hover:bg-foreground/[0.04]"
                         : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04]"
                     }`}
                   >
-                    <div className="flex items-center gap-2 md:gap-2.5 min-w-0">
-                      <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-primary" : "text-muted-foreground/70"}`} />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isActive
+                            ? "text-primary"
+                            : isSearching && matchCount > 0
+                            ? "text-primary/80"
+                            : "text-muted-foreground/70"
+                        }`}
+                      />
                       <span className="truncate">{cat.label}</span>
                     </div>
+                    {isSearching && matchCount > 0 && (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-primary/[0.12] text-primary text-[10px] font-semibold tabular-nums leading-none">
+                        {matchCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -866,33 +1371,180 @@ export default function SettingsTabView({
           </nav>
 
           {/* Right Content Panel View */}
-          <main className="flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden">
+          <main
+            data-settings-main="true"
+            className="flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden"
+          >
             {/* Category Header */}
-            <div className="px-4 py-4 sm:px-6 md:px-8 md:py-5 border-b border-border/40 bg-card/20 shrink-0">
-              <div key={safeActiveCategory} className="luno-section-enter">
-                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">{currentCategory.label}</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">{currentCategory.desc}</p>
+            <div
+              data-settings-header="true"
+              className="px-4 py-3.5 sm:px-6 md:px-8 md:py-4 border-b border-border/40 bg-card/20 shrink-0"
+            >
+              <div key={isSearching ? "__search__" : safeActiveCategory} className="luno-section-enter min-w-0">
+                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground truncate">
+                  {isSearching ? t("settings.searchResultsTitle") : currentCategory.label}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                  {isSearching
+                    ? t("settings.searchResultsDesc", {
+                        count: searchResults.orderedMatches.length,
+                        query: searchQuery.trim(),
+                      })
+                    : currentCategory.desc}
+                </p>
               </div>
             </div>
 
             {/* Scrollable Category Options Body */}
             <div
-              key={safeActiveCategory}
-              className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 no-scrollbar w-full overscroll-contain luno-section-enter"
+              ref={scrollContainerRef}
+              key={isSearching ? "__search__" : safeActiveCategory}
+              className={`flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 md:p-6 no-scrollbar w-full overscroll-contain luno-section-enter ${
+                isSearching && searchResults.orderedMatches.length === 0 ? "flex flex-col" : "space-y-5"
+              }`}
             >
+              {isSearching ? (
+                searchResults.orderedMatches.length === 0 ? (
+                  <EmptyState
+                    className="min-h-full"
+                    icon={<SearchIcon />}
+                    title={t("settings.searchNoResultsTitle")}
+                    description={t("settings.searchNoResultsDesc", {
+                      query: searchQuery.trim(),
+                    })}
+                    action={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl text-xs"
+                        onClick={() => {
+                          setSearchQuery("");
+                          searchInputRef.current?.focus();
+                        }}
+                      >
+                        {t("home.clearSearch")}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="space-y-5">
+                    {(() => {
+                      let flatIdx = -1;
+                      return searchResults.groupedByCategory.map((group) => {
+                        const catMeta = categories.find((c) => c.id === group.category);
+                        if (!catMeta) return null;
+                        const CatIcon = getToolbarIcon(catMeta.iconKey, pack);
+
+                        return (
+                          <div
+                            key={group.category}
+                            className="rounded-2xl border border-border/60 bg-card p-4 space-y-2.5 shadow-sm"
+                          >
+                            <div className="flex items-center justify-between gap-2 pb-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <CatIcon className="h-4 w-4 text-primary shrink-0" />
+                                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground truncate">
+                                  {catMeta.label}
+                                </h3>
+                                <span className="px-1.5 py-0.5 rounded-full bg-muted text-[10px] font-semibold text-muted-foreground tabular-nums">
+                                  {group.matches.length}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectCategory(group.category)}
+                                className="text-[11px] font-medium text-primary hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                              >
+                                <span>{t("settings.searchOpenCategory")}</span>
+                                <ChevronRightIcon className="h-3 w-3" />
+                              </button>
+                            </div>
+
+                            <div className="divide-y divide-border/30">
+                              {group.matches.map((match) => {
+                                flatIdx += 1;
+                                const currentIndex = flatIdx;
+                                const isKeyboardActive = currentIndex === safeSearchIndex;
+
+                                return (
+                                  <button
+                                    key={match.item.id}
+                                    type="button"
+                                    data-search-result-index={currentIndex}
+                                    onClick={() => handleSelectSearchResult(match.item)}
+                                    className={`w-full text-left flex items-center justify-between gap-4 py-2.5 px-3 -mx-1 rounded-xl transition-colors cursor-pointer group ${
+                                      isKeyboardActive
+                                        ? "bg-primary/[0.08]"
+                                        : "hover:bg-muted/50"
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      {match.item.groupTitle &&
+                                        match.item.groupTitle !== catMeta.label &&
+                                        match.item.groupTitle !== match.item.title && (
+                                          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80 truncate">
+                                            {renderHighlightedText(match.item.groupTitle)}
+                                          </div>
+                                        )}
+                                      <div className="text-xs font-semibold text-foreground leading-snug">
+                                        {renderHighlightedText(match.item.title)}
+                                      </div>
+                                      {match.item.description !== match.item.groupTitle && (
+                                        <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                                          {renderHighlightedText(match.item.description)}
+                                        </p>
+                                      )}
+                                      {match.matchedOption && (
+                                        <p className="text-[11px] text-primary/90 font-medium pt-0.5 truncate">
+                                          {t("settings.searchMatchedOption", {
+                                            match: match.matchedOption,
+                                          })}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {match.item.valuePreview &&
+                                        (match.item.isShortcut ? (
+                                          <kbd className="px-2 py-0.5 rounded-md bg-muted font-mono text-[11px] font-semibold text-foreground/90">
+                                            {match.item.valuePreview}
+                                          </kbd>
+                                        ) : (
+                                          <span className="px-2 py-0.5 rounded-lg bg-muted/70 text-[11px] font-medium text-muted-foreground max-w-[160px] truncate">
+                                            {match.item.valuePreview}
+                                          </span>
+                                        ))}
+                                      <ChevronRightIcon className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                )
+              ) : (
+                <>
               {/* 1. GENERAL */}
               {safeActiveCategory === "general" && (
                 <div className="space-y-6">
                   {/* User Profile Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.profileGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="general-display-name"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-display-name")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.displayName")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.displayNameDesc")}</p>
                       </div>
-                      <div className="relative flex items-center w-56 shrink-0">
+                      <div className="relative flex items-center w-52 shrink-0">
                         <input
                           type="text"
                           value={userNameValue}
@@ -903,7 +1555,7 @@ export default function SettingsTabView({
                           }}
                           placeholder={osUsername || "User"}
                           maxLength={50}
-                          className="w-full h-10 rounded-xl border border-border/80 bg-background px-3.5 py-2 text-xs font-medium text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-8"
+                          className="w-full h-9 rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] font-medium text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-8"
                         />
                         {Boolean(settings.userName?.trim()) && (
                           <TooltipProvider delayDuration={150}>
@@ -931,16 +1583,19 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Startup Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.startupGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="general-on-startup"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-on-startup")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.onStartup")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.onStartupDesc")}</p>
                       </div>
                       <Select value={settings.onStartup || "home"} onValueChange={(v) => updateSetting("onStartup", v)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -955,7 +1610,10 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="general-reopen-tabs"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-reopen-tabs")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.reopenTabs")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.reopenTabsDesc")}</p>
@@ -963,30 +1621,36 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.reopenTabs}
                         onCheckedChange={(val) => updateSetting("reopenTabs", val)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="general-check-updates"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-check-updates")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.checkUpdates")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.checkUpdatesDesc")}</p>
                       </div>
-                      <Switch checked={settings.checkUpdates !== false} onCheckedChange={(val) => updateSetting("checkUpdates", val)} className="scale-85 origin-right" />
+                      <Switch checked={settings.checkUpdates !== false} onCheckedChange={(val) => updateSetting("checkUpdates", val)} />
                     </div>
                   </div>
 
                   {/* Language Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.languageGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="general-app-language"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-app-language")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.appLanguage")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.appLanguageDesc")}</p>
                       </div>
                       <Select value={settings.language || "en"} onValueChange={(v) => updateSetting("language", v as "en" | "th")}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -998,16 +1662,19 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Date & Time Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.dateTimeGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="general-date-format"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-date-format")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.dateFormat")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.dateFormatDesc")}</p>
                       </div>
                       <Select value={settings.dateFormat || "YYYY-MM-DD"} onValueChange={(v) => updateSetting("dateFormat", v)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1018,13 +1685,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="general-time-format"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-time-format")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.timeFormat")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.timeFormatDesc")}</p>
                       </div>
                       <Select value={settings.timeFormat || "24h"} onValueChange={(v) => updateSetting("timeFormat", v)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1038,13 +1708,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="general-start-week-on"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-start-week-on")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.startWeekOn")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.startWeekOnDesc")}</p>
                       </div>
                       <Select value={settings.startWeekOn || "monday"} onValueChange={(v) => updateSetting("startWeekOn", v)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1056,23 +1729,29 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Other Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.otherGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="general-enable-animations"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-enable-animations")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.enableAnimations")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.enableAnimationsDesc")}</p>
                       </div>
-                      <Switch checked={settings.enableAnimations !== false} onCheckedChange={(val) => updateSetting("enableAnimations", val)} className="scale-85 origin-right cursor-pointer shrink-0" />
+                      <Switch checked={settings.enableAnimations !== false} onCheckedChange={(val) => updateSetting("enableAnimations", val)} className="cursor-pointer shrink-0" />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="general-confirm-before-exit"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-confirm-before-exit")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.confirmBeforeExit")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.confirmBeforeExitDesc")}</p>
                       </div>
-                      <Switch checked={settings.confirmBeforeExit === true} onCheckedChange={(val) => updateSetting("confirmBeforeExit", val)} className="scale-85 origin-right cursor-pointer shrink-0" />
+                      <Switch checked={settings.confirmBeforeExit === true} onCheckedChange={(val) => updateSetting("confirmBeforeExit", val)} className="cursor-pointer shrink-0" />
                     </div>
 
                     {/* Send anonymous usage data (Temporarily disabled - settings.sendUsageData preserved for future opt-in) */}
@@ -1084,11 +1763,14 @@ export default function SettingsTabView({
               {safeActiveCategory === "appearance" && (
                 <div className="space-y-6">
                   {/* Theme & Colors */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.colorSchemeGroup")}</h3>
 
                     {/* Color Scheme Mode */}
-                    <div>
+                    <div
+                      data-setting-id="appearance-color-scheme"
+                      className={getSettingHighlightClass("appearance-color-scheme")}
+                    >
                       <label className="text-xs font-semibold text-foreground mb-2 block">{t("settings.schemeLabel")}</label>
                       <div className="flex gap-2">
                         {(["light", "dark", "system"] as const).map((scheme) => {
@@ -1099,13 +1781,13 @@ export default function SettingsTabView({
                               key={scheme}
                               type="button"
                               onClick={() => updateSetting("colorScheme", scheme)}
-                              className={`flex flex-1 h-10 items-center justify-center gap-2 rounded-xl border px-3 text-xs transition-all cursor-pointer ${
+                              className={`flex flex-1 h-8 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs transition-all cursor-pointer ${
                                 settings.colorScheme === scheme
                                   ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
                                   : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30"
                               }`}
                             >
-                              <Icon className="h-4 w-4" />
+                              <Icon className="h-3.5 w-3.5" />
                               <span>{label}</span>
                             </button>
                           );
@@ -1114,15 +1796,58 @@ export default function SettingsTabView({
                     </div>
 
                     {/* Visual Appearance Themes / Mood & Tone */}
-                    <div className="pt-3 border-t border-border/30">
-                      <div className="flex items-center justify-between mb-2.5">
-                        <div>
+                    {(() => {
+                      const totalThemePages = Math.max(
+                        1,
+                        Math.ceil(APPEARANCE_STYLE_OPTIONS.length / VISUAL_THEMES_PER_PAGE)
+                      );
+                      const safeThemePage = Math.min(Math.max(0, themePage), totalThemePages - 1);
+                      const visibleAppearanceStyles = showAllThemes
+                        ? APPEARANCE_STYLE_OPTIONS
+                        : APPEARANCE_STYLE_OPTIONS.slice(
+                            safeThemePage * VISUAL_THEMES_PER_PAGE,
+                            (safeThemePage + 1) * VISUAL_THEMES_PER_PAGE
+                          );
+
+                      return (
+                    <div
+                      data-setting-id="appearance-visual-theme"
+                      className={`pt-3 border-t border-border/30 ${getSettingHighlightClass("appearance-visual-theme")}`}
+                    >
+                      <div className="flex items-start justify-between gap-3 mb-2.5">
+                        <div className="min-w-0">
                           <label className="text-xs font-semibold text-foreground block">{t("settings.visualAppearanceGroup")}</label>
                           <p className="text-xs text-muted-foreground mt-0.5">{t("settings.visualAppearanceDesc")}</p>
                         </div>
+                        {APPEARANCE_STYLE_OPTIONS.length > VISUAL_THEMES_PER_PAGE && (
+                          <button
+                            type="button"
+                            data-testid="appearance-themes-toggle-all"
+                            onClick={() => setShowAllThemes((prev) => !prev)}
+                            aria-expanded={showAllThemes}
+                            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-medium shrink-0 transition-all cursor-pointer ${
+                              showAllThemes
+                                ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
+                                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30 hover:bg-muted/80"
+                            }`}
+                          >
+                            <span>
+                              {showAllThemes
+                                ? t("settings.visualAppearanceShowLess")
+                                : t("settings.visualAppearanceShowAll", {
+                                    count: APPEARANCE_STYLE_OPTIONS.length,
+                                  })}
+                            </span>
+                            <ChevronDownIcon
+                              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                showAllThemes ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+                        )}
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1">
-                        {APPEARANCE_STYLE_OPTIONS.map((style) => {
+                        {visibleAppearanceStyles.map((style) => {
                           const isSelected = (settings.appearanceStyle || "default") === style.id;
                           const isDark = style.recommendedColorScheme === "dark" || (style.id === "default" && settings.colorScheme === "dark");
                           const bgPreview = isDark ? style.darkBg : style.lightBg;
@@ -1132,19 +1857,58 @@ export default function SettingsTabView({
                           const getInnerRadiusClass = () => {
                             switch (style.id) {
                               case "catppuccin":
-                                return "rounded-full"; // 9999px bubbly pill
-                              case "neumorphism":
-                                return "rounded-lg"; // 8px soft curve
+                              case "sakura":
                               case "glass":
-                                return "rounded-md"; // 8px floating glass
+                              case "clay":
+                              case "lavalamp":
+                              case "honeybee":
+                              case "honeyglass":
+                              case "milkshake":
+                                return "rounded-full"; // 9999px bubbly pill / liquid pill
+                              case "neumorphism":
+                              case "matcha":
+                              case "holo":
+                              case "sunset":
+                              case "watercolor":
+                              case "aurora":
+                              case "terracotta":
+                              case "velvet":
+                              case "kinetic":
+                              case "vellum":
+                              case "reef":
+                              case "arcade":
+                              case "twotone":
+                              case "jungle":
+                                return "rounded-lg"; // 8px soft curve
                               case "nord":
-                                return "rounded-sm"; // 4px smooth Nordic
+                              case "solarized":
+                              case "journal":
+                              case "chalkboard":
+                              case "tape":
+                              case "stained":
+                              case "monoprint":
+                              case "washi":
+                              case "engraved":
+                              case "ruled":
+                              case "citrus":
+                              case "filetabs":
+                                return "rounded-sm"; // 4px smooth
                               case "default":
                                 return "rounded-sm"; // 3px standard clean
                               case "paper":
-                                return "rounded-sm"; // 2px crisp notebook
+                              case "blueprint":
+                              case "eink":
+                              case "brutalism":
+                              case "mecha":
+                              case "artdeco":
+                              case "manga":
+                                return "rounded-sm"; // 2px crisp
                               case "midnight":
                               case "cyberpunk":
+                              case "terminal":
+                              case "editorial":
+                              case "pixel":
+                              case "tactical":
                                 return "rounded-none"; // 0px razor-sharp rectangular
                               default:
                                 return "rounded-sm";
@@ -1167,7 +1931,18 @@ export default function SettingsTabView({
                               {/* Mini UI Mockup Preview - Uniform crisp border with signature inner roundness */}
                               <div
                                 className="w-full h-14 overflow-hidden flex mb-2 relative rounded-lg border border-border/40"
-                                style={{ background: bgPreview }}
+                                style={{
+                                  background: bgPreview,
+                                  ...(style.id === "manga"
+                                    ? { backgroundSize: "6px 6px" }
+                                    : style.id === "vellum"
+                                    ? { backgroundSize: "10px 10px" }
+                                    : style.id === "honeybee"
+                                    ? { backgroundSize: "12px 10px" }
+                                    : style.id === "milkshake"
+                                    ? { backgroundSize: "24px 24px" }
+                                    : {}),
+                                }}
                               >
                                 {/* Mini Sidebar */}
                                 <div
@@ -1175,6 +1950,7 @@ export default function SettingsTabView({
                                   style={{
                                     background: sbPreview,
                                     ...(style.id === "glass" ? { backdropFilter: "blur(12px)", backgroundColor: isDark ? "rgba(15,23,42,0.6)" : "rgba(255,255,255,0.6)" } : {}),
+                                    ...(style.id === "honeyglass" ? { backdropFilter: "blur(12px)", backgroundColor: isDark ? "rgba(34,22,10,0.62)" : "rgba(255,250,235,0.68)" } : {}),
                                     ...(style.id === "cyberpunk" ? { borderRight: `1px solid ${accentColor}` } : {}),
                                   }}
                                 >
@@ -1186,15 +1962,17 @@ export default function SettingsTabView({
                                 <div className="flex-1 p-1.5 flex flex-col gap-1 justify-center">
                                   {style.id === "glass" ? (
                                     <div
-                                      className="p-1 rounded-md flex flex-col gap-1"
+                                      className="p-1 rounded-xl flex flex-col gap-1"
                                       style={{
-                                        background: isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)",
-                                        border: "1px solid rgba(255,255,255,0.25)",
-                                        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.4)",
+                                        background: isDark
+                                          ? "linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(148,163,184,0.06) 100%)"
+                                          : "linear-gradient(135deg, rgba(255,255,255,0.80) 0%, rgba(255,255,255,0.34) 100%)",
+                                        border: isDark ? "1px solid rgba(255,255,255,0.32)" : "1px solid rgba(255,255,255,0.90)",
+                                        boxShadow: "inset 0 1.5px 1px rgba(255,255,255,0.70)",
                                       }}
                                     >
-                                      <div className="h-1.5 w-2/3 rounded-md" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-md ${isDark ? "bg-white/30" : "bg-black/20"}`} />
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/35" : "bg-black/20"}`} />
                                     </div>
                                   ) : style.id === "cyberpunk" ? (
                                     <div
@@ -1253,6 +2031,565 @@ export default function SettingsTabView({
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-black/20"}`} />
                                     </div>
+                                  ) : style.id === "matcha" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#1b241d" : "#fcfdf9",
+                                        borderColor: isDark ? "#2a382d" : "#d6e0cf",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
+                                    </div>
+                                  ) : style.id === "blueprint" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#10233d" : "#ffffff",
+                                        borderColor: isDark ? "#1f4168" : "#c5d5eb",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-sky-200/30" : "bg-sky-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "sakura" ? (
+                                    <div
+                                      className="p-1 rounded-xl flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#281c25" : "#ffffff",
+                                        borderColor: isDark ? "#432e3e" : "#f1d2dc",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-pink-200/30" : "bg-rose-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "eink" ? (
+                                    <div
+                                      className="p-1 rounded-none flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#1c1c1c" : "#fcfcfa",
+                                        borderColor: isDark ? "#383836" : "#d4d4d0",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-white/30" : "bg-black/25"}`} />
+                                    </div>
+                                  ) : style.id === "solarized" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#073642" : "#fdf9ee",
+                                        borderColor: isDark ? "#154e5d" : "#d8d0ba",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-teal-100/30" : "bg-slate-700/25"}`} />
+                                    </div>
+                                  ) : style.id === "terminal" ? (
+                                    <div
+                                      className="p-1 rounded-none flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#08140c" : "#f4f3ed",
+                                        borderColor: accentColor,
+                                        boxShadow: isDark ? `0 0 3px ${accentColor}` : "none",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-lime-300/30" : "bg-black/25"}`} />
+                                    </div>
+                                  ) : style.id === "brutalism" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#1f1f1d" : "#ffffff",
+                                        border: isDark ? "1.5px solid #fef3c7" : "1.5px solid #111111",
+                                        boxShadow: isDark ? `2px 2px 0px ${accentColor}` : "2px 2px 0px #111111",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-amber-100/40" : "bg-black/35"}`} />
+                                    </div>
+                                  ) : style.id === "clay" ? (
+                                    <div
+                                      className="p-1 rounded-xl flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#272c43" : "#f4f6ff",
+                                        boxShadow: isDark
+                                          ? "3px 4px 8px rgba(0,0,0,0.45), inset 0 2px 3px rgba(255,255,255,0.12)"
+                                          : "3px 4px 8px rgba(99,102,241,0.18), inset 0 2px 3px rgba(255,255,255,0.95)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-indigo-200/30" : "bg-indigo-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "journal" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#22211d" : "#fdfcf8",
+                                        border: isDark ? "1.5px dashed #57534e" : "1.5px dashed #a8a29e",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-stone-300/30" : "bg-stone-800/20"}`} />
+                                    </div>
+                                  ) : style.id === "editorial" ? (
+                                    <div
+                                      className="p-1 rounded-none flex flex-col gap-1 border"
+                                      style={{
+                                        background: isDark ? "#1c1c1a" : "#fbfaf6",
+                                        borderColor: isDark ? "#32322f" : "#d2cec2",
+                                        borderLeft: `2.5px solid ${accentColor}`,
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-white/30" : "bg-black/25"}`} />
+                                    </div>
+                                  ) : style.id === "holo" ? (
+                                    <div
+                                      className="p-1 rounded-md flex flex-col gap-1"
+                                      style={{
+                                        border: "1.5px solid transparent",
+                                        backgroundImage: isDark
+                                          ? "linear-gradient(#14171f, #14171f), linear-gradient(125deg, #22d3ee, #a855f7, #f472b6)"
+                                          : "linear-gradient(#ffffff, #ffffff), linear-gradient(125deg, #06b6d4, #8b5cf6, #ec4899)",
+                                        backgroundOrigin: "border-box",
+                                        backgroundClip: "padding-box, border-box",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
+                                    </div>
+                                  ) : style.id === "pixel" ? (
+                                    <div
+                                      className="p-1 rounded-none flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#221e3e" : "#f4f4f5",
+                                        border: isDark ? "1.5px solid #0b0918" : "1.5px solid #27272a",
+                                        boxShadow: isDark
+                                          ? "inset 1.5px 1.5px 0px #4f4884, inset -1.5px -1.5px 0px #120f24"
+                                          : "inset 1.5px 1.5px 0px #ffffff, inset -1.5px -1.5px 0px #a1a1aa",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-indigo-200/35" : "bg-black/30"}`} />
+                                    </div>
+                                  ) : style.id === "mecha" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        border: isDark ? "1px solid #2b354b" : "1px solid #cbd5e1",
+                                        borderTop: "2.5px solid transparent",
+                                        backgroundImage: isDark
+                                          ? "linear-gradient(#171d2c, #171d2c), linear-gradient(90deg, #3b82f6 0%, #3b82f6 45%, #ef4444 45%, #ef4444 75%, #facc15 75%, #facc15 100%)"
+                                          : "linear-gradient(#ffffff, #ffffff), linear-gradient(90deg, #2563eb 0%, #2563eb 45%, #dc2626 45%, #dc2626 75%, #eab308 75%, #eab308 100%)",
+                                        backgroundOrigin: "border-box",
+                                        backgroundClip: "padding-box, border-box",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: "#2563eb" }} />
+                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: "#dc2626" }} />
+                                        <div className="h-1.5 w-1.5 rounded-sm" style={{ backgroundColor: "#eab308" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-slate-800/20"}`} />
+                                    </div>
+                                  ) : style.id === "sunset" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        border: "1.5px solid transparent",
+                                        backgroundImage: isDark
+                                          ? "linear-gradient(#211424, #211424), linear-gradient(125deg, #fb923c, #f43f5e, #a855f7)"
+                                          : "linear-gradient(#ffffff, #ffffff), linear-gradient(125deg, #f59e0b, #f97316, #ec4899)",
+                                        backgroundOrigin: "border-box",
+                                        backgroundClip: "padding-box, border-box",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#f97316" }} />
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#ec4899" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/35" : "bg-rose-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "watercolor" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "rgba(27, 24, 40, 0.90)" : "rgba(255, 255, 255, 0.90)",
+                                        border: isDark ? "1px solid rgba(167, 139, 250, 0.28)" : "1px solid rgba(139, 92, 246, 0.20)",
+                                        boxShadow: isDark
+                                          ? "0 2px 8px rgba(0, 0, 0, 0.30)"
+                                          : "0 2px 8px rgba(56, 189, 248, 0.12)",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#38bdf8" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#34d399" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#fb923c" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#a78bfa" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/25" : "bg-slate-700/18"}`} />
+                                    </div>
+                                  ) : style.id === "aurora" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#0b1920" : "#ffffff",
+                                        border: isDark ? "1px solid rgba(45, 212, 191, 0.35)" : "1px solid rgba(16, 185, 129, 0.35)",
+                                        boxShadow: "0 2px 6px rgba(16, 185, 129, 0.16)",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#10b981" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#06b6d4" }} />
+                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: "#8b5cf6" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-200/30" : "bg-emerald-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "artdeco" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#161411" : "#fbf8f1",
+                                        border: isDark ? "1px solid rgba(212, 168, 83, 0.72)" : "1px solid rgba(180, 125, 25, 0.65)",
+                                        boxShadow: isDark
+                                          ? "inset 0 0 0 1.5px #161411, inset 0 0 0 2.5px rgba(212, 168, 83, 0.35)"
+                                          : "inset 0 0 0 1.5px #fbf8f1, inset 0 0 0 2.5px rgba(180, 125, 25, 0.30)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-200/30" : "bg-amber-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "chalkboard" ? (
+                                    <div
+                                      className="p-1 rounded-md flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#1c2c24" : "#f7f9f7",
+                                        border: isDark ? "1.5px dashed rgba(226, 232, 224, 0.35)" : "1.5px dashed rgba(52, 92, 72, 0.42)",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#e2e8e0" }} />
+                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: "#fde047" }} />
+                                        <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#f9a8d4" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-100/25" : "bg-emerald-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "terracotta" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#251a15" : "#fbf7f2",
+                                        border: isDark ? "1px solid #4a3228" : "1px solid #dfc6b0",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#d97757" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#657a55" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-orange-200/25" : "bg-orange-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "tape" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        border: isDark ? "1px solid #323642" : "1px solid #a8a092",
+                                        borderTop: "2.5px solid transparent",
+                                        backgroundImage: isDark
+                                          ? "linear-gradient(#1e2026, #1e2026), linear-gradient(90deg, #fb923c 0%, #fb923c 40%, #2dd4bf 40%, #2dd4bf 74%, #facc15 74%, #facc15 100%)"
+                                          : "linear-gradient(#f4efe6, #f4efe6), linear-gradient(90deg, #f97316 0%, #f97316 40%, #14b8a6 40%, #14b8a6 74%, #eab308 74%, #eab308 100%)",
+                                        backgroundOrigin: "border-box",
+                                        backgroundClip: "padding-box, border-box",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-stone-200/30" : "bg-stone-800/20"}`} />
+                                    </div>
+                                  ) : style.id === "stained" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#181523" : "#ffffff",
+                                        border: isDark ? "2px solid #2e2940" : "2px solid #474159",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#2563eb" }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#e11d48" }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#059669" }} />
+                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: "#d97706" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/25" : "bg-slate-800/20"}`} />
+                                    </div>
+                                  ) : style.id === "velvet" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#201418" : "#fffdfb",
+                                        border: isDark ? "1px solid rgba(225, 29, 72, 0.28)" : "1px solid #e2cfc4",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-100/25" : "bg-rose-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "lavalamp" ? (
+                                    <div
+                                      className="p-1 rounded-xl flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "rgba(24, 18, 42, 0.85)" : "rgba(255, 255, 255, 0.85)",
+                                        border: isDark ? "1px solid rgba(236, 72, 153, 0.30)" : "1px solid rgba(168, 85, 247, 0.28)",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#f97316" }} />
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#ec4899" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#3b82f6" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-purple-200/30" : "bg-purple-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "monoprint" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#1b202e" : "#fcfaf4",
+                                        border: isDark ? "1.5px solid #60a5fa" : "1.5px solid #1d4ed8",
+                                        boxShadow: isDark ? "2px 2px 0px rgba(251, 146, 60, 0.78)" : "2px 2px 0px rgba(234, 88, 12, 0.72)",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: "#1d4ed8" }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#ea580c" }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-blue-200/30" : "bg-blue-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "manga" ? (
+                                    <div
+                                      className="p-1 rounded-none flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#14161e" : "#ffffff",
+                                        backgroundImage: "linear-gradient(135deg, transparent 78%, rgba(244, 63, 94, 0.14) 78%)",
+                                        border: isDark ? "1.5px solid #e2e8f0" : "1.5px solid #111827",
+                                        boxShadow: isDark ? "2px 2px 0px #e11d48" : "2px 2px 0px #111827",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-slate-200/35" : "bg-slate-900/25"}`} />
+                                    </div>
+                                  ) : style.id === "tactical" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#0f1722" : "#f8fafc",
+                                        clipPath: "polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px)",
+                                        backgroundImage:
+                                          "linear-gradient(135deg, rgba(245, 158, 11, 0.72) 4px, transparent 4.5px), linear-gradient(-45deg, rgba(245, 158, 11, 0.72) 4px, transparent 4.5px)",
+                                        boxShadow: "inset 0 0 0 1px rgba(245, 158, 11, 0.45)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-sky-300/30" : "bg-slate-800/25"}`} />
+                                    </div>
+                                  ) : style.id === "washi" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#1c221a" : "#fcfaf4",
+                                        border: isDark ? "1px solid #2e382b" : "1px solid #d5ccb8",
+                                        borderLeft: isDark ? "2.5px solid #6b8760" : "2.5px solid #7c9070",
+                                        borderRadius: "8px 2px 8px 2px",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-100/25" : "bg-stone-800/20"}`} />
+                                    </div>
+                                  ) : style.id === "engraved" ? (
+                                    <div
+                                      className="p-1 rounded-md flex flex-col gap-1"
+                                      style={{
+                                        background: isDark ? "#11161f" : "#eaeff6",
+                                        border: isDark ? "1px solid rgba(148,163,184,0.16)" : "1px solid rgba(148,163,184,0.36)",
+                                        boxShadow: isDark
+                                          ? "inset 1.5px 2px 4px rgba(3,7,18,0.65), inset -1px -1px 0px rgba(148,163,184,0.16)"
+                                          : "inset 1.5px 1.5px 4px rgba(100,116,139,0.18), inset -1.5px -1.5px 3px rgba(255,255,255,0.95)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-slate-100/35" : "bg-slate-900/25"}`} />
+                                    </div>
+                                  ) : style.id === "ruled" ? (
+                                    <div
+                                      className="p-1 rounded-sm flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#171d2b" : "#ffffff",
+                                        backgroundImage:
+                                          "repeating-linear-gradient(180deg, transparent, transparent 5px, rgba(59, 130, 246, 0.16) 5px, rgba(59, 130, 246, 0.16) 6px)",
+                                        border: isDark ? "1px solid #2b364d" : "1px solid #cbd8ee",
+                                        borderLeft: "2px solid rgba(244, 63, 94, 0.72)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-blue-200/25" : "bg-blue-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "vellum" ? (
+                                    <div
+                                      className="p-1 rounded-md flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "rgba(26, 21, 19, 0.76)" : "rgba(255, 252, 246, 0.76)",
+                                        backdropFilter: "blur(4px)",
+                                        border: isDark ? "1px solid rgba(217, 138, 92, 0.36)" : "1px solid rgba(180, 105, 65, 0.38)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-200/25" : "bg-amber-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "kinetic" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#0c1522" : "#ffffff",
+                                        backgroundImage:
+                                          "linear-gradient(115deg, transparent 28%, rgba(45, 212, 191, 0.22) 50%, transparent 72%)",
+                                        border: isDark ? "1px solid rgba(45, 212, 191, 0.38)" : "1px solid rgba(6, 182, 212, 0.38)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-cyan-200/30" : "bg-cyan-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "honeybee" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1 relative"
+                                      style={{
+                                        backgroundColor: isDark ? "#291e12" : "#ffffff",
+                                        borderRadius: "10px",
+                                        border: isDark ? "1.5px solid #d97706" : "1.5px solid #fcd34d",
+                                        boxShadow: isDark ? "0 3px 0 #78350f" : "0 3px 0 #fde68a",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#f59e0b" }} />
+                                        <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/30" : "bg-amber-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "milkshake" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#2a1820" : "#ffffff",
+                                        borderRadius: "10px",
+                                        border: isDark ? "1.5px solid rgba(244, 114, 182, 0.5)" : "1.5px solid #fbcfe8",
+                                        borderTop: "2.5px solid #f472b6",
+                                        borderBottom: "2.5px solid #5eead4",
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#f472b6" }} />
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#5eead4" }} />
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      </div>
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-pink-200/30" : "bg-rose-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "citrus" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1"
+                                      style={{
+                                        background: isDark
+                                          ? "linear-gradient(#192112, #192112) padding-box, linear-gradient(135deg, #a3e635, #a855f7) border-box"
+                                          : "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #84cc16, #7c3aed) border-box",
+                                        border: "1.5px solid transparent",
+                                        borderRadius: "3px 10px 3px 10px",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: "#84cc16" }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-lime-200/30" : "bg-violet-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "filetabs" ? (
+                                    <div
+                                      className="p-1 pt-1.5 rounded flex flex-col gap-1 relative overflow-hidden"
+                                      style={{
+                                        backgroundColor: isDark ? "#1d232e" : "#fdfbf7",
+                                        border: isDark ? "1px solid #334155" : "1px solid #cbd5e1",
+                                        boxShadow: isDark ? "2px 2px 0 #0b0e14" : "2px 2px 0 #d6d3cb",
+                                      }}
+                                    >
+                                      <div
+                                        className="absolute top-0 inset-x-0 h-1"
+                                        style={{
+                                          background: "linear-gradient(90deg, #0284c7 0 42%, #f59e0b 42% 72%, #ea580c 72% 100%)",
+                                        }}
+                                      />
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-slate-200/25" : "bg-slate-900/20"}`} />
+                                    </div>
+                                  ) : style.id === "reef" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#0c233d" : "#ffffff",
+                                        border: isDark ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid rgba(14, 165, 233, 0.35)",
+                                        borderLeft: "2.5px solid #fb7185",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: "#fb7185" }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-sky-200/30" : "bg-cyan-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "arcade" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#191036" : "#ffffff",
+                                        border: isDark ? "1.5px solid #38bdf8" : "1.5px solid #a855f7",
+                                        boxShadow: isDark ? "inset 0 0 0 1px rgba(232, 121, 249, 0.5)" : "inset 0 0 0 1px rgba(56, 189, 248, 0.4)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-fuchsia-200/30" : "bg-purple-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "twotone" ? (
+                                    <div
+                                      className="p-1 rounded-lg flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#1d1930" : "#ffffff",
+                                        borderTop: "2px solid #8b5cf6",
+                                        borderLeft: "2px solid #8b5cf6",
+                                        borderRight: "2px solid #34d399",
+                                        borderBottom: "2px solid #34d399",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: "#8b5cf6" }} />
+                                      <div className="h-1 w-full rounded-full" style={{ backgroundColor: "#34d399", opacity: 0.65 }} />
+                                    </div>
+                                  ) : style.id === "jungle" ? (
+                                    <div
+                                      className="p-1 flex flex-col gap-1"
+                                      style={{
+                                        backgroundColor: isDark ? "#0c281e" : "#ffffff",
+                                        border: isDark ? "1px solid #34d399" : "1px solid #10b981",
+                                        borderTop: "2.5px solid #fb7185",
+                                        borderRadius: "10px 3px 10px 3px",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-200/30" : "bg-emerald-950/20"}`} />
+                                    </div>
+                                  ) : style.id === "honeyglass" ? (
+                                    <div
+                                      className="p-1 rounded-xl flex flex-col gap-1"
+                                      style={{
+                                        background: isDark
+                                          ? "linear-gradient(135deg, rgba(253,224,138,0.16) 0%, rgba(217,119,6,0.06) 100%)"
+                                          : "linear-gradient(135deg, rgba(255,255,255,0.82) 0%, rgba(254,243,199,0.42) 100%)",
+                                        border: isDark ? "1px solid rgba(253,224,138,0.32)" : "1px solid rgba(255,250,235,0.92)",
+                                        boxShadow: isDark
+                                          ? "inset 0 1.5px 1px rgba(254,240,138,0.45)"
+                                          : "inset 0 1.5px 1px rgba(255,255,255,0.95)",
+                                      }}
+                                    >
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/35" : "bg-amber-950/20"}`} />
+                                    </div>
                                   ) : (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1 border border-border/40"
@@ -1274,9 +2611,33 @@ export default function SettingsTabView({
                           );
                         })}
                       </div>
+                      {!showAllThemes && totalThemePages > 1 && (
+                        <SettingsPaginationBar
+                          testId="appearance-themes-pagination"
+                          page={safeThemePage}
+                          totalPages={totalThemePages}
+                          statusLabel={t("settings.visualAppearancePageStatus", {
+                            page: safeThemePage + 1,
+                            total: totalThemePages,
+                          })}
+                          prevLabel={t("settings.visualAppearancePrevPage")}
+                          nextLabel={t("settings.visualAppearanceNextPage")}
+                          prevIcon={ChevronLeftIcon}
+                          nextIcon={ChevronRightIcon}
+                          getPageLabel={(page) =>
+                            t("settings.visualAppearanceGoToPage", { page })
+                          }
+                          onPageChange={setThemePage}
+                        />
+                      )}
                     </div>
+                      );
+                    })()}
 
-                    <div className="pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-accent-color"
+                      className={`pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-accent-color")}`}
+                    >
                       <label className="text-xs font-semibold text-foreground mb-2 block">{t("settings.accentTheme")}</label>
                       <div className="flex flex-wrap items-center gap-3">
                         {APP_THEMES.map((th) => (
@@ -1326,72 +2687,25 @@ export default function SettingsTabView({
                             <TooltipContent>{t("settings.themeCustom")}</TooltipContent>
                           </Tooltip>
                           <PopoverContent align="start" className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                  <Palette className="w-3.5 h-3.5 text-primary" />
-                                  {t("settings.customAccentColor")}
-                                </span>
-                                <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                                  {settings.customAccentColor || "#26A295"}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <div className="relative w-10 h-9 rounded-xl overflow-hidden border border-border/70 shadow-sm flex-shrink-0 cursor-pointer transition-colors hover:border-primary/50">
-                                  <input
-                                    type="color"
-                                    value={settings.customAccentColor || "#26A295"}
-                                    onChange={(e) => {
-                                      updateSetting("customAccentColor", e.target.value);
-                                      if (settings.theme !== "custom") updateSetting("theme", "custom");
-                                    }}
-                                    className="absolute -top-3 -left-3 w-16 h-16 cursor-pointer border-0 p-0"
-                                  />
-                                </div>
-                                <Input
-                                  value={settings.customAccentColor || "#26A295"}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    updateSetting("customAccentColor", val);
-                                    if (/^#[0-9A-Fa-f]{6}$/.test(val) && settings.theme !== "custom") {
-                                      updateSetting("theme", "custom");
-                                    }
-                                  }}
-                                  placeholder="#26A295"
-                                  className="h-9 rounded-xl text-xs uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:ring-1 focus-visible:ring-primary"
-                                  maxLength={7}
-                                />
-                              </div>
-
-                              <div>
-                                <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
-                                  {t("settings.quickPresets")}
-                                </span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {[
-                                    "#26A295", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6",
-                                    "#d946ef", "#ec4899", "#f43f5e", "#f97316", "#eab308",
-                                    "#84cc16", "#10b981", "#14b8a6", "#64748b"
-                                  ].map((color) => (
-                                    <button
-                                      key={color}
-                                      type="button"
-                                      style={{ backgroundColor: color }}
-                                      onClick={() => {
-                                        updateSetting("customAccentColor", color);
-                                        updateSetting("theme", "custom");
-                                      }}
-                                      className={`h-5 w-5 rounded-full transition-transform cursor-pointer ${
-                                        settings.customAccentColor?.toLowerCase() === color.toLowerCase() && settings.theme === "custom"
-                                          ? "ring-2 ring-primary ring-offset-1 scale-110"
-                                          : "hover:scale-115 opacity-85 hover:opacity-100"
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-                              </div>
-
+                            <ColorPickerPanel
+                              title={t("settings.customAccentColor")}
+                              value={settings.customAccentColor || "#26A295"}
+                              fallbackColor="#26A295"
+                              commitMode="release"
+                              onLiveChange={(hex) => applyCustomAccentCssVars(hex, settings.colorScheme)}
+                              onChange={(hex) => {
+                                updateSettings({
+                                  customAccentColor: hex,
+                                  theme: "custom",
+                                });
+                              }}
+                              presets={[
+                                "#26A295", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6",
+                                "#d946ef", "#ec4899", "#f43f5e", "#f97316", "#eab308",
+                                "#84cc16", "#10b981", "#14b8a6", "#64748b",
+                              ]}
+                              showPresetsLabel
+                            >
                               <div className="pt-2.5 border-t border-border/40">
                                 <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
                                   {t("settings.previewExample")}
@@ -1400,27 +2714,27 @@ export default function SettingsTabView({
                                   <span className="font-medium text-primary text-xs">
                                     {t("settings.previewAccentText")}
                                   </span>
-                                  <span
-                                    className="px-2 py-0.5 rounded-lg text-[10px] font-medium text-white shadow-sm transition-colors"
-                                    style={{ backgroundColor: settings.customAccentColor || "#26A295" }}
-                                  >
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-medium bg-primary text-primary-foreground shadow-sm transition-colors">
                                     {t("settings.previewActive")}
                                   </span>
                                 </div>
                               </div>
-                            </div>
+                            </ColorPickerPanel>
                           </PopoverContent>
                         </Popover>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-border/30 flex items-center justify-between">
+                    <div
+                      data-setting-id="appearance-tag-color-style"
+                      className={`pt-2 border-t border-border/30 flex items-center justify-between ${getSettingHighlightClass("appearance-tag-color-style")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.tagColorStyle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.tagStyleDesc")}</p>
                       </div>
                       <Select value={settings.tagColorStyle} onValueChange={(v) => updateSetting("tagColorStyle", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1430,70 +2744,386 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="pt-2 border-t border-border/30 flex items-center justify-between">
+                    <div
+                      data-setting-id="appearance-accent-headings"
+                      className={`pt-2 border-t border-border/30 flex items-center justify-between ${getSettingHighlightClass("appearance-accent-headings")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.accentHeadings")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.accentHeadingsDesc")}</p>
                       </div>
-                      <Switch checked={settings.accentHeadings} onCheckedChange={(v) => updateSetting("accentHeadings", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.accentHeadings} onCheckedChange={(v) => updateSetting("accentHeadings", v)} />
                     </div>
                   </div>
 
-                  {/* Icon Pack Selection Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
-                    <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.iconPackGroup")}</h3>
-                      <p className="text-xs text-muted-foreground mt-0.5">{t("settings.iconPackDesc")}</p>
+                  {/* Editor Background Image Card */}
+                  <div
+                    data-setting-id="appearance-editor-background"
+                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("appearance-editor-background")}`}
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          {t("settings.editorBackgroundGroup")}
+                        </h3>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {t("settings.editorBackgroundDesc")}
+                        </p>
+                      </div>
+                      <Switch
+                        data-testid="editor-bg-enable-switch"
+                        checked={Boolean(settings.editorBackgroundEnabled && settings.editorBackgroundImage)}
+                        onCheckedChange={(checked) => {
+                          if (checked && !settings.editorBackgroundImage) {
+                            bgImageFileInputRef.current?.click();
+                            return;
+                          }
+                          updateSetting("editorBackgroundEnabled", checked);
+                        }}
+                        aria-label={t("settings.editorBackgroundGroup")}
+                        className="cursor-pointer shrink-0"
+                      />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                      {ICON_PACK_OPTIONS.map((pack) => {
-                        const isSelected = (settings.iconPack || "lucide") === pack.id;
-                        const FolderIcon = getToolbarIcon("folder", pack.id);
-                        const FileIcon = getToolbarIcon("fileText", pack.id);
-                        const BoldIcon = getToolbarIcon("bold", pack.id);
-                        const SparkleIcon = getToolbarIcon("aiAssistant", pack.id);
-                        const SettingsIcon = getToolbarIcon("settings", pack.id);
-
-                        return (
-                          <button
-                            key={pack.id}
-                            type="button"
-                            onClick={() => updateSetting("iconPack", pack.id)}
-                            className={`flex flex-col p-3.5 rounded-xl border text-left transition-all cursor-pointer relative ${
-                              isSelected
-                                ? "border-primary bg-primary/10 shadow-sm"
-                                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30 hover:bg-foreground/[0.02]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-2">
-                              <span className={`text-xs font-semibold ${isSelected ? "text-primary font-bold" : "text-foreground"}`}>
-                                {t(pack.nameKey as any) || pack.id}
-                              </span>
-                            </div>
-
-                            {/* Mini Icons Strip Preview */}
-                            <div className="flex items-center gap-2 p-2 rounded-lg bg-background/60 border border-border/40 mb-2">
-                              <FolderIcon className="w-4 h-4 text-amber-500" />
-                              <FileIcon className="w-4 h-4 text-primary" />
-                              <BoldIcon className="w-4 h-4 text-foreground/80" />
-                              <SparkleIcon className="w-4 h-4 text-purple-400" />
-                              <SettingsIcon className="w-4 h-4 text-muted-foreground" />
-                            </div>
-
-                            <p className="text-[11px] text-muted-foreground line-clamp-2 mt-auto">
-                              {t(pack.descKey as any)}
+                    {/* Live Preview Box */}
+                    <div className="relative h-28 sm:h-32 w-full rounded-xl border border-border/60 bg-background overflow-hidden flex items-center justify-center">
+                      <EditorBackgroundLayer
+                        imageUrlOverride={settings.editorBackgroundImage ? editorBgUrl : null}
+                        enabledOverride={Boolean(settings.editorBackgroundImage && editorBgUrl && settings.editorBackgroundEnabled)}
+                        opacityOverride={effectiveBgOpacity}
+                        blurOverride={effectiveBgBlur}
+                        fitOverride={settings.editorBackgroundFit}
+                        positionOverride={settings.editorBackgroundPosition}
+                      />
+                      {settings.editorBackgroundImage && editorBgUrl ? (
+                        <div className="relative z-[1] w-full h-full p-3.5 flex flex-col justify-between pointer-events-none select-none">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-card/80 backdrop-blur-sm px-2 py-0.5 text-[11px] font-medium text-foreground max-w-[70%] truncate">
+                              {editorBgMeta?.fileName || t("settings.editorBgCustomImage")}
+                            </span>
+                            <span className="inline-flex items-center rounded-md border border-border/60 bg-card/80 backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                              {settings.editorBackgroundEnabled
+                                ? `${effectiveBgOpacity}%`
+                                : t("settings.editorBgDisabledBadge")}
+                            </span>
+                          </div>
+                          <div className="space-y-1 max-w-sm">
+                            <p className="text-sm font-semibold text-foreground drop-shadow-sm">
+                              {t("settings.editorBgPreviewTitle")}
                             </p>
-                            <div className="flex items-center justify-between text-[10px] text-muted-foreground/70 mt-2 pt-1.5 border-t border-border/20">
-                              <span>{pack.author}</span>
-                              <span className="font-mono">{pack.count}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
+                            <p className="text-xs text-foreground/80 line-clamp-1">
+                              {t("settings.editorBgPreviewBody")}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="relative z-[1] flex flex-col items-center justify-center gap-1.5 text-center px-4">
+                          <ImagePlus className="h-5 w-5 text-muted-foreground/60" />
+                          <p className="text-xs text-muted-foreground">
+                            {t("settings.editorBgEmptyHint")}
+                          </p>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-3 border-t border-border/30">
+                    {/* Upload / Workspace / Remove Actions */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isUploadingBgImage}
+                        onClick={() => bgImageFileInputRef.current?.click()}
+                        className="h-8 rounded-xl gap-1.5 text-xs font-medium cursor-pointer"
+                      >
+                        {isUploadingBgImage ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {settings.editorBackgroundImage
+                            ? t("settings.editorBgChangeImage")
+                            : t("settings.editorBgUploadImage")}
+                        </span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isUploadingBgImage}
+                        onClick={() => setBgWorkspacePickerOpen(true)}
+                        className="h-8 rounded-xl gap-1.5 text-xs font-medium cursor-pointer"
+                      >
+                        <Folder className="h-3.5 w-3.5" />
+                        <span>{t("settings.editorBgPickFromWorkspace")}</span>
+                      </Button>
+
+                      {settings.editorBackgroundImage && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleRemoveEditorBgImage()}
+                          className="h-8 rounded-xl gap-1.5 text-xs font-medium text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer ml-auto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{t("settings.editorBgRemoveImage")}</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Fine-Tuning Controls (Opacity, Blur, Fit, Position) */}
+                    {settings.editorBackgroundImage && (
+                      <div className="pt-2 border-t border-border/30 space-y-3.5">
+                        {/* Opacity */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs font-semibold text-foreground">
+                              {t("settings.editorBgOpacity")}
+                            </label>
+                            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                              {effectiveBgOpacity}%
+                            </span>
+                          </div>
+                          <Slider
+                            value={[effectiveBgOpacity]}
+                            min={5}
+                            max={100}
+                            step={1}
+                            onValueChange={([val]) => {
+                              if (typeof val === "number") {
+                                setDraftBgOpacity(val);
+                              }
+                            }}
+                            onValueCommit={([val]) => {
+                              setDraftBgOpacity(null);
+                              if (typeof val === "number") {
+                                updateSetting("editorBackgroundOpacity", val);
+                              }
+                            }}
+                            aria-label={t("settings.editorBgOpacity")}
+                          />
+                        </div>
+
+                        {/* Blur */}
+                        <div className="space-y-2 pt-2 border-t border-border/30">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs font-semibold text-foreground">
+                              {t("settings.editorBgBlur")}
+                            </label>
+                            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                              {effectiveBgBlur}px
+                            </span>
+                          </div>
+                          <Slider
+                            value={[effectiveBgBlur]}
+                            min={0}
+                            max={24}
+                            step={1}
+                            onValueChange={([val]) => {
+                              if (typeof val === "number") {
+                                setDraftBgBlur(val);
+                              }
+                            }}
+                            onValueCommit={([val]) => {
+                              setDraftBgBlur(null);
+                              if (typeof val === "number") {
+                                updateSetting("editorBackgroundBlur", val);
+                              }
+                            }}
+                            aria-label={t("settings.editorBgBlur")}
+                          />
+                        </div>
+
+                        {/* Fit */}
+                        <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                          <div>
+                            <label className="text-xs font-semibold text-foreground">
+                              {t("settings.editorBgFit")}
+                            </label>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {t("settings.editorBgFitDesc")}
+                            </p>
+                          </div>
+                          <Select
+                            value={settings.editorBackgroundFit || "cover"}
+                            onValueChange={(v) =>
+                              updateSetting("editorBackgroundFit", v as "cover" | "contain" | "tile")
+                            }
+                          >
+                            <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="cover">{t("settings.editorBgFitCover")}</SelectItem>
+                              <SelectItem value="contain">{t("settings.editorBgFitContain")}</SelectItem>
+                              <SelectItem value="tile">{t("settings.editorBgFitTile")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        {/* Position */}
+                        <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                          <div>
+                            <label className="text-xs font-semibold text-foreground">
+                              {t("settings.editorBgPosition")}
+                            </label>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {t("settings.editorBgPositionDesc")}
+                            </p>
+                          </div>
+                          <Select
+                            value={settings.editorBackgroundPosition || "center"}
+                            onValueChange={(v) =>
+                              updateSetting("editorBackgroundPosition", v as "center" | "top" | "bottom")
+                            }
+                          >
+                            <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="center">{t("settings.editorBgPosCenter")}</SelectItem>
+                              <SelectItem value="top">{t("settings.editorBgPosTop")}</SelectItem>
+                              <SelectItem value="bottom">{t("settings.editorBgPosBottom")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Icon Pack Selection Card */}
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                    {(() => {
+                      const totalIconPackPages = Math.max(
+                        1,
+                        Math.ceil(ICON_PACK_OPTIONS.length / ICON_PACKS_PER_PAGE)
+                      );
+                      const safeIconPackPage = Math.min(
+                        Math.max(0, iconPackPage),
+                        totalIconPackPages - 1
+                      );
+                      const visibleIconPacks = showAllIconPacks
+                        ? ICON_PACK_OPTIONS
+                        : ICON_PACK_OPTIONS.slice(
+                            safeIconPackPage * ICON_PACKS_PER_PAGE,
+                            (safeIconPackPage + 1) * ICON_PACKS_PER_PAGE
+                          );
+
+                      return (
+                        <div
+                          data-setting-id="appearance-icon-pack"
+                          className={`space-y-4 ${getSettingHighlightClass("appearance-icon-pack")}`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.iconPackGroup")}</h3>
+                              <p className="text-xs text-muted-foreground mt-0.5">{t("settings.iconPackDesc")}</p>
+                            </div>
+                            {ICON_PACK_OPTIONS.length > ICON_PACKS_PER_PAGE && (
+                              <button
+                                type="button"
+                                data-testid="appearance-icon-packs-toggle-all"
+                                onClick={() => setShowAllIconPacks((prev) => !prev)}
+                                aria-expanded={showAllIconPacks}
+                                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-medium shrink-0 transition-all cursor-pointer ${
+                                  showAllIconPacks
+                                    ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
+                                    : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30 hover:bg-muted/80"
+                                }`}
+                              >
+                                <span>
+                                  {showAllIconPacks
+                                    ? t("settings.visualAppearanceShowLess")
+                                    : t("settings.visualAppearanceShowAll", {
+                                        count: ICON_PACK_OPTIONS.length,
+                                      })}
+                                </span>
+                                <ChevronDownIcon
+                                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                    showAllIconPacks ? "rotate-180" : ""
+                                  }`}
+                                />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                            {visibleIconPacks.map((pack) => {
+                              const isSelected = (settings.iconPack || "lucide") === pack.id;
+                              const FolderIcon = getToolbarIcon("folder", pack.id);
+                              const FileIcon = getToolbarIcon("fileText", pack.id);
+                              const BoldIcon = getToolbarIcon("bold", pack.id);
+                              const SparkleIcon = getToolbarIcon("aiAssistant", pack.id);
+                              const SettingsIcon = getToolbarIcon("settings", pack.id);
+
+                              return (
+                                <button
+                                  key={pack.id}
+                                  type="button"
+                                  onClick={() => updateSetting("iconPack", pack.id)}
+                                  className={`flex flex-col p-3.5 rounded-xl border text-left transition-all cursor-pointer relative ${
+                                    isSelected
+                                      ? "border-primary bg-primary/10 shadow-sm"
+                                      : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30 hover:bg-foreground/[0.02]"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between mb-2">
+                                    <span className={`text-xs font-semibold ${isSelected ? "text-primary font-bold" : "text-foreground"}`}>
+                                      {t(pack.nameKey)}
+                                    </span>
+                                  </div>
+
+                                  {/* Mini Icons Strip Preview */}
+                                  <div className="flex items-center gap-2 p-2 rounded-lg bg-background/60 border border-border/40 mb-2">
+                                    <FolderIcon className="w-4 h-4 text-amber-500" />
+                                    <FileIcon className="w-4 h-4 text-primary" />
+                                    <BoldIcon className="w-4 h-4 text-foreground/80" />
+                                    <SparkleIcon className="w-4 h-4 text-purple-400" />
+                                    <SettingsIcon className="w-4 h-4 text-muted-foreground" />
+                                  </div>
+
+                                  <p className="text-[11px] text-muted-foreground line-clamp-2 mt-auto">
+                                    {t(pack.descKey as any)}
+                                  </p>
+                                  <div className="flex items-center justify-between text-[10px] text-muted-foreground/70 mt-2 pt-1.5 border-t border-border/20">
+                                    <span>{pack.author}</span>
+                                    <span className="font-mono">{pack.count}</span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {!showAllIconPacks && totalIconPackPages > 1 && (
+                            <SettingsPaginationBar
+                              testId="appearance-icon-packs-pagination"
+                              page={safeIconPackPage}
+                              totalPages={totalIconPackPages}
+                              statusLabel={t("settings.visualAppearancePageStatus", {
+                                page: safeIconPackPage + 1,
+                                total: totalIconPackPages,
+                              })}
+                              prevLabel={t("settings.iconPackPrevPage")}
+                              nextLabel={t("settings.iconPackNextPage")}
+                              prevIcon={ChevronLeftIcon}
+                              nextIcon={ChevronRightIcon}
+                              getPageLabel={(page) =>
+                                t("settings.iconPackGoToPage", { page })
+                              }
+                              onPageChange={setIconPackPage}
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    <div
+                      data-setting-id="appearance-show-file-icons"
+                      className={`flex items-center justify-between gap-4 pt-3 border-t border-border/30 ${getSettingHighlightClass("appearance-show-file-icons")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showFileIcons")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showFileIconsDesc")}</p>
@@ -1501,20 +3131,20 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.showFileIcons !== false}
                         onCheckedChange={(checked) => updateSetting("showFileIcons", checked)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
                   </div>
 
                     {/* Typography */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.typographyGroup")}</h3>
                       <button
                         type="button"
                         onClick={() => fontFileInputRef.current?.click()}
                         disabled={isUploadingFont}
-                        className="h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-[10px] transition-colors cursor-pointer border border-border/40 disabled:opacity-50"
+                        className="h-9 flex items-center gap-1.5 px-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-lg transition-colors cursor-pointer border border-border/40 disabled:opacity-50"
                       >
                         {isUploadingFont ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                         <span>{t("settings.uploadFont")}</span>
@@ -1522,13 +3152,16 @@ export default function SettingsTabView({
                     </div>
 
                     {/* Interface Font */}
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="appearance-interface-font"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("appearance-interface-font")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.interfaceFontFamily")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfaceFontFamilyDesc")}</p>
                       </div>
                       <Select value={settings.fontFamily} onValueChange={(v) => updateSetting("fontFamily", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-64">
@@ -1557,13 +3190,16 @@ export default function SettingsTabView({
                     </div>
 
                     {/* Editor Font */}
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-editor-font"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-font")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorFontFamily")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.editorFontFamilyDesc")}</p>
                       </div>
                       <Select value={settings.editorFontFamily || settings.fontFamily} onValueChange={(v) => updateSetting("editorFontFamily", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-64">
@@ -1591,13 +3227,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-editor-font-size"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-font-size")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorFontSize")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.fontSizeDesc")} ({settings.editorFontSize}px)</p>
                       </div>
                       <Select value={String(settings.editorFontSize)} onValueChange={(v) => updateSetting("editorFontSize", Number(v))}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-60">
@@ -1612,7 +3251,10 @@ export default function SettingsTabView({
 
                     {/* Custom Workspace Fonts Management */}
                     {customFonts && customFonts.length > 0 && (
-                      <div className="pt-3 border-t border-border/30 space-y-2.5">
+                      <div
+                        data-setting-id="appearance-custom-fonts"
+                        className={`pt-3 border-t border-border/30 space-y-2.5 ${getSettingHighlightClass("appearance-custom-fonts")}`}
+                      >
                         <div className="flex items-center justify-between">
                           <div>
                             <label className="text-xs font-semibold text-foreground">{t("settings.customFonts")}</label>
@@ -1683,16 +3325,19 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Layout Density */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.layoutGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-interface-scale"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-interface-scale")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.interfaceScale")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfaceScaleDesc")}</p>
                       </div>
                       <Select value={String(settings.interfaceScale || 100)} onValueChange={(v) => updateSetting("interfaceScale", Number(v))}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1706,13 +3351,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-editor-width"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-width")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorWidth")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.editorWidthDesc")}</p>
                       </div>
                       <Select value={settings.editorWidth} onValueChange={(v) => updateSetting("editorWidth", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1723,13 +3371,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-line-height"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-line-height")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.lineHeight")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.lineHeightDesc")}</p>
                       </div>
                       <Select value={settings.lineHeight} onValueChange={(v) => updateSetting("lineHeight", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1740,13 +3391,16 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-sidebar-density"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-sidebar-density")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.sidebarDensity")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.sidebarDensityDesc")}</p>
                       </div>
                       <Select value={settings.sidebarDensity} onValueChange={(v) => updateSetting("sidebarDensity", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1756,7 +3410,10 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-show-guide-lines"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-show-guide-lines")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showGuideLines")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showGuideLinesDesc")}</p>
@@ -1765,17 +3422,20 @@ export default function SettingsTabView({
                         data-testid="sidebar-guide-lines-switch"
                         checked={settings.showGuideLines}
                         onCheckedChange={(v) => updateSetting("showGuideLines", v)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="appearance-app-layout"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-app-layout")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.appLayout")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.appLayoutDesc")}</p>
                       </div>
                       <Select value={settings.appLayout || "default"} onValueChange={(v) => updateSetting("appLayout", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1791,60 +3451,81 @@ export default function SettingsTabView({
               {/* 3. EDITOR */}
               {safeActiveCategory === "editor" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.writingBehaviorGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="editor-auto-save"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("editor-auto-save")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.autoSave")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.autoSaveDesc")}</p>
                       </div>
-                      <Switch checked={settings.autoSave} onCheckedChange={(v) => updateSetting("autoSave", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.autoSave} onCheckedChange={(v) => updateSetting("autoSave", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-show-toolbar"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-show-toolbar")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showToolbar")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showToolbarDesc")}</p>
                       </div>
-                      <Switch checked={settings.showToolbar !== false} onCheckedChange={(v) => updateSetting("showToolbar", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.showToolbar !== false} onCheckedChange={(v) => updateSetting("showToolbar", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-toggle-heading"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-toggle-heading")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.toggleHeading")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.toggleHeadingDesc")}</p>
                       </div>
-                      <Switch checked={(settings as any).toggleHeading !== false} onCheckedChange={(v) => updateSetting("toggleHeading" as any, v)} className="scale-85 origin-right cursor-pointer" />
+                      <Switch checked={(settings as any).toggleHeading !== false} onCheckedChange={(v) => updateSetting("toggleHeading" as any, v)} className="cursor-pointer" />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-show-word-count"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-show-word-count")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showWordCount")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showWordCountDesc")}</p>
                       </div>
-                      <Switch checked={settings.showWordCount} onCheckedChange={(v) => updateSetting("showWordCount", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.showWordCount} onCheckedChange={(v) => updateSetting("showWordCount", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-spell-check"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-spell-check")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.spellCheckSetting")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.spellCheckSettingDesc")}</p>
                       </div>
-                      <Switch checked={settings.spellCheck !== false} onCheckedChange={(v) => updateSetting("spellCheck", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.spellCheck !== false} onCheckedChange={(v) => updateSetting("spellCheck", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-wrong-language-suggestion"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-wrong-language-suggestion")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.wrongLanguageSuggestion")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.wrongLanguageSuggestionDesc")}</p>
                       </div>
-                      <Switch checked={settings.wrongLanguageSuggestion !== false} onCheckedChange={(v) => updateSetting("wrongLanguageSuggestion", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.wrongLanguageSuggestion !== false} onCheckedChange={(v) => updateSetting("wrongLanguageSuggestion", v)} />
                     </div>
 
                     {isElectronDesktop && (
                       <>
-                        <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                        <div
+                          data-setting-id="editor-global-fix-language"
+                          className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-global-fix-language")}`}
+                        >
                           <div>
                             <label className="text-xs font-semibold text-foreground">{t("settings.globalFixLanguage")}</label>
                             <p className="text-xs text-muted-foreground mt-0.5">{t("settings.globalFixLanguageDesc")}</p>
@@ -1856,13 +3537,16 @@ export default function SettingsTabView({
                             data-testid="global-fix-language-switch"
                             checked={settings.globalFixLanguage !== false}
                             onCheckedChange={(v) => updateSetting("globalFixLanguage", v)}
-                            className="scale-85 origin-right"
+                           
                           />
                         </div>
 
                         {settings.globalFixLanguage !== false &&
                           globalFixLanguageStatus?.backgroundHelperSupported && (
-                            <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                            <div
+                              data-setting-id="editor-background-fix-language-helper"
+                              className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-background-fix-language-helper")}`}
+                            >
                               <div>
                                 <label className="text-xs font-semibold text-foreground">
                                   {t("settings.backgroundFixLanguageHelper")}
@@ -1875,12 +3559,15 @@ export default function SettingsTabView({
                                 data-testid="background-fix-language-helper-switch"
                                 checked={settings.backgroundFixLanguageHelper !== false}
                                 onCheckedChange={(v) => updateSetting("backgroundFixLanguageHelper", v)}
-                                className="scale-85 origin-right"
+                               
                               />
                             </div>
                           )}
 
-                        <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                        <div
+                          data-setting-id="editor-fix-language-switch-keyboard"
+                          className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-fix-language-switch-keyboard")}`}
+                        >
                           <div>
                             <label className="text-xs font-semibold text-foreground">{t("settings.fixLanguageSwitchKeyboard")}</label>
                             <p className="text-xs text-muted-foreground mt-0.5">{t("settings.fixLanguageSwitchKeyboardDesc")}</p>
@@ -1889,59 +3576,77 @@ export default function SettingsTabView({
                             data-testid="fix-language-switch-keyboard-switch"
                             checked={settings.fixLanguageSwitchKeyboard !== false}
                             onCheckedChange={(v) => updateSetting("fixLanguageSwitchKeyboard", v)}
-                            className="scale-85 origin-right"
+                           
                           />
                         </div>
                       </>
                     )}
                   </div>
 
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.formattingHelpersGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="editor-auto-pair-brackets"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("editor-auto-pair-brackets")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.autoPairBrackets")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.autoPairBracketsHint")}</p>
                       </div>
-                      <Switch checked={settings.autoPairBrackets} onCheckedChange={(v) => updateSetting("autoPairBrackets", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.autoPairBrackets} onCheckedChange={(v) => updateSetting("autoPairBrackets", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-slash-commands"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-slash-commands")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.enableSlashCommands")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.enableSlashCommandsDesc")}</p>
                       </div>
-                      <Switch checked={settings.enableSlashCommand !== false} onCheckedChange={(v) => updateSetting("enableSlashCommand", v)} className="scale-85 origin-right cursor-pointer" />
+                      <Switch checked={settings.enableSlashCommand !== false} onCheckedChange={(v) => updateSetting("enableSlashCommand", v)} className="cursor-pointer" />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-code-line-numbers"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-code-line-numbers")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showCodeLineNumbers")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showCodeLineNumbersHint")}</p>
                       </div>
-                      <Switch checked={settings.showCodeLineNumbers} onCheckedChange={(v) => updateSetting("showCodeLineNumbers", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.showCodeLineNumbers} onCheckedChange={(v) => updateSetting("showCodeLineNumbers", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-code-indent-guides"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-code-indent-guides")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showCodeIndentGuides")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showCodeIndentGuidesHint")}</p>
                       </div>
-                      <Switch checked={settings.showCodeIndentGuides !== false} onCheckedChange={(v) => updateSetting("showCodeIndentGuides", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.showCodeIndentGuides !== false} onCheckedChange={(v) => updateSetting("showCodeIndentGuides", v)} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="editor-highlight-inline-code"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-highlight-inline-code")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.highlightInlineCode")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.highlightInlineCodeDesc")}</p>
                       </div>
-                      <Switch checked={settings.highlightInlineCode} onCheckedChange={(v) => updateSetting("highlightInlineCode", v)} className="scale-85 origin-right" />
+                      <Switch checked={settings.highlightInlineCode} onCheckedChange={(v) => updateSetting("highlightInlineCode", v)} />
                     </div>
                   </div>
 
                   {/* Custom Toolbar */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div
+                    data-setting-id="editor-custom-toolbar"
+                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("editor-custom-toolbar")}`}
+                  >
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.customToolbar")}</h3>
@@ -1958,7 +3663,7 @@ export default function SettingsTabView({
                             description: t("settings.resetToolbarDefaultsDesc"),
                           });
                         }}
-                        className="h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-[10px] transition-colors cursor-pointer border border-border/40"
+                        className="h-9 flex items-center gap-1.5 px-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 rounded-lg transition-colors cursor-pointer border border-border/40"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         <span>{t("settings.resetToolbarDefaults")}</span>
@@ -2209,33 +3914,40 @@ export default function SettingsTabView({
               )}
               {safeActiveCategory === "files" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.fileCreationGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="files-default-extension"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("files-default-extension")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.defaultExtension")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.defaultExtensionDesc")}</p>
                       </div>
                       <Select value={settings.defaultExtension} onValueChange={(v) => updateSetting("defaultExtension", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="md">{t("settings.extMd")}</SelectItem>
                           <SelectItem value="txt">{t("settings.optTxtPlain")}</SelectItem>
                           <SelectItem value="html">{t("settings.extHtml")}</SelectItem>
+                          <SelectItem value="canvas">{t("settings.extCanvas")}</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="files-new-file-pattern"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("files-new-file-pattern")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.newFilePattern")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.newFilePatternDesc")}</p>
                       </div>
                       <Select value={settings.newFilePattern} onValueChange={(v) => updateSetting("newFilePattern", v as any)}>
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2250,7 +3962,10 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="files-auto-folder-icons"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("files-auto-folder-icons")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.autoFolderIcons")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.autoFolderIconsDesc")}</p>
@@ -2258,16 +3973,19 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.autoFolderIcons !== false}
                         onCheckedChange={(checked) => updateSetting("autoFolderIcons", checked)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
                   </div>
 
                   {/* File Display Settings */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.fileDisplayGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="files-show-extensions"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("files-show-extensions")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.showFileExtensions")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showFileExtensionsDesc")}</p>
@@ -2276,16 +3994,19 @@ export default function SettingsTabView({
                         data-testid="show-file-extensions-switch"
                         checked={settings.showFileExtensions !== false}
                         onCheckedChange={(checked) => updateSetting("showFileExtensions", checked)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
                   </div>
 
                   {/* Trash & Deletion Settings */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("trash.title")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="files-trash-retention"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("files-trash-retention")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("trash.trashRetention")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("trash.trashRetentionDesc")}</p>
@@ -2294,7 +4015,7 @@ export default function SettingsTabView({
                         value={String(settings.trashRetentionDays ?? 30)}
                         onValueChange={(v) => updateSetting("trashRetentionDays", Number(v))}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2308,7 +4029,10 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="files-confirm-before-delete"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("files-confirm-before-delete")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.confirmBeforeDelete")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.confirmBeforeDeleteDesc")}</p>
@@ -2316,7 +4040,7 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.confirmBeforeDelete}
                         onCheckedChange={(v) => updateSetting("confirmBeforeDelete", v)}
-                        className="scale-85 origin-right"
+                       
                       />
                     </div>
                   </div>
@@ -2326,18 +4050,24 @@ export default function SettingsTabView({
               {/* 5. MARKDOWN */}
               {safeActiveCategory === "markdown" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.syntaxGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="markdown-gfm"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("markdown-gfm")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">GitHub Flavored Markdown (GFM)</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.gfmDesc")}</p>
                       </div>
-                      <Switch checked={true} disabled className="scale-85 origin-right" />
+                      <Switch checked={true} disabled />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="markdown-smart-typography"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("markdown-smart-typography")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.smartTypo")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.smartTypoDesc")}</p>
@@ -2345,11 +4075,14 @@ export default function SettingsTabView({
                       <Switch
                         checked={settings.smartTypography !== false}
                         onCheckedChange={(val) => updateSetting("smartTypography", val)}
-                        className="scale-85 origin-right cursor-pointer shrink-0"
+                        className="cursor-pointer shrink-0"
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
+                    <div
+                      data-setting-id="markdown-live-preview"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("markdown-live-preview")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.readingModeLivePreview")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.readingModeLivePreviewDesc")}</p>
@@ -2358,7 +4091,7 @@ export default function SettingsTabView({
                         data-testid="markdown-reading-mode-live-preview-switch"
                         checked={settings.readingModeLivePreview === true}
                         onCheckedChange={(val) => updateSetting("readingModeLivePreview", val)}
-                        className="scale-85 origin-right cursor-pointer shrink-0"
+                        className="cursor-pointer shrink-0"
                       />
                     </div>
                   </div>
@@ -2368,11 +4101,14 @@ export default function SettingsTabView({
               {/* 6. TEMPLATES */}
               {safeActiveCategory === "templates" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.templatesGroup")}</h3>
 
                     {/* Markdown (.md) */}
-                    <div className="flex items-center justify-between gap-4 py-2 border-b border-border/40">
+                    <div
+                      data-setting-id="templates-md"
+                      className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-md")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateMdTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateMdDesc")}</p>
@@ -2384,7 +4120,7 @@ export default function SettingsTabView({
                           updateSetting("defaultNoteTemplate", val as any);
                         }}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2408,7 +4144,10 @@ export default function SettingsTabView({
                     </div>
 
                     {/* Plain Text (.txt) */}
-                    <div className="flex items-center justify-between gap-4 py-2 border-b border-border/40">
+                    <div
+                      data-setting-id="templates-txt"
+                      className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-txt")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateTxtTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateTxtDesc")}</p>
@@ -2417,7 +4156,7 @@ export default function SettingsTabView({
                         value={settings.defaultTemplateTxt || "blank"}
                         onValueChange={(val) => updateSetting("defaultTemplateTxt", val as any)}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2439,7 +4178,10 @@ export default function SettingsTabView({
                     </div>
 
                     {/* HTML (.html) */}
-                    <div className="flex items-center justify-between gap-4 py-2">
+                    <div
+                      data-setting-id="templates-html"
+                      className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-html")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateHtmlTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateHtmlDesc")}</p>
@@ -2448,7 +4190,7 @@ export default function SettingsTabView({
                         value={settings.defaultTemplateHtml || "blank"}
                         onValueChange={(val) => updateSetting("defaultTemplateHtml", val as any)}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2468,6 +4210,40 @@ export default function SettingsTabView({
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {/* Canvas (.canvas) */}
+                    <div
+                      data-setting-id="templates-canvas"
+                      className={`flex items-center justify-between gap-4 py-2 ${getSettingHighlightClass("templates-canvas")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.templateCanvasTitle")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateCanvasDesc")}</p>
+                      </div>
+                      <Select
+                        value={settings.defaultTemplateCanvas || "blank"}
+                        onValueChange={(val) => updateSetting("defaultTemplateCanvas", val as any)}
+                      >
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="blank">{t("settings.optCanvasBlank")}</SelectItem>
+                          <SelectItem value="canvas-mindmap">{t("settings.optCanvasMindmap")}</SelectItem>
+                          <SelectItem value="canvas-kanban">{t("settings.optCanvasKanban")}</SelectItem>
+                          <SelectItem value="canvas-flowchart">{t("settings.optCanvasFlowchart")}</SelectItem>
+                          <SelectItem value="canvas-study">{t("settings.optCanvasStudy")}</SelectItem>
+                          <SelectItem value="canvas-decision-tree">{t("settings.optCanvasDecisionTree")}</SelectItem>
+                          <SelectItem value="canvas-system-arch">{t("settings.optCanvasSystemArch")}</SelectItem>
+                          <SelectItem value="canvas-user-flow">{t("settings.optCanvasUserFlow")}</SelectItem>
+                          <SelectItem value="canvas-swot">{t("settings.optCanvasSwot")}</SelectItem>
+                          <SelectItem value="canvas-retro">{t("settings.optCanvasRetro")}</SelectItem>
+                          <SelectItem value="canvas-roadmap">{t("settings.optCanvasRoadmap")}</SelectItem>
+                          <SelectItem value="canvas-er-diagram">{t("settings.optCanvasErDiagram")}</SelectItem>
+                          <SelectItem value="canvas-weekly-planner">{t("settings.optCanvasWeeklyPlanner")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2476,11 +4252,14 @@ export default function SettingsTabView({
               {safeActiveCategory === "ai" && (
                 <div className="space-y-6">
                   {/* Active AI Provider Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       {t("settings.aiProviderGroup")}
                     </h3>
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="ai-provider"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-provider")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.aiProviderLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiProviderDesc")}</p>
@@ -2489,7 +4268,7 @@ export default function SettingsTabView({
                         value={settings.aiProvider || "gemini"}
                         onValueChange={(val) => updateSetting("aiProvider", val as "gemini" | "ollama")}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2500,7 +4279,10 @@ export default function SettingsTabView({
                     </div>
 
                     {(settings.aiProvider || "gemini") === "gemini" && (
-                      <div className="flex items-center justify-between gap-4 pt-3 border-t border-border/40">
+                      <div
+                        data-setting-id="ai-auto-fallback"
+                        className={`flex items-center justify-between gap-4 pt-3 border-t border-border/40 ${getSettingHighlightClass("ai-auto-fallback")}`}
+                      >
                         <div>
                           <label className="text-xs font-semibold text-foreground">{t("settings.aiAutoFallbackLabel")}</label>
                           <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiAutoFallbackDesc")}</p>
@@ -2509,13 +4291,16 @@ export default function SettingsTabView({
                           data-testid="ai-auto-fallback-switch"
                           checked={settings.autoFallbackToOllama !== false}
                           onCheckedChange={(val) => updateSetting("autoFallbackToOllama", val)}
-                          className="scale-85 origin-right cursor-pointer shrink-0"
+                          className="cursor-pointer shrink-0"
                         />
                       </div>
                     )}
                   </div>
 
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div
+                    data-setting-id="ai-gemini-api-key"
+                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-gemini-api-key")}`}
+                  >
                     <div className="flex items-center justify-between">
                       <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                         <Key className="h-3.5 w-3.5 text-primary" />
@@ -2543,19 +4328,19 @@ export default function SettingsTabView({
                         placeholder="AIzaSy..."
                         value={settings.geminiApiKey}
                         onChange={(e) => updateSetting("geminiApiKey", e.target.value)}
-                        className="w-full rounded-2xl border border-border/80 bg-background px-4 py-2.5 text-sm font-mono text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-10"
+                        className="h-9 w-full rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] font-mono text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-9"
                       />
                       <button
                         type="button"
                         onClick={() => setShowApiKey(!showApiKey)}
-                        className="absolute right-3 text-muted-foreground hover:text-foreground p-1 transition-colors cursor-pointer"
+                        className="absolute right-2.5 text-muted-foreground hover:text-foreground p-1 transition-colors cursor-pointer"
                       >
-                        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                       </button>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.aiModelGroup")}</h3>
                       <div className="flex items-center gap-2">
@@ -2581,7 +4366,10 @@ export default function SettingsTabView({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="ai-gemini-model"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-gemini-model")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.aiModelLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiModelDesc")}</p>
@@ -2590,7 +4378,7 @@ export default function SettingsTabView({
                         value={settings.aiModel || "auto"}
                         onValueChange={(val) => updateSetting("aiModel", val)}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-72 w-auto min-w-[var(--radix-select-trigger-width)]">
@@ -2610,7 +4398,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Ollama (Local AI) Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         {t("settings.ollamaGroup")}
@@ -2637,7 +4425,10 @@ export default function SettingsTabView({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="ai-ollama-model"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-ollama-model")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.ollamaModelLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.ollamaModelDesc")}</p>
@@ -2652,7 +4443,7 @@ export default function SettingsTabView({
                         }
                         onValueChange={(val) => updateSetting("ollamaModel", val)}
                       >
-                        <SelectTrigger className="w-56 h-10 text-xs font-medium">
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-72 w-auto min-w-[var(--radix-select-trigger-width)]">
@@ -2671,7 +4462,10 @@ export default function SettingsTabView({
                       </Select>
                     </div>
 
-                    <div className="space-y-2">
+                    <div
+                      data-setting-id="ai-ollama-server-url"
+                      className={`space-y-2 ${getSettingHighlightClass("ai-ollama-server-url")}`}
+                    >
                       <div>
                         <label className="text-xs font-semibold text-foreground">{t("settings.ollamaServerUrl")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.ollamaServerUrlDesc")}</p>
@@ -2686,13 +4480,16 @@ export default function SettingsTabView({
                           updateSetting("ollamaBaseUrl", trimmed);
                           void loadOllamaModels(trimmed);
                         }}
-                        className="w-full rounded-2xl border border-border/80 bg-background px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none"
+                        className="h-9 w-full rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none"
                       />
                     </div>
                   </div>
 
                   {/* One-Click Model Setup Card (Standalone, no nested card) */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div
+                    data-setting-id="ai-ollama-quick-install"
+                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-ollama-quick-install")}`}
+                  >
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         {t("settings.ollamaQuickInstallLabel")}
@@ -2816,15 +4613,20 @@ export default function SettingsTabView({
               )}
 
               {/* 8. SHORTCUTS */}
-              {safeActiveCategory === "shortcuts" && <ShortcutsSection />}
+              {safeActiveCategory === "shortcuts" && (
+                <ShortcutsSection highlightedSettingId={highlightedSettingId} />
+              )}
 
               {/* 9. STORAGE */}
               {safeActiveCategory === "storage" && (
                 <div className="space-y-6">
                   {/* Local Storage Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.storageGroup")}</h3>
-                    <div className="flex items-center justify-between">
+                    <div
+                      data-setting-id="storage-local"
+                      className={`flex items-center justify-between ${getSettingHighlightClass("storage-local")}`}
+                    >
                       <div>
                         <div className="text-xs font-semibold text-foreground">{t("settings.localStorageLabel")}</div>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.localStorageDesc")}</p>
@@ -2855,15 +4657,18 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Google Drive Cloud Storage Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.cloudSyncGroup")}</h3>
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-muted/80 border border-border/60 flex items-center justify-center shrink-0">
-                          <GoogleDriveIcon className="h-6 w-6" />
+                    <div
+                      data-setting-id="storage-google-drive"
+                      className={`flex items-center justify-between gap-3 ${getSettingHighlightClass("storage-google-drive")}`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-2 rounded-xl bg-muted/80 border border-border/60 flex items-center justify-center shrink-0">
+                          <GoogleDriveIcon className="h-5 w-5" />
                         </div>
                         <div>
-                          <div className="text-sm font-bold text-foreground">Google Drive</div>
+                          <div className="text-xs font-bold text-foreground">Google Drive</div>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {t("settings.gdriveDesc")}
                           </p>
@@ -2989,7 +4794,10 @@ export default function SettingsTabView({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-4 pt-1">
+                        <div
+                          data-setting-id="storage-cloud-sync-active"
+                          className={`flex items-center justify-between gap-4 pt-1 ${getSettingHighlightClass("storage-cloud-sync-active")}`}
+                        >
                           <div>
                             <label className="text-xs font-semibold text-foreground">{t("settings.cloudSyncActive")}</label>
                             <p className="text-xs text-muted-foreground mt-0.5">{t("settings.cloudSyncActiveDesc")}</p>
@@ -3001,7 +4809,7 @@ export default function SettingsTabView({
                               updateSetting("storageMode", mode);
                               if (v) triggerSync(notes, onNotesUpdated, folderPaths);
                             }}
-                            className="scale-85 origin-right cursor-pointer"
+                            className="cursor-pointer"
                           />
                         </div>
 
@@ -3098,10 +4906,13 @@ export default function SettingsTabView({
               {/* 10. BACKUP */}
               {safeActiveCategory === "backup" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.backupGroup")}</h3>
 
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="backup-export-notes"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("backup-export-notes")}`}
+                    >
                       <div>
                         <div className="text-xs font-semibold text-foreground">{t("settings.exportNotes")}</div>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.exportNotesDesc")}</p>
@@ -3110,7 +4921,7 @@ export default function SettingsTabView({
                         type="button"
                         disabled={isExportingBackup || !notes || notes.length === 0}
                         onClick={handleExportBackup}
-                        className="w-48 h-10 px-3 rounded-xl border border-input bg-card hover:bg-muted text-foreground text-xs font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                        className="w-48 h-9 px-3.5 rounded-xl border border-input bg-card hover:bg-muted text-foreground text-xs font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                       >
                         {isExportingBackup ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
@@ -3129,14 +4940,17 @@ export default function SettingsTabView({
               {/* 11. PRIVACY */}
               {safeActiveCategory === "privacy" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.privacyGroup")}</h3>
-                    <div className="flex items-center justify-between gap-4">
+                    <div
+                      data-setting-id="privacy-local-processing"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("privacy-local-processing")}`}
+                    >
                       <div>
                         <div className="text-xs font-semibold text-foreground">{t("settings.localProcessing")}</div>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.localProcessingDesc")}</p>
                       </div>
-                      <Switch checked={true} disabled className="scale-85 origin-right" />
+                      <Switch checked={true} disabled />
                     </div>
                   </div>
                 </div>
@@ -3148,20 +4962,26 @@ export default function SettingsTabView({
                   onOpenWebTab={onOpenWebTab}
                   onOpenWhatsNew={onOpenWhatsNew}
                   appUpdate={appUpdate}
+                  highlightedSettingId={highlightedSettingId}
                 />
+              )}
+                </>
               )}
             </div>
 
             {/* Bottom Sticky Action Bar (Matching Screenshot) */}
-            <div className="px-8 py-4 border-t border-border/50 bg-card/80 backdrop-blur-sm flex items-center justify-between shrink-0">
+            <div
+              data-settings-footer="true"
+              className="px-4 sm:px-5 py-2.5 border-t border-border/50 bg-card/80 backdrop-blur-sm flex items-center justify-between shrink-0"
+            >
               <button
                 type="button"
                 onClick={handleReset}
-                className="h-10 px-5 rounded-xl border border-border/60 hover:bg-foreground/5 text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 text-muted-foreground hover:text-foreground active:scale-95"
+                className="h-9 px-4 rounded-xl border border-border/60 hover:bg-foreground/5 text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 text-muted-foreground hover:text-foreground active:scale-95"
               >
                 {(() => {
                   const ResetIcon = getToolbarIcon("rotateCcw", pack);
-                  return <ResetIcon className="h-4 w-4" />;
+                  return <ResetIcon className="h-3.5 w-3.5" />;
                 })()}
                 <span>{t("settings.resetDefaults")}</span>
               </button>
@@ -3169,12 +4989,12 @@ export default function SettingsTabView({
               <button
                 type="button"
                 onClick={handleSave}
-                className="h-10 px-6 rounded-xl bg-primary text-primary-foreground font-semibold text-xs shadow-sm hover:bg-primary/90 active:scale-95 transition-all cursor-pointer flex items-center gap-2"
+                className="h-9 px-5 rounded-xl bg-primary text-primary-foreground font-semibold text-xs shadow-sm hover:bg-primary/90 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
               >
                 {savedSuccess ? (
                   (() => {
                     const CheckIcon = getToolbarIcon("check", pack);
-                    return <CheckIcon className="h-4 w-4" />;
+                    return <CheckIcon className="h-3.5 w-3.5" />;
                   })()
                 ) : null}
                 <span>{savedSuccess ? t("settings.savedSuccess") : t("settings.saveChanges")}</span>
@@ -3194,6 +5014,28 @@ export default function SettingsTabView({
         onChange={handleFontFileUpload}
       />
 
+      {/* Editor Background Image File Input */}
+      <input
+        ref={bgImageFileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/bmp,image/avif,image/*"
+        className="hidden"
+        style={{ display: "none" }}
+        onChange={handleEditorBgFileUpload}
+      />
+
+      {/* Workspace Image Picker for Editor Background */}
+      <WorkspaceImagePickerDialog
+        isOpen={bgWorkspacePickerOpen}
+        onClose={() => setBgWorkspacePickerOpen(false)}
+        notes={notes}
+        currentNote={null}
+        rootDirHandle={getEditorBackgroundWorkspaceHandle()}
+        onSelectImage={(targetNote, relPath, blobUrl) => {
+          void handleSelectWorkspaceBgImage(targetNote, relPath, blobUrl);
+        }}
+      />
+
       {/* Rename Font Dialog */}
       <Dialog open={Boolean(fontToRename)} onOpenChange={(open) => !open && setFontToRename(null)}>
         <DialogContent className="sm:max-w-md rounded-2xl">
@@ -3204,7 +5046,7 @@ export default function SettingsTabView({
             </DialogDescription>
           </DialogHeader>
           <div className="py-1">
-            <label htmlFor="settings-tab-rename-font-name" className="mb-2 block text-sm font-medium text-foreground">
+            <label htmlFor="settings-tab-rename-font-name" className="mb-1.5 block text-xs font-medium text-foreground">
               {t("sidebar.fileNameLabel")}
             </label>
             <input
@@ -3219,7 +5061,7 @@ export default function SettingsTabView({
                   void handleConfirmFontRename();
                 }
               }}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+              className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
               autoFocus
             />
           </div>

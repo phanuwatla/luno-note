@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, memo } from "react";
 import { Minus, Square, Copy, X } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   AlertDialog,
@@ -160,17 +160,11 @@ function WindowControls() {
 
   if (!isDesktopEnv) return null;
 
-  const getCleanLabel = (key: string, fallback: string) => {
-    const val = t(key);
-    if (!val || val === key || val.includes(".")) return fallback;
-    return val;
-  };
-
-  const minimizeLabel = getCleanLabel("window.minimize", "Minimize");
+  const minimizeLabel = t("window.minimize");
   const maximizeLabel = isMaximized
-    ? getCleanLabel("window.restore", "Restore")
-    : getCleanLabel("window.maximize", "Maximize");
-  const closeLabel = getCleanLabel("window.close", "Close");
+    ? t("window.restore")
+    : t("window.maximize");
+  const closeLabel = t("window.close");
 
   const noDragStyle: React.CSSProperties = {
     WebkitAppRegion: "no-drag",
@@ -178,7 +172,6 @@ function WindowControls() {
   } as React.CSSProperties;
 
   return (
-    <TooltipProvider delayDuration={300}>
       <div
         className="relative flex items-center gap-1 shrink-0 select-none border-l border-border/40 px-1.5 z-30"
         style={noDragStyle}
@@ -250,7 +243,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapLeft")}
                       onClick={() => handleSnap(0, 0, 0.5, 1)}
-                      className="flex-1 h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="flex-1 h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -264,7 +257,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapRight")}
                       onClick={() => handleSnap(0.5, 0, 0.5, 1)}
-                      className="flex-1 h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="flex-1 h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -281,7 +274,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapLeftWide")}
                       onClick={() => handleSnap(0, 0, 0.67, 1)}
-                      className="w-[62%] h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-[62%] h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -295,7 +288,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapRightNarrow")}
                       onClick={() => handleSnap(0.67, 0, 0.33, 1)}
-                      className="w-[38%] h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-[38%] h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -312,7 +305,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapLeft")}
                       onClick={() => handleSnap(0, 0, 0.5, 1)}
-                      className="flex-1 h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="flex-1 h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -327,7 +320,7 @@ function WindowControls() {
                         type="button"
                         aria-label={t("window.snapTopRight")}
                         onClick={() => handleSnap(0.5, 0, 0.5, 0.5)}
-                        className="w-full flex-1 rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                        className="w-full flex-1 rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                       />
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -341,7 +334,7 @@ function WindowControls() {
                         type="button"
                         aria-label={t("window.snapBottomRight")}
                         onClick={() => handleSnap(0.5, 0.5, 0.5, 0.5)}
-                        className="w-full flex-1 rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                        className="w-full flex-1 rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                       />
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -359,7 +352,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapTopLeft")}
                       onClick={() => handleSnap(0, 0, 0.5, 0.5)}
-                      className="w-full h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-full h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -373,7 +366,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapTopRight")}
                       onClick={() => handleSnap(0.5, 0, 0.5, 0.5)}
-                      className="w-full h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-full h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -387,7 +380,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapBottomLeft")}
                       onClick={() => handleSnap(0, 0.5, 0.5, 0.5)}
-                      className="w-full h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-full h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -401,7 +394,7 @@ function WindowControls() {
                       type="button"
                       aria-label={t("window.snapBottomRight")}
                       onClick={() => handleSnap(0.5, 0.5, 0.5, 0.5)}
-                      className="w-full h-full rounded-[4px] border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
+                      className="w-full h-full rounded-sm border border-muted-foreground/30 bg-muted-foreground/15 hover:bg-primary hover:border-primary transition-all duration-150 cursor-pointer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="text-[11px] px-2 py-0.5 z-[70]">
@@ -421,7 +414,7 @@ function WindowControls() {
               onClick={handleClose}
               style={noDragStyle}
               aria-label={closeLabel}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-500 hover:text-white dark:hover:bg-red-600 transition-all duration-150 active:scale-95 cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-all duration-150 active:scale-95 cursor-pointer"
             >
               <X className="h-3.5 w-3.5 pointer-events-none" />
               <span className="sr-only">{closeLabel}</span>
@@ -451,7 +444,6 @@ function WindowControls() {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </TooltipProvider>
   );
 }
 

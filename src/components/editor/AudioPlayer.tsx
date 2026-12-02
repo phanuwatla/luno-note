@@ -18,7 +18,7 @@ import {
   FileText,
   Folder,
 } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -277,12 +277,11 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const bufferedPercent = duration > 0 ? (bufferedEnd / duration) * 100 : 0;
 
   return (
-    <TooltipProvider delayDuration={200}>
       <ContextMenu>
         <ContextMenuTrigger asChild onContextMenu={(e) => e.stopPropagation()}>
           <div
             data-audio-player="true"
-            className={`flex items-center rounded-xl border border-border/80 bg-background dark:bg-card text-foreground dark:text-white transition-colors overflow-hidden px-3 py-1.5 gap-2 sm:gap-2.5 shadow-sm w-full select-none ${
+            className={`flex items-center rounded-xl border border-border/80 bg-card text-card-foreground transition-colors px-3 py-1.5 gap-2 sm:gap-2.5 shadow-sm w-full select-none ${
               selected
                 ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
                 : ""
@@ -296,7 +295,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                 <button
                   type="button"
                   onClick={togglePlay}
-                  className="h-7 w-7 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 focus:outline-none focus-visible:outline-none"
+                  className="h-7 w-7 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   {isPlaying ? (
                     <Pause className="h-3.5 w-3.5 fill-current" />
@@ -317,7 +316,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                   <button
                     type="button"
                     onClick={toggleMute}
-                    className="h-7 w-7 rounded-md text-muted-foreground hover:text-primary dark:text-zinc-300 dark:hover:text-primary flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:outline-none focus:text-primary"
+                    className="h-7 w-7 rounded-md text-muted-foreground hover:text-primary flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:text-primary"
                   >
                     {isMuted || volume === 0 ? (
                       <VolumeX className="h-4 w-4" />
@@ -342,8 +341,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             </div>
 
             {/* Time Display (Interface Font) */}
-            <div className="tabular-nums text-muted-foreground dark:text-zinc-300 shrink-0 select-none text-[11px] flex items-center">
-              <span className="text-foreground dark:text-white font-medium">{formatTime(currentTime)}</span>
+            <div className="tabular-nums text-muted-foreground shrink-0 select-none text-[11px] flex items-center">
+              <span className="text-foreground font-medium">{formatTime(currentTime)}</span>
               <span className="mx-0.5 opacity-50">/</span>
               <span>{formatTime(duration)}</span>
             </div>
@@ -371,7 +370,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               {/* Hover Timestamp Tooltip */}
               {hoverTime !== null && hoverPosition !== null && (
                 <div
-                  className="absolute bottom-5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-popover text-popover-foreground border border-border dark:bg-zinc-900 dark:text-white dark:border-zinc-800 text-[10px] font-medium shadow-md pointer-events-none tabular-nums"
+                  className="absolute bottom-5 z-10 -translate-x-1/2 px-1.5 py-0.5 rounded bg-popover text-popover-foreground border border-border text-[10px] font-medium shadow-md pointer-events-none tabular-nums"
                   style={{ left: `${hoverPosition}px` }}
                 >
                   {formatTime(hoverTime)}
@@ -379,10 +378,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               )}
 
               {/* Progress Background Track */}
-              <div className="relative w-full rounded-full bg-muted-foreground/20 dark:bg-white/20 overflow-hidden transition-all duration-150 h-1 group-hover/bar:h-1.5">
+              <div className="relative w-full rounded-full bg-muted-foreground/20 overflow-hidden transition-all duration-150 h-1 group-hover/bar:h-1.5">
                 {/* Buffered Progress */}
                 <div
-                  className="absolute left-0 top-0 bottom-0 bg-muted-foreground/35 dark:bg-white/30 transition-all"
+                  className="absolute left-0 top-0 bottom-0 bg-muted-foreground/35 transition-all"
                   style={{ width: `${bufferedPercent}%` }}
                 />
                 {/* Played Progress */}
@@ -394,7 +393,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
               {/* Scrubber Head Thumb */}
               <div
-                className="absolute rounded-full bg-primary border-2 border-background dark:border-card shadow-md scale-0 group-hover/bar:scale-100 transition-transform duration-150 h-2.5 w-2.5 -ml-1"
+                className="absolute rounded-full bg-primary border-2 border-card shadow-md scale-0 group-hover/bar:scale-100 transition-transform duration-150 h-2.5 w-2.5 -ml-1"
                 style={{ left: `${progressPercent}%` }}
               />
             </div>
@@ -407,10 +406,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                   <button
                     type="button"
                     onClick={handleSpeedChange}
-                    className={`h-7 px-1.5 text-[11px] font-semibold transition-colors cursor-pointer rounded-md focus:outline-none focus-visible:outline-none ${
+                    className={`h-7 px-1.5 text-[11px] font-semibold transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       playbackRate !== 1
                         ? "text-primary hover:text-primary"
-                        : "text-muted-foreground hover:text-primary dark:text-zinc-300 dark:hover:text-primary"
+                        : "text-muted-foreground hover:text-primary"
                     }`}
                   >
                     {playbackRate}x
@@ -427,10 +426,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                   <button
                     type="button"
                     onClick={toggleLoop}
-                    className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:outline-none ${
+                    className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       isLooping
                         ? "text-primary hover:text-primary"
-                        : "text-muted-foreground hover:text-primary dark:text-zinc-300 dark:hover:text-primary"
+                        : "text-muted-foreground hover:text-primary"
                     }`}
                   >
                     <Repeat className="h-3.5 w-3.5" />
@@ -447,7 +446,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer text-muted-foreground hover:text-primary dark:text-zinc-300 dark:hover:text-primary focus:outline-none focus-visible:outline-none"
+                    className="h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <Download className="h-3.5 w-3.5" />
                   </button>
@@ -464,7 +463,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
                     <button
                       type="button"
                       onClick={onDelete}
-                      className="h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer text-muted-foreground hover:text-destructive hover:bg-destructive/10 focus:outline-none focus-visible:outline-none"
+                      className="h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer text-muted-foreground hover:text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -617,7 +616,6 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           )}
         </ContextMenuContent>
       </ContextMenu>
-    </TooltipProvider>
   );
 };
 

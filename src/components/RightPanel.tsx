@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getScrollBehavior } from "@/lib/motion";
+import { AppTabs } from "@/components/shared/AppTabs";
 import {
   X,
   Clock,
@@ -59,6 +60,9 @@ interface RightPanelProps {
   isPdf?: boolean;
   onExportFlattenedPdf?: () => void;
   onExportFormPdf?: () => void;
+  onExportCanvasPng?: () => void;
+  onExportCanvasSvg?: () => void;
+  onCopyCanvasJson?: () => void;
   onSelectNote?: (id: string) => void;
   imageDimensions?: { width: number; height: number } | null;
   fileSize?: number | null;
@@ -87,6 +91,9 @@ function RightPanelComponent({
   isPdf,
   onExportFlattenedPdf,
   onExportFormPdf,
+  onExportCanvasPng,
+  onExportCanvasSvg,
+  onCopyCanvasJson,
   onSelectNote,
   imageDimensions,
   fileSize,
@@ -604,63 +611,42 @@ function RightPanelComponent({
 
   return (
     <motion.aside
+      data-right-panel="true"
       initial={{ width: 0, opacity: 0 }}
-      animate={{ width: 280, opacity: 1 }}
+      animate={{ width: 268, opacity: 1 }}
       exit={{ width: 0, opacity: 0 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full w-[280px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
+      className="h-full w-[268px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
     >
       {/* Header Tabs (Outline / Properties / Backlinks) */}
-      <div className="flex h-11 items-center justify-between border-b border-border/50 px-4 pt-2 shrink-0">
-        <div className="flex items-center gap-4 text-xs font-semibold">
-          {!isNonTextMedia && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("outline")}
-              className={`relative pb-2.5 transition-colors ${
-                activeTab === "outline" ? "text-foreground font-bold" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t("rightPanel.outline")}
-              {activeTab === "outline" && (
-                <motion.div layoutId="rightPanelTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setActiveTab("properties")}
-            className={`relative pb-2.5 transition-colors ${
-              activeTab === "properties" ? "text-foreground font-bold" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("rightPanel.properties")}
-            {activeTab === "properties" && (
-              <motion.div layoutId="rightPanelTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("backlinks")}
-            className={`relative pb-2.5 transition-colors ${
-              activeTab === "backlinks" ? "text-foreground font-bold" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("rightPanel.backlinks")}
-            {activeTab === "backlinks" && (
-              <motion.div layoutId="rightPanelTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-        </div>
+      <div className="flex h-10 items-center justify-between border-b border-border/50 px-3.5 shrink-0">
+        <AppTabs
+          variant="underline"
+          size="md"
+          fit="content"
+          showBorder={false}
+          ariaLabel={t("rightPanel.properties")}
+          value={activeTab}
+          onValueChange={setActiveTab}
+          layoutId="rightPanelTab"
+          items={[
+            ...(!isNonTextMedia
+              ? [{ id: "outline" as const, label: t("rightPanel.outline") }]
+              : []),
+            { id: "properties" as const, label: t("rightPanel.properties") },
+            { id: "backlinks" as const, label: t("rightPanel.backlinks") },
+          ]}
+        />
 
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              aria-label={t("rightPanel.closePanel")}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
             >
-              {renderIcon("x", "h-3.5 w-3.5")}
+              {renderIcon("x", "h-4 w-4")}
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("rightPanel.closePanel")}</TooltipContent>
@@ -668,19 +654,19 @@ function RightPanelComponent({
       </div>
 
             {/* Scrollable Content Body */}
-            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-6 text-xs">
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
               {/* TAB 1: OUTLINE */}
               {activeTab === "outline" && (
-                <div className="space-y-2 luno-section-enter">
+                <div className="space-y-1.5 luno-section-enter">
                   {outlineItems.length > 0 ? (
                     outlineItems.map((item) => {
                       const levelPadding =
-                        item.level === "h1" ? "pl-0 font-semibold text-foreground text-xs" :
+                        item.level === "h1" ? "pl-1.5 font-semibold text-foreground text-xs" :
                         item.level === "h2" ? "pl-3 font-medium text-foreground/90 text-xs" :
-                        item.level === "h3" ? "pl-6 font-normal text-muted-foreground text-xs" :
-                        item.level === "h4" ? "pl-8 font-normal text-muted-foreground/90 text-xs" :
-                        item.level === "h5" ? "pl-10 font-normal text-muted-foreground/80 text-xs" :
-                        item.level === "h6" ? "pl-12 font-normal text-muted-foreground/70 text-xs" :
+                        item.level === "h3" ? "pl-5 font-normal text-muted-foreground text-xs" :
+                        item.level === "h4" ? "pl-6 font-normal text-muted-foreground/90 text-xs" :
+                        item.level === "h5" ? "pl-7 font-normal text-muted-foreground/80 text-xs" :
+                        item.level === "h6" ? "pl-8 font-normal text-muted-foreground/70 text-xs" :
                         "pl-3 font-medium text-foreground/80 text-xs";
 
                       return (
@@ -693,7 +679,7 @@ function RightPanelComponent({
                           onClick={() => handleScrollToItem(item)}
                           className={`flex w-full items-center gap-2 py-1.5 text-left rounded-md hover:bg-muted/60 transition-colors ${levelPadding}`}
                         >
-                          <span className="text-[10px] uppercase font-bold text-muted-foreground/60 shrink-0 w-6">
+                          <span className="text-[10px] uppercase font-bold text-muted-foreground/80 shrink-0 w-6">
                             {fileCategory === "canvas"
                               ? (item.level === "h1" ? "GRP" : "CARD")
                               : item.level === "table"
@@ -706,7 +692,9 @@ function RightPanelComponent({
                       );
                     })
                   ) : (
-                    <p className="py-4 text-center text-xs text-muted-foreground opacity-60">{t("rightPanel.noHeadings")}</p>
+                    <div className="flex items-center justify-center py-6 text-center text-xs text-muted-foreground/80">
+                      {t("rightPanel.noHeadings")}
+                    </div>
                   )}
                 </div>
               )}
@@ -765,7 +753,9 @@ function RightPanelComponent({
                       </button>
                     ))
                   ) : (
-                    <p className="py-4 text-center text-xs text-muted-foreground opacity-60">{t("rightPanel.noBacklinks")}</p>
+                    <div className="flex items-center justify-center py-6 text-center text-xs text-muted-foreground/80">
+                      {t("rightPanel.noBacklinks")}
+                    </div>
                   )}
                 </div>
               )}
@@ -786,7 +776,8 @@ function RightPanelComponent({
                           <button
                             type="button"
                             onClick={() => handleRemoveTag(tag)}
-                            className="opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
+                            aria-label={t("rightPanel.removeTag", { tag })}
+                            className="opacity-70 hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
                           >
                             {renderIcon("x", "h-3 w-3")}
                           </button>
@@ -808,7 +799,7 @@ function RightPanelComponent({
                             if (e.key === "Escape") setIsAddingTag(false);
                           }}
                           onBlur={() => handleAddTag()}
-                          className="h-6 w-20 rounded-md border border-primary bg-transparent px-2 text-xs text-foreground outline-none"
+                          className="h-6 w-20 rounded-md border border-primary bg-transparent px-2 text-xs text-foreground outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0"
                         />
                       ) : (
                         <Tooltip>
@@ -816,6 +807,7 @@ function RightPanelComponent({
                             <button
                               type="button"
                               onClick={() => setIsAddingTag(true)}
+                              aria-label={t("rightPanel.addTag")}
                               className="flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                             >
                               {renderIcon("plus", "h-3.5 w-3.5")}
@@ -943,7 +935,7 @@ function RightPanelComponent({
                   onClick={() => note && onFavorite?.(note.id)}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground/90 hover:bg-muted transition-colors cursor-pointer"
                 >
-                  {renderIcon("star", `h-4 w-4 shrink-0 ${note.isFavorite ? "fill-amber-400 text-amber-400" : "text-muted-foreground"}`)}
+                  {renderIcon("star", `h-4 w-4 shrink-0 ${note.isFavorite ? "fill-amber-500 text-amber-500 dark:fill-amber-400 dark:text-amber-400" : "text-muted-foreground"}`)}
                   <span>{note.isFavorite ? t("rightPanel.removeFromFavorites") : t("rightPanel.addToFavorites")}</span>
                 </button>
 
@@ -956,57 +948,67 @@ function RightPanelComponent({
                   <span>{t("sidebar.duplicateAction")}</span>
                 </button>
 
-                {isPdfFile ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-foreground/90 hover:bg-muted transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          {renderIcon("download", "h-4 w-4 text-muted-foreground shrink-0")}
-                          <span>{t("rightPanel.export")}</span>
-                        </div>
-                        {renderIcon("chevronRight", "h-3.5 w-3.5 text-muted-foreground/60")}
-                      </button>
-                    </DropdownMenuTrigger>
+                {(() => {
+                  const isNoteLocked = Boolean(note?.isLocked && !note?.isDecrypted);
+                  const exportDisabled = !note || isNoteLocked;
+                  const exportMenuContent = isPdfFile ? (
                     <DropdownMenuContent align="end" side="top" className="w-56">
-                      <DropdownMenuItem disabled={!note} onClick={onExportFlattenedPdf}>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportFlattenedPdf}>
                         {renderIcon("fileText", "h-4 w-4")}
                         <span>{t("editor.exportFlattenedPdf")}</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem disabled={!note} onClick={onExportFormPdf}>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportFormPdf}>
                         {renderIcon("fileCode", "h-4 w-4")}
                         <span>{t("editor.exportFormPdf")}</span>
                       </DropdownMenuItem>
                     </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : !isNonTextMedia && fileCategory !== "canvas" && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-foreground/90 hover:bg-muted transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          {renderIcon("download", "h-4 w-4 text-muted-foreground shrink-0")}
-                          <span>{t("rightPanel.export")}</span>
-                        </div>
-                        {renderIcon("chevronRight", "h-3.5 w-3.5 text-muted-foreground/60")}
-                      </button>
-                    </DropdownMenuTrigger>
+                  ) : fileCategory === "canvas" ? (
                     <DropdownMenuContent align="end" side="top" className="w-52">
-                      <DropdownMenuItem disabled={!note} onClick={onExportPdf}>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportCanvasPng}>
+                        {renderIcon("fileImage", "h-4 w-4")}
+                        <span>{t("canvas.exportPng")}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportCanvasSvg}>
+                        {renderIcon("download", "h-4 w-4")}
+                        <span>{t("canvas.exportSvg")}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onCopyCanvasJson}>
+                        {renderIcon("fileCode", "h-4 w-4")}
+                        <span>{t("canvas.copyJson")}</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  ) : !isNonTextMedia ? (
+                    <DropdownMenuContent align="end" side="top" className="w-52">
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportPdf}>
                         {renderIcon("fileText", "h-4 w-4")}
                         <span>{t("editor.exportPdf")}</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem disabled={!note} onClick={onExportWord}>
+                      <DropdownMenuItem disabled={exportDisabled} onClick={onExportWord}>
                         {renderIcon("fileCode", "h-4 w-4")}
                         <span>{t("editor.exportWord")}</span>
                       </DropdownMenuItem>
                     </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                  ) : null;
+
+                  if (!exportMenuContent) return null;
+                  return (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-foreground/90 hover:bg-muted transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            {renderIcon("download", "h-4 w-4 text-muted-foreground shrink-0")}
+                            <span>{t("rightPanel.export")}</span>
+                          </div>
+                          {renderIcon("chevronRight", "h-3.5 w-3.5 text-muted-foreground/60")}
+                        </button>
+                      </DropdownMenuTrigger>
+                      {exportMenuContent}
+                    </DropdownMenu>
+                  );
+                })()}
 
                 <button
                   type="button"

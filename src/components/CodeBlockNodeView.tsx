@@ -12,7 +12,6 @@ import {
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
@@ -47,6 +46,8 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
   const { t } = useTranslation();
 
   const showLineNumbers = settings.showCodeLineNumbers;
+  const codeFontSize = Math.max(11, Math.round((settings.editorFontSize ?? 15) * 0.88));
+  const codeLineHeight = Math.round(codeFontSize * 1.55);
   const codeText = node.textContent || "";
   const linesCount = Math.max(1, codeText.split("\n").length);
 
@@ -76,7 +77,7 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
   };
 
   return (
-    <NodeViewWrapper className="code-block-wrapper my-5 md:my-6 rounded-xl border border-border/50 bg-muted/70 overflow-hidden shadow-sm transition-all">
+    <NodeViewWrapper className="code-block-wrapper my-4 sm:my-5 rounded-xl border border-border/50 bg-muted/70 overflow-hidden shadow-sm transition-all">
       {/* Seamless Header Bar with System Select & Tooltip UI */}
       <div className="flex items-center justify-between px-3.5 pt-2 pb-1 text-[11px] select-none border-b border-border/30">
         <Select
@@ -117,15 +118,18 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
       </div>
 
       {/* Code Content Area with Line Numbers */}
-      <div className="flex px-3.5 py-2.5 overflow-x-auto text-[13.5px] text-foreground items-start">
+      <div
+        className="flex px-3.5 py-2.5 overflow-x-auto text-foreground items-start"
+        style={{ fontSize: `${codeFontSize}px` }}
+      >
         {showLineNumbers && (
           <div
             aria-hidden="true"
-            className="flex flex-col select-none pr-3 text-right text-muted-foreground/40 border-r border-border/30 mr-3.5 shrink-0"
+            className="flex flex-col select-none pr-2.5 text-right text-muted-foreground/65 border-r border-border/40 mr-3 shrink-0"
             style={{
               fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-              fontSize: "13.5px",
-              lineHeight: "22px",
+              fontSize: `${codeFontSize}px`,
+              lineHeight: `${codeLineHeight}px`,
             }}
           >
             {Array.from({ length: linesCount }, (_, i) => (
@@ -133,8 +137,8 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
                 key={i + 1}
                 className="block select-none"
                 style={{
-                  height: "22px",
-                  lineHeight: "22px",
+                  height: `${codeLineHeight}px`,
+                  lineHeight: `${codeLineHeight}px`,
                   margin: 0,
                   padding: 0,
                 }}
@@ -149,8 +153,8 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
           className="flex-1 min-w-0"
           style={{
             fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            fontSize: "13.5px",
-            lineHeight: "22px",
+            fontSize: `${codeFontSize}px`,
+            lineHeight: `${codeLineHeight}px`,
           }}
         >
           <NodeViewContent
@@ -159,7 +163,7 @@ const CodeBlockNodeViewComponent: React.FC<NodeViewProps> = ({
             style={{
               fontFamily: "inherit",
               fontSize: "inherit",
-              lineHeight: "22px",
+              lineHeight: `${codeLineHeight}px`,
               whiteSpace: "pre",
               margin: 0,
               padding: 0,

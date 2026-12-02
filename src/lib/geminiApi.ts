@@ -700,39 +700,44 @@ function parseGeminiApiError(status: number, message: string, lang: "th" | "en" 
   return new GeminiApiError(text, kind, status);
 }
 
-export async function runGeminiAction(
-  apiKey: string,
-  action: AiActionType,
-  text: string,
-  lang: "th" | "en" = "th",
-  configuredModel: string = "auto"
-): Promise<GeminiActionResult> {
-  const trimmedKey = apiKey.trim();
+function resolvePreferredGeminiModels(
+  configuredModel: string = "auto",
+  preferredTier?: "fast" | "smart" | "creative"
+): string[] {
+  if (configuredModel && configuredModel !== "auto") {
+    return [configuredModel, ...getAutoModelCandidates(preferredTier).filter((m) => m !== configuredModel)];
+  }
+  return getAutoModelCandidates(preferredTier);
+}
+
+async function executeGeminiGenerateContent(params: {
+  apiKey: string;
+  body: Record<string, unknown>;
+  preferredModels: string[];
+  lang: "th" | "en";
+  cleanOutput?: boolean;
+  signal?: AbortSignal;
+}): Promise<GeminiActionResult> {
+  const trimmedKey = params.apiKey.trim();
   if (!trimmedKey) {
     throw new GeminiApiError(
-      lang === "en"
+      params.lang === "en"
         ? "Gemini API key is missing. Please add your API key in Settings."
         : "จำเป็นต้องระบุ Gemini API key กรุณาตั้งค่าในหน้าตั้งค่า",
       "missing_key"
     );
   }
 
-  const promptBuilder = ACTION_PROMPTS[action];
-  if (!promptBuilder) {
-    throw new Error(`Unknown AI action: ${action}`);
-  }
-
-  const prompt = promptBuilder(text.trim());
-  let models: string[];
-  if (configuredModel && configuredModel !== "auto") {
-    models = [configuredModel, ...getAutoModelCandidates().filter((m) => m !== configuredModel)];
-  } else {
-    models = getAutoModelCandidates();
-  }
-
+  let models = [...params.preferredModels];
   let lastError: Error | null = null;
 
   for (let i = 0; i < models.length; i++) {
+    if (params.signal?.aborted) {
+      const abortErr = new Error("ABORTED");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
     const model = models[i];
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -742,16 +747,8 @@ export async function runGeminiAction(
           "Content-Type": "application/json",
           "x-goog-api-key": trimmedKey,
         },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [{ text: prompt }],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.3,
-          },
-        }),
+        body: JSON.stringify(params.body),
+        ...(params.signal ? { signal: params.signal } : {}),
       });
 
       if (!response.ok) {
@@ -772,20 +769,33 @@ export async function runGeminiAction(
           }
         }
 
-        throw parseGeminiApiError(response.status, message, lang);
+        throw parseGeminiApiError(response.status, message, params.lang);
       }
 
       const data = await response.json();
-      const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const candidateParts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+        ? data.candidates[0].content.parts
+        : [];
+      const candidateText =
+        candidateParts
+          .filter((p: { text?: unknown; thought?: unknown }) => typeof p?.text === "string" && !p?.thought)
+          .map((p: { text: string }) => p.text)
+          .join("") ||
+        data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (typeof candidateText === "string" && candidateText.trim()) {
-        const sanitized = cleanAiOutputText(candidateText);
+        const resultText = params.cleanOutput
+          ? cleanAiOutputText(candidateText) || candidateText.trim()
+          : candidateText.trim();
         return {
-          result: sanitized || candidateText.trim(),
+          result: resultText,
           modelUsed: model,
         };
       }
-      throw new Error(lang === "en" ? "Empty response returned by Gemini API." : "Gemini API ส่งคำตอบเป็นค่าว่าง");
+      throw new Error(params.lang === "en" ? "Empty response returned by Gemini API." : "Gemini API ส่งคำตอบเป็นค่าว่าง");
     } catch (err) {
+      if (params.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+        throw err;
+      }
       lastError = err instanceof Error ? err : new Error(String(err));
       if (
         lastError.message.includes("Invalid Gemini API Key") ||
@@ -799,7 +809,6 @@ export async function runGeminiAction(
         lastError.message.includes("quota exceeded")
       ) {
         markModelExhausted(model);
-        // Continue trying next available model in candidate list
         if (i < models.length - 1) {
           continue;
         }
@@ -807,7 +816,32 @@ export async function runGeminiAction(
     }
   }
 
-  throw lastError || new Error(lang === "en" ? "Failed to contact Gemini API." : "ไม่สามารถเชื่อมต่อ Gemini API ได้");
+  throw lastError || new Error(params.lang === "en" ? "Failed to contact Gemini API." : "ไม่สามารถเชื่อมต่อ Gemini API ได้");
+}
+
+export async function runGeminiAction(
+  apiKey: string,
+  action: AiActionType,
+  text: string,
+  lang: "th" | "en" = "th",
+  configuredModel: string = "auto"
+): Promise<GeminiActionResult> {
+  const promptBuilder = ACTION_PROMPTS[action];
+  if (!promptBuilder) {
+    throw new Error(`Unknown AI action: ${action}`);
+  }
+
+  const prompt = promptBuilder(text.trim());
+  return executeGeminiGenerateContent({
+    apiKey,
+    body: {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.3 },
+    },
+    preferredModels: resolvePreferredGeminiModels(configuredModel),
+    lang,
+    cleanOutput: true,
+  });
 }
 
 function buildGeminiSystemInstruction(currentPrompt: string, history?: GeminiChatMessage[]): string {
@@ -824,97 +858,45 @@ export async function runGeminiPrompt(
   lang: "th" | "en" = "th",
   configuredModel: string = "auto"
 ): Promise<GeminiActionResult> {
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) {
-    throw new Error(
-      lang === "en"
-        ? "Gemini API key is missing. Please add your API key in Settings."
-        : "จำเป็นต้องระบุ Gemini API key กรุณาตั้งค่าในหน้าตั้งค่า"
-    );
-  }
-
-  let preferredModels: string[];
-  if (configuredModel && configuredModel !== "auto") {
-    preferredModels = [configuredModel, ...getAutoModelCandidates(selectedModel).filter((m) => m !== configuredModel)];
-  } else {
-    preferredModels = getAutoModelCandidates(selectedModel);
-  }
-
   const systemText = buildGeminiSystemInstruction(promptText);
-  let lastError: Error | null = null;
+  const temp = selectedModel === "creative" ? 0.85 : selectedModel === "smart" ? 0.3 : 0.4;
+  return executeGeminiGenerateContent({
+    apiKey,
+    body: {
+      systemInstruction: {
+        parts: [{ text: systemText }],
+      },
+      contents: [{ parts: [{ text: promptText }] }],
+      generationConfig: { temperature: temp },
+    },
+    preferredModels: resolvePreferredGeminiModels(configuredModel, selectedModel),
+    lang,
+  });
+}
 
-  for (let i = 0; i < preferredModels.length; i++) {
-    const model = preferredModels[i];
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      const temp = selectedModel === "creative" ? 0.85 : selectedModel === "smart" ? 0.3 : 0.4;
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": trimmedKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemText }],
-          },
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: { temperature: temp },
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const message = errorData?.error?.message || `HTTP ${response.status} ${response.statusText}`;
-
-        if (response.status === 429 || message.toLowerCase().includes("quota") || message.toLowerCase().includes("resource_exhausted")) {
-          markModelExhausted(model);
-        }
-
-        if (message.includes("not found") || response.status === 404) {
-          if (i === preferredModels.length - 1) {
-            const dynamicallyDiscovered = await fetchSupportedModels(trimmedKey);
-            const newModels = dynamicallyDiscovered.filter((m) => !preferredModels.includes(m));
-            if (newModels.length > 0) {
-              preferredModels = preferredModels.concat(newModels);
-            }
-          }
-        }
-
-        throw parseGeminiApiError(response.status, message, lang);
-      }
-
-      const data = await response.json();
-      const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (typeof candidateText === "string" && candidateText.trim()) {
-        return {
-          result: candidateText.trim(),
-          modelUsed: model,
-        };
-      }
-      throw new Error(lang === "en" ? "Empty response returned by Gemini API." : "Gemini API ส่งคำตอบเป็นค่าว่าง");
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (
-        lastError.message.includes("Invalid Gemini API Key") ||
-        lastError.message.includes("Gemini API Key ไม่ถูกต้อง") ||
-        lastError.message.includes("Token Limit")
-      ) {
-        throw lastError;
-      }
-      if (
-        lastError.message.includes("โควตา Gemini API") ||
-        lastError.message.includes("quota exceeded")
-      ) {
-        markModelExhausted(model);
-        if (i < preferredModels.length - 1) {
-          continue;
-        }
-      }
-    }
-  }
-
-  throw lastError || new Error(lang === "en" ? "Failed to contact Gemini API." : "ไม่สามารถเชื่อมต่อ Gemini API ได้");
+/**
+ * Generates a concise chat session title using Gemini's fast model tier.
+ */
+export async function runGeminiTitleGeneration(
+  apiKey: string,
+  titlePrompt: string,
+  lang: "th" | "en" = "th",
+  configuredModel: string = "auto",
+  signal?: AbortSignal
+): Promise<GeminiActionResult> {
+  return executeGeminiGenerateContent({
+    apiKey,
+    body: {
+      contents: [{ parts: [{ text: titlePrompt }] }],
+      generationConfig: {
+        temperature: 0.3,
+      },
+    },
+    preferredModels: resolvePreferredGeminiModels(configuredModel, "fast"),
+    lang,
+    cleanOutput: true,
+    signal,
+  });
 }
 
 export interface GeminiChatMessage {
@@ -1032,7 +1014,15 @@ export async function runGeminiChatHistory(
       }
 
       const data = await response.json();
-      const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const candidateParts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+        ? data.candidates[0].content.parts
+        : [];
+      const candidateText =
+        candidateParts
+          .filter((p: { text?: unknown; thought?: unknown }) => typeof p?.text === "string" && !p?.thought)
+          .map((p: { text: string }) => p.text)
+          .join("") ||
+        data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (typeof candidateText === "string" && candidateText.trim()) {
         return {
           result: candidateText.trim(),

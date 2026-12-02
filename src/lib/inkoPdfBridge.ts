@@ -3,16 +3,27 @@
 // ============================================================================
 import { MAX_LOCAL_PDF_SIDECAR_CHARS, safeSetLocalStorageItem } from "./storageUtils";
 
+export type InkoShapeTool =
+  | 'rectangle'
+  | 'circle'
+  | 'line'
+  | 'arrow'
+  | 'card'
+  | 'pill'
+  | 'diamond'
+  | 'parallelogram'
+  | 'hexagon'
+  | 'cylinder'
+  | 'document'
+  | 'cloud';
+
 export type InkoTool =
   | 'select'
   | 'contentSelect'
   | 'pen'
   | 'highlighter'
   | 'eraser'
-  | 'rectangle'
-  | 'circle'
-  | 'line'
-  | 'arrow'
+  | InkoShapeTool
   | 'text';
 
 export interface InkoFeaturesConfig {
@@ -79,6 +90,7 @@ export type InkoViewerCommand =
   | 'setEraserWidth'
   | 'setWidth'
   | 'setFontSize'
+  | 'setFontFamily'
   | 'highlightSelection'
   | 'print';
 
@@ -165,7 +177,7 @@ export interface PdfPageBookmark {
 
 export interface InkoSelectedMeta {
   kind: 'text' | 'highlighter' | 'shape' | 'drawing';
-  shapeType?: 'rectangle' | 'circle' | 'line' | 'arrow' | null;
+  shapeType?: InkoShapeTool | null;
   canFill?: boolean;
   isTextHighlight?: boolean;
   noStroke?: boolean;
@@ -174,6 +186,7 @@ export interface InkoSelectedMeta {
   fillOpacity?: number | null;
   width?: number | null;
   fontSize?: number | null;
+  fontFamily?: string | null;
 }
 
 export interface InkoViewerLiveState {
@@ -262,6 +275,7 @@ export interface InkoInstance {
       opacity?: number;
       width?: number;
       fontSize?: number;
+      fontFamily?: string;
     }
   ) => void;
   clearCurrentCanvas: () => void;
@@ -656,6 +670,10 @@ export function extractLunoThemeConfig(): InkoThemeConfig {
     style.getPropertyValue('--destructive'),
     '#ef4444'
   );
+  const destructiveForeground = resolveHslToken(
+    style.getPropertyValue('--destructive-foreground'),
+    '#ffffff'
+  );
   const border = resolveHslToken(
     style.getPropertyValue('--border'),
     isDark ? '#2e3440' : '#e4e4e7'
@@ -689,6 +707,7 @@ export function extractLunoThemeConfig(): InkoThemeConfig {
       '--luno-accent': accent,
       '--luno-accent-foreground': accentForeground,
       '--luno-destructive': destructive,
+      '--luno-destructive-foreground': destructiveForeground,
       '--luno-border': border,
       '--luno-radius': radius,
       '--luno-font-family': fontFamily,
@@ -1328,6 +1347,77 @@ export function mountInkoViewer(
     }
   >();
 
+  function syncIframeRootAppearance(themeVars?: Record<string, string>) {
+    try {
+      const hostRoot = typeof document !== 'undefined' ? document.documentElement : null;
+      const iframeRoot = iframe.contentDocument?.documentElement;
+      if (!hostRoot || !iframeRoot) return;
+
+      const appStyle = hostRoot.getAttribute('data-app-style') || 'default';
+      const appTheme = hostRoot.getAttribute('data-app-theme') || 'emerald';
+      const hasEditorBg = hostRoot.getAttribute('data-editor-bg') === 'true';
+      const isDark = hostRoot.classList.contains('dark');
+
+      iframeRoot.setAttribute('data-app-style', appStyle);
+      iframeRoot.setAttribute('data-app-theme', appTheme);
+
+      // Sync host @font-face rules into iframe so bundled & custom fonts render in PDF text boxes
+      try {
+        const iframeDoc = iframe.contentDocument;
+        if (iframeDoc?.head && !iframeDoc.getElementById('luno-synced-fonts')) {
+          const rules: string[] = [];
+          const baseHref = typeof window !== 'undefined' ? window.location.href : '';
+          for (const sheet of Array.from(document.styleSheets)) {
+            let cssRules: CSSRuleList | null = null;
+            try {
+              cssRules = sheet.cssRules;
+            } catch {
+              continue;
+            }
+            if (!cssRules) continue;
+            const sheetBase = sheet.href || baseHref;
+            for (const rule of Array.from(cssRules)) {
+              if (rule.type === CSSRule.FONT_FACE_RULE) {
+                let text = rule.cssText;
+                if (sheetBase) {
+                  text = text.replace(/url\((['"]?)([^)'"]+)\1\)/gi, (match, quote, rawUrl) => {
+                    if (/^(data:|blob:|https?:|file:)/i.test(rawUrl)) return match;
+                    try {
+                      return `url(${quote}${new URL(rawUrl, sheetBase).href}${quote})`;
+                    } catch {
+                      return match;
+                    }
+                  });
+                }
+                rules.push(text);
+              }
+            }
+          }
+          if (rules.length > 0) {
+            const styleEl = iframeDoc.createElement('style');
+            styleEl.id = 'luno-synced-fonts';
+            styleEl.textContent = rules.join('\n');
+            iframeDoc.head.appendChild(styleEl);
+          }
+        }
+      } catch { /* ignore font sync errors */ }
+      if (hasEditorBg) {
+        iframeRoot.setAttribute('data-editor-bg', 'true');
+      } else {
+        iframeRoot.removeAttribute('data-editor-bg');
+      }
+      iframeRoot.classList.toggle('dark', isDark);
+
+      if (themeVars) {
+        Object.entries(themeVars).forEach(([key, val]) => {
+          if (key.startsWith('--') && typeof val === 'string') {
+            iframeRoot.style.setProperty(key, val);
+          }
+        });
+      }
+    } catch { /* ignore cross-origin or detached iframe */ }
+  }
+
   function postToIframe(type: string, data?: unknown) {
     if (!iframe.contentWindow) return;
     iframe.contentWindow.postMessage({ type, data }, targetOrigin);
@@ -1382,6 +1472,7 @@ export function mountInkoViewer(
       case MSG.VIEWER_READY: {
         if (isReady) return;
         isReady = true;
+        syncIframeRootAppearance(options.theme?.cssVars);
 
         if (options.theme || options.tools || options.locale || options.messages) {
           postToIframe(MSG.APPLY_CONFIG, {
@@ -1544,7 +1635,12 @@ export function mountInkoViewer(
     }
   }
 
+  const handleIframeLoad = () => {
+    syncIframeRootAppearance(options.theme?.cssVars);
+  };
+
   window.addEventListener('message', handleMessage);
+  iframe.addEventListener('load', handleIframeLoad);
   iframe.src = viewerSrc;
   container.appendChild(iframe);
 
@@ -1635,6 +1731,9 @@ export function mountInkoViewer(
 
     applyConfig(config) {
       if (config && typeof config === 'object') {
+        if (config.theme) {
+          syncIframeRootAppearance(config.theme.cssVars);
+        }
         send(MSG.APPLY_CONFIG, config);
       }
     },
@@ -1658,6 +1757,7 @@ export function mountInkoViewer(
       messageQueue.length = 0;
       rejectAllPending('PDF viewer destroyed');
       window.removeEventListener('message', handleMessage);
+      iframe.removeEventListener('load', handleIframeLoad);
       if (iframe.parentNode) {
         iframe.parentNode.removeChild(iframe);
       }

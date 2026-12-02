@@ -314,7 +314,10 @@ export const CanvasWebPreview = React.memo(function CanvasWebPreview({
               : "opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto"
           }`}
         >
-          <div className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm">
+          <div
+            data-canvas-card-actions="true"
+            className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm"
+          >
             {onZoomToNode && (
               <CanvasCardZoomButton label={t("canvas.zoomToSelection")} onClick={onZoomToNode} />
             )}

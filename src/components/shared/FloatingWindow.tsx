@@ -20,7 +20,7 @@ export interface FloatingWindowProps {
   children: React.ReactNode;
   /** Default positioning (e.g. { top: "14%", right: "12%" }) */
   defaultPosition?: React.CSSProperties;
-  /** Expanded card width class (default: "w-[320px]") */
+  /** Expanded card width class (default: "w-[308px]") */
   widthClassName?: string;
   className?: string;
   minimizeTooltip?: string;
@@ -48,7 +48,7 @@ export function FloatingWindow({
   minimizedExtra,
   children,
   defaultPosition = { top: "14%", right: "12%" },
-  widthClassName = "w-[320px]",
+  widthClassName = "w-[308px]",
   className,
   minimizeTooltip,
   expandTooltip,
@@ -87,7 +87,7 @@ export function FloatingWindow({
         "fixed select-none backdrop-blur-md bg-card/95 border border-border/70 text-card-foreground",
         isMinimized
           ? "rounded-full px-3 py-1.5 shadow-lg flex items-center gap-2"
-          : cn("rounded-2xl p-3.5 shadow-xl", widthClassName),
+          : cn("rounded-2xl p-3 shadow-xl", widthClassName),
         className,
       )}
     >
@@ -105,6 +105,7 @@ export function FloatingWindow({
               <button
                 type="button"
                 onClick={onToggleMinimize}
+                aria-label={expLabel}
                 className="flex items-center gap-1.5 text-xs font-bold text-foreground hover:text-primary transition-colors cursor-pointer"
               >
                 {minimizedContent}
@@ -169,7 +170,7 @@ export function FloatingWindow({
                     type="button"
                     onClick={onToggleMinimize}
                     aria-label={minLabel}
-                    className="flex h-6 w-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors cursor-pointer"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors cursor-pointer"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
@@ -182,7 +183,7 @@ export function FloatingWindow({
                     type="button"
                     onClick={onClose}
                     aria-label={clsLabel}
-                    className="flex h-6 w-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/15 hover:text-destructive transition-colors cursor-pointer"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/15 hover:text-destructive transition-colors cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>

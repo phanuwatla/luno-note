@@ -291,11 +291,12 @@ describe('Universal PDF Editor Tools, Interactions & Luno UI Consistency', () =>
 
     // 2. Delete (Trash) button uses normal foreground color (no text-destructive)
     expect(editorSrc).toContain(
-      'className="h-8 w-8 rounded-full md:h-8 md:w-8 md:rounded-full text-foreground"'
+      'className="h-8 w-8 rounded-lg text-foreground"'
     );
 
-    // 3. PointText selection frame shows rotation + all 8 resize handles & resizes fontSize proportionally
-    expect(jsContent).toContain('const A=a(d,y);r=new Me.Group([E,rotStem,...A,rotHandle])');
+    // 3. PointText selection frame shows corner-proximity rotation + all 8 resize handles & resizes fontSize proportionally
+    expect(jsContent).toContain('const A=a(d,y);r=new Me.Group([E,...A])');
+    expect(jsContent).toContain('pt.getDistance(cn)<=18)return"rotate"');
     expect(jsContent).not.toContain('const A=isTextItem?[]:a(d,y);');
     expect(jsContent).toContain('baseTextFontSize=curIt instanceof Me.PointText?(curIt.fontSize||16):16');
     expect(jsContent).toContain('const nextFs=Math.max(8,Math.min(144,Math.round(baseTextFontSize*sc)));');

@@ -57,6 +57,7 @@ import { getNoteDisplayName } from "@/lib/fileIconUtils";
 import { getAutoFolderIconAndColor } from "@/lib/iconPacks";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
 import { setCustomFontWorkspaceHandle, loadCustomFonts } from "@/lib/customFontStore";
+import { setEditorBackgroundWorkspaceHandle, loadEditorBackgroundImage } from "@/lib/editorBackgroundStore";
 import { isSensitiveWebUrl, openExternalUrl } from "@/lib/urlUtils";
 import { getLocalWorkspaceManifest, type CloudWorkspaceInfo } from "@/lib/workspaceIdentity";
 import {
@@ -118,6 +119,8 @@ export default function Index() {
     restoreTabsFromSession,
     setActiveTabId,
   } = useTabs(notesRef, openedRootDirHandleRef);
+  const activeTabIdRef = useRef<string | null>(activeTabId);
+  activeTabIdRef.current = activeTabId;
   const isFirstTimeOnVersionRef = useRef(isFirstLaunchOnVersion());
   const newlyCreatedNoteIdRef = useRef<string | null>(null);
   const workspaceFavoritesRef = useRef<Set<string>>(new Set());
@@ -409,6 +412,8 @@ export default function Index() {
   const [openedFolderPaths, setOpenedFolderPaths] = useState<string[]>([]);
   const [clipboardItem, setClipboardItem] = useState<{ kind: "file" | "file-batch" | "folder"; noteId?: string; noteIds?: string[]; folderPath: string; fileName?: string } | null>(null);
   const [splitTabId, setSplitTabId] = useState<string | null>(null);
+  const splitTabIdRef = useRef<string | null>(splitTabId);
+  splitTabIdRef.current = splitTabId;
 
   const [lastActiveSplitNoteId, setLastActiveSplitNoteId] = useState<string | null>(() => {
     return splitTabId && !isSystemOrWebTab(splitTabId) ? splitTabId : null;
@@ -888,7 +893,7 @@ export default function Index() {
         [tabId]: {
           id: tabId,
           url: fullUrl,
-          title: fallbackTitle || t("webViewer.title") || "Web Viewer",
+          title: fallbackTitle || t("webViewer.title"),
           displayUrl,
           filePath,
         },
@@ -1517,7 +1522,7 @@ export default function Index() {
     const safe = raw.replace(/[\\/:*?"<>|]/g, "_");
 
     const defaultExt = settings.defaultExtension || "md";
-    const defaultFormat = (defaultExt as string) === "html" ? ("html" as const) : (defaultExt as string) === "css" ? ("css" as const) : ((defaultExt as string) === "js" || (defaultExt as string) === "javascript") ? ("javascript" as const) : defaultExt === "txt" ? ("plain" as const) : ("markdown" as const);
+    const defaultFormat = (defaultExt as string) === "canvas" ? ("canvas" as const) : (defaultExt as string) === "html" ? ("html" as const) : (defaultExt as string) === "css" ? ("css" as const) : ((defaultExt as string) === "js" || (defaultExt as string) === "javascript") ? ("javascript" as const) : defaultExt === "txt" ? ("plain" as const) : ("markdown" as const);
 
     if (!safe) {
       const dateStr = formatDateForFileName(new Date(), settings.dateFormat);
@@ -1775,9 +1780,11 @@ export default function Index() {
     const resolvedIcon = fmIcon || existing?.icon || customFileIcon?.icon;
     const resolvedIconColor = fmIconColor || existing?.iconColor || customFileIcon?.color;
 
+    const currentActiveTabId = activeTabIdRef.current;
+    const currentSplitTabId = splitTabIdRef.current;
     const isEditingThisNote = Boolean(
       existing?.id &&
-      ((activeTabId && existing.id === activeTabId) || (splitTabId && existing.id === splitTabId)) &&
+      ((currentActiveTabId && existing.id === currentActiveTabId) || (currentSplitTabId && existing.id === currentSplitTabId)) &&
       typeof existing.content === "string" &&
       !isDiskEncrypted
     );
@@ -1815,6 +1822,8 @@ export default function Index() {
       fullPath: e.fullPath || (existing as any)?.fullPath,
     } as any;
   };
+  const mapTreeEntryToItemRef = useRef(mapTreeEntryToItem);
+  mapTreeEntryToItemRef.current = mapTreeEntryToItem;
 
   const scanFolderEntries = useCallback(async (dirHandle: FileSystemDirectoryHandle) => {
     const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".avif"]);
@@ -4281,6 +4290,7 @@ export default function Index() {
             restoreTabsFromSession(nextNotes, settings.reopenTabs, settings.onStartup, undefined, isFirstTimeOnVersionRef.current);
             isFirstTimeOnVersionRef.current = false;
             void loadCustomFonts();
+            void loadEditorBackgroundImage(true);
 
             if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
               void (async () => {
@@ -4460,7 +4470,7 @@ export default function Index() {
         const existing =
           existingByPath.get(normRelPath) ||
           (inFlightId ? existingById.get(inFlightId) : undefined);
-        return mapTreeEntryToItem(e, existing);
+        return mapTreeEntryToItemRef.current(e, existing);
       });
 
       replaceNotes(nextItems);
@@ -4474,7 +4484,9 @@ export default function Index() {
   // Ensure default workspace folders (.luno, .luno/fonts, and attachments) exist when workspace opens
   useEffect(() => {
     setCustomFontWorkspaceHandle(openedRootDirHandle || null);
+    setEditorBackgroundWorkspaceHandle(openedRootDirHandle || null);
     void loadCustomFonts();
+    void loadEditorBackgroundImage(true);
 
     if (!openedRootDirHandle) return;
     const initDefaultFolders = async () => {
@@ -4808,7 +4820,22 @@ export default function Index() {
           return;
         }
 
-        // On any other page (editor, settings, web tab, etc.), open sidebar and focus sidebar search
+        if (activeTabId === "settings" || activeTabId?.startsWith("settings:")) {
+          const settingsSearchInput = document.querySelector<HTMLInputElement>(
+            'input[data-settings-search="true"]'
+          );
+          if (
+            settingsSearchInput &&
+            (settingsSearchInput.offsetParent !== null ||
+              settingsSearchInput.getBoundingClientRect().width > 0)
+          ) {
+            settingsSearchInput.focus();
+            settingsSearchInput.select();
+            return;
+          }
+        }
+
+        // On any other page (editor, web tab, etc.), open sidebar and focus sidebar search
         setSidebarOpen(true);
         window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
         const focusSidebarSearch = () => {
@@ -5836,7 +5863,7 @@ export default function Index() {
   ) => {
     const isTxt = explicitFormat ? explicitFormat === "plain" : settings.defaultExtension === "txt";
     const defaultExt = explicitFormat === "canvas" ? "canvas" : explicitFormat === "html" ? "html" : explicitFormat === "plain" ? "txt" : explicitFormat === "markdown" ? "md" : settings.defaultExtension || "md";
-    const format: "markdown" | "html" | "plain" | "canvas" = explicitFormat || (defaultExt === "html" ? "html" : isTxt ? "plain" : "markdown");
+    const format: "markdown" | "html" | "plain" | "canvas" = explicitFormat || (defaultExt === "canvas" ? "canvas" : defaultExt === "html" ? "html" : isTxt ? "plain" : "markdown");
     const meta = getNoteTemplateMetadata(templateType);
     const templateDef =
       TEMPLATE_DEFINITIONS.find((t) => t.type === templateType && (!explicitFormat || t.format === explicitFormat)) ||
@@ -5907,12 +5934,13 @@ export default function Index() {
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-background text-foreground select-none relative overflow-hidden">
         {/* Top Window Controls Drag Region */}
         <div
-          className="absolute top-0 left-0 right-0 h-10 flex items-center justify-between px-3 z-50 border-b border-border/20 bg-sidebar-accent/50"
+          data-tabbar="true"
+          className="absolute top-0 left-0 right-0 h-10 flex items-center justify-between px-3 z-30 border-b border-border/20 bg-sidebar-accent/50"
           style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
         >
           <div className="flex items-center gap-2 pl-1 select-none">
-            <div className="relative flex h-[20px] w-[20px] items-center justify-center shrink-0">
-              <img src={lunoLogo} alt="Luno Logo" className="h-[20px] w-auto object-contain shrink-0 luno-app-logo" />
+            <div className="relative flex h-[19px] w-[19px] items-center justify-center shrink-0">
+              <img src={lunoLogo} alt="Luno Logo" className="h-[19px] w-auto object-contain shrink-0 luno-app-logo" />
             </div>
             <span className="font-krona text-[15px] font-normal tracking-tight text-foreground">Luno</span>
           </div>
@@ -6258,7 +6286,7 @@ export default function Index() {
     <div className="flex h-full w-full max-h-full max-w-full overflow-hidden bg-background">
       {/* Overlay for mobile sidebar */}
       {isMobile && sidebarOpen && (
-        <div className="fixed inset-0 z-40 bg-foreground/10 backdrop-blur-[1px] md:hidden animate-in fade-in duration-200" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 z-30 bg-foreground/10 backdrop-blur-[1px] md:hidden animate-in fade-in duration-200" onClick={() => setSidebarOpen(false)} />
       )}
 
       {/* Sidebar responsive */}

@@ -36,7 +36,7 @@ import {
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   APP_VERSION,
   APP_AUTHOR,
@@ -72,9 +72,125 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
-    version: "1.6.0",
+    version: "1.6.1",
     releaseDate: "2026",
     isLatest: true,
+    tagline: {
+      en: "Custom Editor Wallpapers, 25 Font Presets & 6 Icon Packs, Instant Settings Search, 12 Canvas Starter Templates, Unified 60fps Color Picker & PDF/AI Refinements",
+      th: "วอลเปเปอร์พื้นหลังเอดิเตอร์, 25 ฟอนต์และชุดไอคอน 6 สไตล์, ช่องค้นหาการตั้งค่าทันที, เทมเพลตแคนวาส 12 แบบ, ตัวเลือกสี 60fps และยกระดับ PDF/AI",
+    },
+    highlights: [
+      {
+        title: {
+          en: "Custom Editor Background Wallpapers & Unified 60fps Color Picker",
+          th: "วอลเปเปอร์พื้นหลังเอดิเตอร์และตัวเลือกสี Custom 60fps มาตรฐานเดียวกัน",
+        },
+        description: {
+          en: "Personalize Markdown, Plain Text, Code, Infinite Canvas, PDF, and Media views with a shared background wallpaper (up to 15 MB) featuring opacity, blur, cover/contain/fill/tile fit, and position controls—paired with a 60fps HSV/HEX/Eyedropper Color Picker unified across Settings, Editor, PDF, Canvas, and Icons.",
+          th: "ตั้งค่าภาพพื้นหลังเอดิเตอร์ได้สูงสุด 15 MB (เลือกจากเครื่องหรือ Workspace) ปรับความทึบ เบลอ โหมดจัดวาง และตำแหน่งได้พร้อมกันทั้ง Markdown, โค้ด, แคนวาส, PDF และสื่อ พร้อมแผงเลือกสี custom SV/Hue/HEX/ดูดสี 60fps เดียวกันทั่วทั้งโปรแกรม",
+        },
+        icon: Image,
+        badge: { en: "Personalization", th: "ปรับแต่ง", variant: "default" },
+      },
+      {
+        title: {
+          en: "Instant Settings Search, 25 Built-in Fonts, 6 Icon Packs & Theme Pagination",
+          th: "ค้นหาการตั้งค่าทันที, 25 ฟอนต์ในตัว, 6 ชุดไอคอน และหน้าเลือกธีมแบบแบ่งหน้า",
+        },
+        description: {
+          en: "Search every setting, preset value, and keyboard shortcut from the Settings header; choose from 25 built-in fonts (adding Fira Code, Anuphan, Plus Jakarta Sans, Space Grotesk, K2D, Trirong, Pridi, Pixelify Sans, Charm), switch across 6 icon packs (adding Phosphor Duotone, Remix Icon, and Iconoir), and browse paginated themes and packs effortlessly.",
+          th: "ค้นหาเมนู ตัวเลือก และคีย์ลัดได้ทันทีจากแถบค้นหาในหน้าตั้งค่า เพิ่มฟอนต์ในตัวเป็น 25 แบบ (เช่น Fira Code, Anuphan, Plus Jakarta Sans, Space Grotesk, K2D, Trirong, Pridi, Pixelify Sans, Charm) เพิ่มชุดไอคอนเป็น 6 ชุด (รวม Phosphor Duotone, Remix, Iconoir) และรองรับการแบ่งหน้าธีม/ชุดไอคอนอย่างเป็นระเบียบ",
+        },
+        icon: Settings,
+        badge: { en: "Settings UX", th: "ตั้งค่าฉับไว", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "12 Canvas Starter Templates, Card Styling, Group Arrange & Live Canvas Preview",
+          th: "เทมเพลตแคนวาส 12 แบบ, แต่งตัวอักษร/สี/จัดเรียงในกลุ่ม และพรีวิวแคนวาสสด",
+        },
+        description: {
+          en: "Expanded Infinite Canvas with 12 visual starter templates (Mind Map, Kanban, Flowchart, Decision Tree, System Architecture, User Flow, SWOT, Retro, Roadmap, ER Diagram, Weekly Planner, Study), per-card font family, text/border/fill controls, Group Arrange alignment tools, and 100% matching Canvas Preview in Version History.",
+          th: "ขยายเทมเพลตแคนวาสเป็น 12 แบบ (Mind Map, Kanban, Flowchart, Decision Tree, System Architecture, User Flow, SWOT, Retro, Roadmap, ER Diagram, Weekly Planner, Study) เพิ่มตัวเลือกฟอนต์ สีข้อความ/กรอบ/พื้นในการ์ด คำสั่งจัดเรียงการ์ดในกลุ่ม (Group Arrange) และพรีวิวแคนวาสในประวัติเวอร์ชันที่ตรงกับเอดิเตอร์จริง",
+        },
+        icon: Layers,
+        badge: { en: "Canvas 1.6.1", th: "แคนวาส 1.6.1", variant: "default" },
+      },
+      {
+        title: {
+          en: "PDF Corner Rotation, 12 Shapes, Snug Text Highlights & Upgraded Emoji Picker",
+          th: "หมุนชิ้นงาน PDF จากมุม 12 รูปทรง ไฮไลต์พอดีบรรทัด และตัวเลือกอิโมจิใหม่",
+        },
+        description: {
+          en: "Upgraded PDF Editor with corner-proximity rotation and live angle cursors, 8 new flowchart/diagram shapes, snug multi-line text highlight rectangles, Form Data & Flattened PDF inside the unified breadcrumb Save menu, plus a searchable 10-tab Emoji Picker with crisp Twemoji Country Flags.",
+          th: "ยกระดับ PDF Editor ด้วยการหมุนจากมุมพร้อมเคอร์เซอร์บอกองศา รูปทรงใหม่ครบ 12 แบบ ไฮไลต์ข้อความพอดีบรรทัด เมนู Save รวมตัวเลือกส่งออก PDF / Word / Form Data ไว้ครบในที่เดียว และตัวเลือกอิโมจิค้นหาได้ทั้งไทย-อังกฤษพร้อมธงชาติ Twemoji",
+        },
+        icon: Sparkles,
+        badge: { en: "Editor & PDF", th: "เอดิเตอร์ & PDF", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Luno AI Session Isolation, Updated Product Knowledge & Descriptive Toast UX",
+          th: "แยกเซสชัน Luno AI อิสระ อัปเดตความรู้ AI ครบทุกฟีเจอร์ และแจ้งเตือนละเอียดขึ้น",
+        },
+        description: {
+          en: "Per-session AbortController and non-duplicating smart chat title generation when switching Luno AI threads mid-reply, refreshed AI knowledge covering v1.6.1 features, compact M↓/canvas format badges, centered EmptyStates, accessible AppTabs, and descriptive toast notices across every action.",
+          th: "แยกการทำงานสตรีมและตั้งชื่อแชตไม่ซ้ำกันอย่างอิสระเมื่อสลับห้องแชต Luno AI กลางคัน อัปเดตคลังความรู้ Luno AI ให้รองรับฟีเจอร์ v1.6.1 ครบถ้วน เพิ่มป้ายประเภทไฟล์ M↓/canvas ปรับ EmptyState อยู่กึ่งกลาง และแสดงคำอธิบายครบทุก Toast Notification",
+        },
+        icon: CheckCircle2,
+        badge: { en: "Quality & AI", th: "คุณภาพ & AI", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "Personalization, Fonts, Icon Packs & Settings Search", th: "การปรับแต่ง ฟอนต์ ชุดไอคอน และค้นหาตั้งค่า" },
+        items: [
+          {
+            en: "Added custom Editor Background Wallpapers with opacity, blur, fit, and position controls shared behind Markdown, Text, Code, Canvas, PDF, and Media views.",
+            th: "เพิ่มวอลเปเปอร์พื้นหลังเอดิเตอร์ (ปรับทึบ เบลอ โหมดจัดวาง และตำแหน่งได้) ใช้ร่วมกันทั้ง Markdown, ข้อความ, โค้ด, แคนวาส, PDF และสื่อ",
+          },
+          {
+            en: "Expanded built-in font presets to 25 fonts (adding Fira Code, Anuphan, Plus Jakarta Sans, Space Grotesk, K2D, Trirong, Pridi, Pixelify Sans, and Charm) plus Twemoji Country Flag polyfill.",
+            th: "เพิ่มฟอนต์มาตรฐานเป็น 25 แบบ (เพิ่ม Fira Code, Anuphan, Plus Jakarta Sans, Space Grotesk, K2D, Trirong, Pridi, Pixelify Sans และ Charm) พร้อมรองรับอีโมจิธงชาติ Twemoji",
+          },
+          {
+            en: "Added Phosphor Duotone, Remix Icon, and Iconoir packs (6 icon packs total), paginated Visual Themes (8/page) & Icon Packs (3/page), and instant full-catalog Settings Search.",
+            th: "เพิ่มชุดไอคอน Phosphor Duotone, Remix และ Iconoir (รวม 6 ชุดไอคอน) พร้อมระบบแบ่งหน้าธีม (8/หน้า) ชุดไอคอน (3/หน้า) และค้นหาการตั้งค่าทันที",
+          },
+        ],
+      },
+      {
+        category: { en: "Infinite Canvas, PDF Editor & Writing Tools", th: "แคนวาส PDF และเครื่องมือเขียน" },
+        items: [
+          {
+            en: "Added 12 Canvas starter templates, configurable default Canvas template setting, Group Arrange alignment tools, per-card typography/fill/border controls, and live CanvasEditorPreview.",
+            th: "เพิ่มเทมเพลตแคนวาส 12 แบบ, การตั้งค่าเทมเพลตแคนวาสเริ่มต้น, เครื่องมือจัดเรียงในกลุ่ม (Group Arrange), ปรับฟอนต์/สีในระดับการ์ด และ CanvasEditorPreview สำหรับพรีวิวประวัติเวอร์ชัน",
+          },
+          {
+            en: "Upgraded PDF Editor with corner-proximity rotation & angled SVG cursor, 12 vector shapes, snug multi-line highlight boxes, and unified Save/Export breadcrumb dropdown.",
+            th: "อัปเกรด PDF Editor ด้วยระบบหมุนจากมุมพร้อมเคอร์เซอร์บอกองศา รูปทรงครบ 12 แบบ กล่องไฮไลต์ข้อความพอดีบรรทัด และเมนู Save ที่รวมคำสั่งส่งออก PDF/Word ไว้ครบ",
+          },
+          {
+            en: "Added shared ColorPickerPanel, AppTabs, NoteFormatIndicator (M↓ / canvas), and searchable 10-category EditorEmojiPicker.",
+            th: "เพิ่มคอมโพเนนต์กลาง ColorPickerPanel, AppTabs, ป้ายบอกประเภทไฟล์ NoteFormatIndicator (M↓ / canvas) และตัวเลือกอิโมจิ 10 หมวดหมู่ที่ค้นหาได้ทั้งไทย-อังกฤษ",
+          },
+        ],
+      },
+      {
+        category: { en: "Luno AI & Reliability Refinements", th: "Luno AI และความเสถียรของระบบ" },
+        items: [
+          {
+            en: "Updated Luno AI product knowledge for v1.6.1 capabilities, isolated per-chat abort & auto-title generation, enforced descriptive toast notifications, and resolved TypeScript & ESLint strict checks.",
+            th: "อัปเดตความรู้ Luno AI ให้รู้จักทุกฟีเจอร์ใน v1.6.1 แยกการสตรีมและสร้างชื่อห้องแชตอัตโนมัติไม่ชนกัน บังคับให้ Toast มีคำอธิบายครบถ้วน และผ่านการตรวจสอบ TypeScript & ESLint อย่างเข้มงวด",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    version: "1.6.0",
+    releaseDate: "2026",
+    isLatest: false,
     tagline: {
       en: "Infinite Canvas Boards (.canvas), Unified Status Zoom Control, File Extension Visibility Toggle, Auto Keyboard Layout Switch & Editor/Media Stability",
       th: "บอร์ดแคนวาสไร้ขอบเขต (.canvas), แถบซูมรวมศูนย์ใน Status Bar, สวิตช์แสดงนามสกุลไฟล์ทั่วแอป, สลับคีย์บอร์ดอัตโนมัติใน Fix Language และปรับปรุงความเสถียร",
@@ -87,7 +203,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Build visual workspaces, flowcharts, and mind maps on an infinite pan-and-zoom board. Create Text notes, Sticky notes, 12 Basic/Flowchart shapes, colored Group frames, live Workspace File embeds (Markdown, Code, PDF, DOCX, Audio, Video), live Web preview cards, freehand Pen/Highlighter strokes, and directional connectors—complete with Minimap, Outline/Backlinks inspector, 4 built-in templates, SVG/PNG export, and full Search, Tags, Relations Graph & Trash support.",
-          th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด (Group) การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (Markdown, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
+          th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด (Group) การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (มาร์กดาวน์, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
         },
         icon: Layers,
         badge: { en: "Major Feature", th: "ฟีเจอร์ใหญ่ใหม่", variant: "default" },
@@ -151,7 +267,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Supports Text & Sticky cards, 12 Basic/Flowchart SVG shapes, Group frames, directional edges with labels, freehand Pen/Highlighter/Eraser, and live previews for PDF, DOCX, Markdown, Code, Images, Audio, Video, and Web links.",
-            th: "รองรับการ์ดข้อความและ Sticky Note, รูปทรง 12 แบบ, กลุ่มการ์ด, เส้นเชื่อมพร้อมป้ายชื่อ, ปากกา/ไฮไลต์/ยางลบ, พรีวิว PDF/DOCX/Markdown/โค้ด/สื่อ/เว็บลิงก์แบบโต้ตอบได้จริง รวมถึง Lightbox และตัวเลือกไฟล์ใน Workspace",
+            th: "รองรับการ์ดข้อความและ Sticky Note, รูปทรง 12 แบบ, กลุ่มการ์ด, เส้นเชื่อมพร้อมป้ายชื่อ, ปากกา/ไฮไลต์/ยางลบ, พรีวิว PDF/DOCX/มาร์กดาวน์/โค้ด/สื่อ/เว็บลิงก์แบบโต้ตอบได้จริง รวมถึง Lightbox และตัวเลือกไฟล์ใน Workspace",
           },
           {
             en: "Integrated with Search, Quick Switcher, Favorites, Tags, Trash filter, Relations Graph backlinks, Minimap, RightPanel Outline/Properties, 4 starter Templates, and SVG / 2x PNG export.",
@@ -668,13 +784,13 @@ const RELEASES: ReleaseVersion[] = [
     isLatest: false,
     tagline: {
       en: "Luno AI High-Fidelity Markdown & Code Highlighting, Webview Security Delegation, Process Optimization & Profile Ergonomics",
-      th: "ระบบเรนเดอร์ Markdown และไฮไลต์โค้ดคุณภาพสูงใน Luno AI, ยกระดับความปลอดภัยลิงก์ภายนอก, ปรับปรุงสถาปัตยกรรมระบบ และเพิ่มความสะดวกในการตั้งค่า",
+      th: "ระบบเรนเดอร์มาร์กดาวน์ และไฮไลต์โค้ดคุณภาพสูงใน Luno AI, ยกระดับความปลอดภัยลิงก์ภายนอก, ปรับปรุงสถาปัตยกรรมระบบ และเพิ่มความสะดวกในการตั้งค่า",
     },
     highlights: [
       {
         title: {
           en: "High-Fidelity Markdown & Code Syntax Highlighting in Luno AI",
-          th: "เรนเดอร์ Markdown และไฮไลต์โค้ดคุณภาพสูงใน Luno AI",
+          th: "เรนเดอร์มาร์กดาวน์ และไฮไลต์โค้ดคุณภาพสูงใน Luno AI",
         },
         description: {
           en: "AI messages now render beautifully with syntax highlighting across dozens of languages, custom code headers with language badges, one-click copy code buttons with tooltips, optional code line numbers, math formulas, task lists, and accent headings.",
@@ -931,7 +1047,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Quickly copy URLs as formatted Markdown or insert web links directly into active notes via a dedicated note selector modal with automatic favicon detection.",
-          th: "คัดลอกลิงก์เป็นรูปแบบ Markdown หรือแทรกลิงก์เข้าสู่โน้ตที่กำลังเปิดอยู่ได้ทันทีผ่านหน้าต่างเลือกโน้ต พร้อมตรวจจับ Favicon ของเว็บไซต์อัตโนมัติ",
+          th: "คัดลอกลิงก์เป็นรูปแบบมาร์กดาวน์ หรือแทรกลิงก์เข้าสู่โน้ตที่กำลังเปิดอยู่ได้ทันทีผ่านหน้าต่างเลือกโน้ต พร้อมตรวจจับ Favicon ของเว็บไซต์อัตโนมัติ",
         },
         icon: ExternalLink,
         badge: { en: "Integration", th: "การเชื่อมโยง", variant: "secondary" },
@@ -1019,7 +1135,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Added 'Copy as Markdown Link' and 'Insert link to active note' with modal note selection.",
-            th: "เพิ่มตัวเลือกคัดลอกลิงก์เป็น Markdown และปุ่มแทรกลิงก์เข้าสู่โน้ตที่กำลังเปิดอยู่ผ่านหน้าต่างเลือกโน้ต",
+            th: "เพิ่มตัวเลือกคัดลอกลิงก์เป็นมาร์กดาวน์ และปุ่มแทรกลิงก์เข้าสู่โน้ตที่กำลังเปิดอยู่ผ่านหน้าต่างเลือกโน้ต",
           },
           {
             en: "Dynamic favicon resolution utility with fallback caching.",
@@ -1329,7 +1445,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Lock any supported text-based note in your workspace with full AES-GCM payload encryption, preserving metadata while keeping your private data safe.",
-          th: "รองรับการล็อกไฟล์ข้อความในระบบทั้งหมดทั้ง Markdown, ข้อความธรรมดา, HTML และ CSS โดยเนื้อหาจะถูกเข้ารหัส AES-GCM ไว้อย่างมิดชิด",
+          th: "รองรับการล็อกไฟล์ข้อความในระบบทั้งหมดทั้งมาร์กดาวน์, ข้อความธรรมดา, HTML และ CSS โดยเนื้อหาจะถูกเข้ารหัส AES-GCM ไว้อย่างมิดชิด",
         },
         icon: Lock,
         badge: { en: "Feature", th: "ฟีเจอร์ใหม่", variant: "secondary" },
@@ -1594,7 +1710,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Refined local attachment path resolution in markdown view.",
-            th: "ปรับปรุงการแปลงพาธไฟล์แนบภายในเครื่องเพื่อแสดงผลรูปภาพในมุมมอง Markdown",
+            th: "ปรับปรุงการแปลงพาธไฟล์แนบภายในเครื่องเพื่อแสดงผลรูปภาพในมุมมองมาร์กดาวน์",
           },
         ],
       },
@@ -2046,7 +2162,7 @@ const RELEASES: ReleaseVersion[] = [
     releaseDate: "2026",
     tagline: {
       en: "Initial Release of Luno Note — Fast, Local-first Markdown Workspace",
-      th: "เปิดตัว Luno Note เวอร์ชันแรก — พื้นที่จดบันทึก Markdown ที่รวดเร็วและปลอดภัยในเครื่องคุณ",
+      th: "เปิดตัว Luno Note เวอร์ชันแรก — พื้นที่จดบันทึกมาร์กดาวน์ที่รวดเร็วและปลอดภัยในเครื่องคุณ",
     },
     highlights: [
       {
@@ -2067,7 +2183,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Rich Markdown WYSIWYG & Source editing modes.",
-            th: "รองรับโหมดแก้ไขทั้งแบบ WYSIWYG และ Source Markdown",
+            th: "รองรับโหมดแก้ไขทั้งแบบ WYSIWYG และ Source มาร์กดาวน์",
           },
           {
             en: "Slash commands (/), code blocks, math formulas, and interactive tables.",
@@ -2104,104 +2220,103 @@ export default function WhatsNewView({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <div
-        data-whats-new-view="true"
-        className="flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col no-scrollbar"
-      >
-        <div className="max-w-5xl w-full mx-auto px-6 py-6 sm:py-7 flex-1 flex flex-col gap-8">
-          {/* 1. Header Section (matching Tags/Favorites tab views) */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                  Luno Note v{APP_VERSION}
-                </h1>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium shrink-0">
-                  {isTh ? "เวอร์ชันล่าสุด" : "Latest Version"}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {isTh
-                  ? "บันทึกการอัปเดตและฟีเจอร์ใหม่ทั้งหมดใน Luno Note"
-                  : "Changelog and overview of what's new in Luno Note"}
-              </p>
+    <div
+      data-whats-new-view="true"
+      className="flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col no-scrollbar"
+    >
+      <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-6">
+        {/* 1. Header Section (matching Tags/Favorites tab views) */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+                Luno Note v{APP_VERSION}
+              </h1>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium shrink-0">
+                {isTh ? "เวอร์ชันล่าสุด" : "Latest Version"}
+              </span>
             </div>
+            <p className="text-xs text-muted-foreground">
+              {isTh
+                ? "บันทึกการอัปเดตและฟีเจอร์ใหม่ทั้งหมดใน Luno Note"
+                : "Changelog and overview of what's new in Luno Note"}
+            </p>
+          </div>
 
-            {/* Action Buttons Group (Settings, Help, GitHub Release) */}
-            <div className="flex items-center gap-1 shrink-0 self-start md:self-center">
-              {onOpenSettings && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => onOpenSettings("about")}
-                      className="h-7 w-7 rounded-md shrink-0 text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
-                    >
-                      <Settings className="h-4 w-4" />
-                      <span className="sr-only">{isTh ? "ตั้งค่า" : "Settings"}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{isTh ? "ตั้งค่า" : "Settings"}</TooltipContent>
-                </Tooltip>
-              )}
-              {onOpenHelp && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => onOpenHelp("features")}
-                      className="h-7 w-7 rounded-md shrink-0 text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
-                    >
-                      <HelpCircle className="h-4 w-4" />
-                      <span className="sr-only">{isTh ? "คู่มือ" : "Help"}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{isTh ? "คู่มือ" : "Help"}</TooltipContent>
-                </Tooltip>
-              )}
+          {/* Action Buttons Group (Settings, Help, GitHub Release) */}
+          <div className="flex items-center gap-1 shrink-0 self-start md:self-center">
+            {onOpenSettings && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    onClick={() => {
-                      if (onOpenWebTab) {
-                        onOpenWebTab(APP_LATEST_RELEASE_URL, `GitHub - Luno Note Releases`);
-                      } else {
-                        openExternalUrl(APP_LATEST_RELEASE_URL);
-                      }
-                    }}
-                    className="h-7 w-7 rounded-md shrink-0 text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
-                    aria-label={isTh ? "เปิด GitHub Release ล่าสุด" : "Open Latest GitHub Release"}
+                    onClick={() => onOpenSettings("about")}
+                    className="h-8 w-8 rounded-lg shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                   >
-                    <ExternalLink className="h-4 w-4" />
-                    <span className="sr-only">{isTh ? "GitHub Release ล่าสุด" : "Latest GitHub Release"}</span>
+                    <Settings className="h-4 w-4" />
+                    <span className="sr-only">{isTh ? "ตั้งค่า" : "Settings"}</span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>{isTh ? "GitHub Release ล่าสุด" : "Latest GitHub Release"}</TooltipContent>
+                <TooltipContent>{isTh ? "ตั้งค่า" : "Settings"}</TooltipContent>
               </Tooltip>
-            </div>
+            )}
+            {onOpenHelp && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onOpenHelp("features")}
+                    className="h-8 w-8 rounded-lg shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                    <span className="sr-only">{isTh ? "คู่มือ" : "Help"}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{isTh ? "คู่มือ" : "Help"}</TooltipContent>
+              </Tooltip>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    if (onOpenWebTab) {
+                      onOpenWebTab(APP_LATEST_RELEASE_URL, `GitHub - Luno Note Releases`);
+                    } else {
+                      openExternalUrl(APP_LATEST_RELEASE_URL);
+                    }
+                  }}
+                  className="h-8 w-8 rounded-lg shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  aria-label={isTh ? "เปิด GitHub Release ล่าสุด" : "Open Latest GitHub Release"}
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span className="sr-only">{isTh ? "GitHub Release ล่าสุด" : "Latest GitHub Release"}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{isTh ? "GitHub Release ล่าสุด" : "Latest GitHub Release"}</TooltipContent>
+            </Tooltip>
           </div>
+        </div>
 
-          {/* Release Header & Key Feature Highlights */}
-          <div className="space-y-6 pt-1 sm:pt-2">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2.5 text-xs text-muted-foreground font-medium">
-                <Clock className="h-3.5 w-3.5 text-primary" />
-                <span>
-                  {isTh ? `เปิดตัวในปี ${activeRelease.releaseDate}` : `Released in ${activeRelease.releaseDate}`}
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight leading-snug">
-                {isTh ? activeRelease.tagline.th : activeRelease.tagline.en}
-              </h2>
+        {/* Release Header & Key Feature Highlights */}
+        <div className="space-y-6 pt-1 sm:pt-2">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5 text-xs text-muted-foreground font-medium">
+              <Clock className="h-3.5 w-3.5 text-primary" />
+              <span>
+                {isTh ? `เปิดตัวในปี ${activeRelease.releaseDate}` : `Released in ${activeRelease.releaseDate}`}
+              </span>
             </div>
+            <h2 className="text-lg sm:text-xl font-bold text-foreground tracking-tight leading-snug">
+              {isTh ? activeRelease.tagline.th : activeRelease.tagline.en}
+            </h2>
+          </div>
 
           {/* Key Feature Highlights Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2211,7 +2326,7 @@ export default function WhatsNewView({
                 <div
                   key={idx}
                   data-whats-new-card="true"
-                  className="rounded-2xl border border-border/60 bg-card/60 p-5 space-y-2.5 shadow-sm"
+                  className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-2.5 shadow-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -2283,12 +2398,15 @@ export default function WhatsNewView({
               return (
                 <div
                   key={rel.version}
-                  className="rounded-2xl border border-border/60 bg-card overflow-hidden transition-colors"
+                  data-whats-new-card="true"
+                  className="rounded-2xl border border-border/60 bg-card transition-colors"
                 >
                   <button
                     type="button"
                     onClick={() => toggleExpand(rel.version)}
-                    className="w-full flex items-center justify-between p-4 text-left hover:bg-muted/40 transition-colors cursor-pointer"
+                    className={`w-full flex items-center justify-between p-4 text-left hover:bg-muted/40 transition-colors cursor-pointer ${
+                      isExpanded ? "rounded-t-2xl" : "rounded-2xl"
+                    }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-xs font-semibold text-foreground shrink-0">
@@ -2305,10 +2423,10 @@ export default function WhatsNewView({
                   </button>
 
                   {isExpanded && (
-                    <div className="p-4 pt-0 border-t border-border/40 bg-card/40 space-y-3 mt-1 luno-tree-reveal">
+                    <div className="p-4 pt-0 border-t border-border/40 bg-card/40 rounded-b-2xl space-y-3 mt-1 luno-tree-reveal">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3">
                         {rel.highlights.map((feat, idx) => (
-                          <div key={idx} className="text-xs p-3 rounded-xl bg-background border border-border/50 space-y-1">
+                          <div key={idx} data-whats-new-subcard="true" className="text-xs p-3 rounded-xl bg-muted/30 border border-border/50 space-y-1">
                             <div className="font-semibold text-foreground flex items-center gap-1.5">
                               <CheckCircle2 className="h-3 w-3 text-primary shrink-0" />
                               <span>{isTh ? feat.title.th : feat.title.en}</span>
@@ -2355,6 +2473,5 @@ export default function WhatsNewView({
         </div>
       </div>
     </div>
-  </TooltipProvider>
-);
+  );
 }

@@ -269,7 +269,23 @@ export function getFileFormatLabel(
       ? (translate(isTh ? "th" : "en", "editor.webmAudio"))
       : (translate(isTh ? "th" : "en", "editor.webmVideo"));
   }
-  if (name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".avi") || name.endsWith(".mkv")) return translate(isTh ? "th" : "en", "fileFormats.videoFile");
+  if (
+    name.endsWith(".mp4") ||
+    name.endsWith(".mov") ||
+    name.endsWith(".avi") ||
+    name.endsWith(".mkv") ||
+    name.endsWith(".wmv") ||
+    name.endsWith(".flv") ||
+    name.endsWith(".m4v") ||
+    name.endsWith(".3gp") ||
+    name.endsWith(".ogv") ||
+    name.endsWith(".m2ts") ||
+    name.endsWith(".mts") ||
+    name.endsWith(".mpg") ||
+    name.endsWith(".mpeg")
+  ) {
+    return translate(isTh ? "th" : "en", "fileFormats.videoFile");
+  }
   if (note.fileType === "binary") return translate(isTh ? "th" : "en", "editor.binaryFile");
 
   if (note.contentFormat === "canvas" || name.endsWith(".canvas")) return translate(isTh ? "th" : "en", "fileFormats.canvas");

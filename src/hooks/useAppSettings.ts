@@ -1,11 +1,12 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { MotionConfig } from "framer-motion";
-import type { IconPackId } from "@/lib/iconPacks";
+import { isIconPackId, type IconPackId } from "@/lib/iconPackTypes";
 import {
   KEYBOARD_LANGUAGE_SYNC_EVENT,
   setFixLanguageSwitchKeyboardEnabled,
 } from "@/lib/fixLanguageSystem";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
+import { getContrastToneFromLuminance } from "@/lib/colorContrast";
 
 export type AppTheme =
   | "emerald"
@@ -97,6 +98,99 @@ export function hexToHsl(hex: string): { h: number; s: number; l: number; hslStr
   return { h, s: sPct, l: lPct, hslString: `${h} ${sPct}% ${lPct}%` };
 }
 
+export function applyCustomAccentCssVars(hex: string, colorScheme: ColorScheme): void {
+  if (typeof document === "undefined") return;
+  const resolvedHex = hex || "#26A295";
+  document.documentElement.setAttribute("data-app-theme", "custom");
+  document.documentElement.setAttribute("data-custom-accent-color", resolvedHex);
+  const logoFilter = getThemeLogoFilter("custom", resolvedHex);
+  document.documentElement.style.setProperty("--logo-filter", logoFilter);
+
+  const { h, s, l, hslString } = hexToHsl(resolvedHex);
+  const isDark =
+    colorScheme === "dark" ||
+    (colorScheme === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+
+  const effS = isDark ? Math.min(s + 5, 100) : s;
+  const effL = isDark ? Math.min(Math.max(l, 55), 70) : l;
+  const effectiveHsl = isDark ? `${h} ${effS}% ${effL}%` : hslString;
+  const contrastFg = getContrastForegroundHsl(h, effS, effL);
+
+  document.documentElement.style.setProperty("--primary", effectiveHsl);
+  document.documentElement.style.setProperty("--primary-foreground", contrastFg);
+  document.documentElement.style.setProperty("--accent", effectiveHsl);
+  document.documentElement.style.setProperty("--accent-foreground", contrastFg);
+  document.documentElement.style.setProperty("--ring", effectiveHsl);
+  document.documentElement.style.setProperty("--sidebar-primary", effectiveHsl);
+  document.documentElement.style.setProperty("--sidebar-primary-foreground", contrastFg);
+  document.documentElement.style.setProperty("--sidebar-ring", effectiveHsl);
+
+  const hl = getCustomCodeHighlightVars(resolvedHex, isDark);
+  document.documentElement.style.setProperty("--hl-tag", hl.hlTag);
+  document.documentElement.style.setProperty("--hl-keyword", hl.hlKeyword);
+  document.documentElement.style.setProperty("--hl-attr", hl.hlAttr);
+  document.documentElement.style.setProperty("--hl-string", hl.hlString);
+  document.documentElement.style.setProperty("--hl-number", hl.hlNumber);
+  document.documentElement.style.setProperty("--hl-punct", hl.hlPunct);
+}
+
+export function clearCustomAccentCssVars(): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.removeAttribute("data-custom-accent-color");
+  document.documentElement.style.removeProperty("--primary");
+  document.documentElement.style.removeProperty("--primary-foreground");
+  document.documentElement.style.removeProperty("--accent");
+  document.documentElement.style.removeProperty("--accent-foreground");
+  document.documentElement.style.removeProperty("--ring");
+  document.documentElement.style.removeProperty("--sidebar-primary");
+  document.documentElement.style.removeProperty("--sidebar-primary-foreground");
+  document.documentElement.style.removeProperty("--sidebar-ring");
+  document.documentElement.style.removeProperty("--hl-tag");
+  document.documentElement.style.removeProperty("--hl-keyword");
+  document.documentElement.style.removeProperty("--hl-attr");
+  document.documentElement.style.removeProperty("--hl-string");
+  document.documentElement.style.removeProperty("--hl-number");
+  document.documentElement.style.removeProperty("--hl-punct");
+}
+
+export function getContrastForegroundHsl(h: number, s: number, l: number): string {
+  const sat = s / 100;
+  const light = l / 100;
+  const c = (1 - Math.abs(2 * light - 1)) * sat;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = light - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) {
+    r = c;
+    g = x;
+  } else if (h < 120) {
+    r = x;
+    g = c;
+  } else if (h < 180) {
+    g = c;
+    b = x;
+  } else if (h < 240) {
+    g = x;
+    b = c;
+  } else if (h < 300) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+  const toLinear = (v: number) => {
+    const ch = v + m;
+    return ch <= 0.03928 ? ch / 12.92 : Math.pow((ch + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return getContrastToneFromLuminance(lum) === "light" ? "0 0% 100%" : "222 47% 9%";
+}
+
 /**
  * Generates an accessible, harmonized syntax highlighting palette based on any custom accent color.
  */
@@ -138,27 +232,35 @@ export function getCustomCodeHighlightVars(hex: string, isDark: boolean): {
 
     return { hlTag, hlKeyword, hlAttr, hlString, hlNumber, hlPunct };
   } else {
-    // Light mode: clean, vivid, and bright (ไม่คล้ำ ไม่ทึบ คมชัดอ่านง่าย)
-    // 1. Tag & Keyword: Theme accent in vibrant primary tone (~44% lightness, ~80% sat)
+    // Light mode: WCAG-accessible vibrant syntax tokens (>= 4.5:1 even on muted light cards)
+    // 1. Tag & Keyword: luminance-adapted lightness per hue band
     const kwSat = Math.min(Math.max(s, 65), 88);
-    const hlKeyword = `hsl(${h} ${kwSat}% 44%)`;
+    const kwLight =
+      h >= 40 && h <= 165
+        ? 28
+        : (h >= 15 && h < 40) || (h > 165 && h <= 198)
+        ? 32
+        : 40;
+    const hlKeyword = `hsl(${h} ${kwSat}% ${kwLight}%)`;
     const hlTag = hlKeyword;
 
     // 2. Attribute: Crisp royal blue or vivid violet
     const attrHue = isCoolGreen ? 218 : isBlueOrSky ? 268 : isPurple ? 210 : 222;
-    const hlAttr = `hsl(${attrHue} 82% 48%)`;
+    const hlAttr = `hsl(${attrHue} 82% 43%)`;
 
-    // 3. String: Fresh, bright leaf emerald (or warm crisp amber for green themes)
+    // 3. String: Rich emerald or warm deep amber for green themes
     const strHue = isCoolGreen ? 32 : 152;
     const strSat = isCoolGreen ? 88 : 76;
-    const hlString = `hsl(${strHue} ${strSat}% 38%)`;
+    const strLight = isCoolGreen ? 32 : 30;
+    const hlString = `hsl(${strHue} ${strSat}% ${strLight}%)`;
 
-    // 4. Number: Crisp warm orange/amber (or bright blue for warm tags)
+    // 4. Number: Crisp burnt orange or deep blue for warm tags
     const numHue = isCoolGreen ? 20 : isBlueOrSky ? 28 : isPurple ? 28 : (h >= 10 && h <= 45 ? 210 : 28);
-    const hlNumber = `hsl(${numHue} 86% 45%)`;
+    const numLight = numHue === 210 ? 38 : 34;
+    const hlNumber = `hsl(${numHue} 86% ${numLight}%)`;
 
-    // 5. Punctuation: Medium clean slate
-    const hlPunct = `hsl(215 22% 52%)`;
+    // 5. Punctuation: Clean legible slate
+    const hlPunct = `hsl(215 22% 40%)`;
 
     return { hlTag, hlKeyword, hlAttr, hlString, hlNumber, hlPunct };
   }
@@ -538,11 +640,68 @@ export type BuiltInFontOption =
   | "mali"
   | "itim"
   | "sriracha"
-  | "chonburi";
+  | "chonburi"
+  | "anuphan"
+  | "jakarta"
+  | "spaceGrotesk"
+  | "k2d"
+  | "trirong"
+  | "pridi"
+  | "charm"
+  | "firaCode"
+  | "pixelifySans";
 
 export type FontFamilyOption = BuiltInFontOption | (string & {});
 
-export type AppearanceStyle = "default" | "paper" | "midnight" | "nord" | "glass" | "cyberpunk" | "catppuccin" | "neumorphism";
+export type AppearanceStyle =
+  | "default"
+  | "paper"
+  | "midnight"
+  | "nord"
+  | "glass"
+  | "cyberpunk"
+  | "catppuccin"
+  | "neumorphism"
+  | "matcha"
+  | "blueprint"
+  | "sakura"
+  | "eink"
+  | "solarized"
+  | "terminal"
+  | "brutalism"
+  | "clay"
+  | "journal"
+  | "editorial"
+  | "holo"
+  | "pixel"
+  | "mecha"
+  | "sunset"
+  | "watercolor"
+  | "aurora"
+  | "artdeco"
+  | "chalkboard"
+  | "terracotta"
+  | "tape"
+  | "stained"
+  | "velvet"
+  | "lavalamp"
+  | "monoprint"
+  | "manga"
+  | "tactical"
+  | "washi"
+  | "engraved"
+  | "ruled"
+  | "vellum"
+  | "kinetic"
+  | "honeybee"
+  | "milkshake"
+  | "citrus"
+  | "filetabs"
+  | "reef"
+  | "arcade"
+  | "twotone"
+  | "jungle"
+  | "honeyglass";
 
 export const VALID_APPEARANCE_STYLES: AppearanceStyle[] = [
   "default",
@@ -553,6 +712,46 @@ export const VALID_APPEARANCE_STYLES: AppearanceStyle[] = [
   "cyberpunk",
   "catppuccin",
   "neumorphism",
+  "matcha",
+  "blueprint",
+  "sakura",
+  "eink",
+  "solarized",
+  "terminal",
+  "brutalism",
+  "clay",
+  "journal",
+  "editorial",
+  "holo",
+  "pixel",
+  "mecha",
+  "sunset",
+  "watercolor",
+  "aurora",
+  "artdeco",
+  "chalkboard",
+  "terracotta",
+  "tape",
+  "stained",
+  "velvet",
+  "lavalamp",
+  "monoprint",
+  "manga",
+  "tactical",
+  "washi",
+  "engraved",
+  "ruled",
+  "vellum",
+  "kinetic",
+  "honeybee",
+  "milkshake",
+  "citrus",
+  "filetabs",
+  "reef",
+  "arcade",
+  "twotone",
+  "jungle",
+  "honeyglass",
 ];
 
 export interface AppearanceStyleOption {
@@ -576,9 +775,9 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     nameKey: "settings.styleDefault",
     descKey: "settings.styleDefaultDesc",
     lightBg: "#ffffff",
-    darkBg: "#0f172a",
+    darkBg: "#16181d",
     lightSidebar: "#f8fafc",
-    darkSidebar: "#090d16",
+    darkSidebar: "#1b1e24",
     accentPreview: "#26A295",
     recommendedTheme: "emerald",
     recommendedColorScheme: "system",
@@ -590,9 +789,9 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     nameKey: "settings.stylePaper",
     descKey: "settings.stylePaperDesc",
     lightBg: "#fbf7ee",
-    darkBg: "#1c1815",
+    darkBg: "#1b1613",
     lightSidebar: "#f4ede0",
-    darkSidebar: "#161311",
+    darkSidebar: "#16120f",
     accentPreview: "hsl(38 92% 50%)",
     recommendedTheme: "amber",
     recommendedColorScheme: "light",
@@ -605,8 +804,8 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     descKey: "settings.styleMidnightDesc",
     lightBg: "#ffffff",
     darkBg: "#000000",
-    lightSidebar: "#f4f4f5",
-    darkSidebar: "#080808",
+    lightSidebar: "#f5f5f5",
+    darkSidebar: "#000000",
     accentPreview: "hsl(189 94% 43%)",
     recommendedTheme: "cyan",
     recommendedColorScheme: "dark",
@@ -620,7 +819,7 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     lightBg: "#eceff4",
     darkBg: "#242933",
     lightSidebar: "#e5e9f0",
-    darkSidebar: "#1e222a",
+    darkSidebar: "#1d212a",
     accentPreview: "hsl(217 91% 53%)",
     recommendedTheme: "blue",
     recommendedColorScheme: "dark",
@@ -631,29 +830,31 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     id: "glass",
     nameKey: "settings.styleGlass",
     descKey: "settings.styleGlassDesc",
-    lightBg: "linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)",
-    darkBg: "linear-gradient(135deg, #090e17 0%, #030712 100%)",
-    lightSidebar: "rgba(255,255,255,0.7)",
-    darkSidebar: "rgba(15,23,42,0.7)",
-    accentPreview: "hsl(189 94% 43%)",
-    recommendedTheme: "cyan",
+    lightBg:
+      "radial-gradient(circle at 14% 16%, rgba(236, 72, 153, 0.13), transparent 46%), radial-gradient(circle at 86% 24%, rgba(34, 211, 238, 0.19), transparent 48%), radial-gradient(circle at 50% 88%, rgba(168, 85, 247, 0.13), transparent 52%), linear-gradient(135deg, #f8fafc 0%, #f1f6fc 50%, #f9f5fd 100%)",
+    darkBg:
+      "radial-gradient(circle at 16% 18%, rgba(45, 212, 191, 0.17), transparent 48%), radial-gradient(circle at 84% 22%, rgba(192, 132, 252, 0.16), transparent 50%), radial-gradient(circle at 50% 88%, rgba(56, 189, 248, 0.17), transparent 52%), linear-gradient(135deg, #070b16 0%, #0b1224 52%, #100c1e 100%)",
+    lightSidebar: "rgba(255, 255, 255, 0.42)",
+    darkSidebar: "rgba(15, 23, 42, 0.42)",
+    accentPreview: "hsl(199 89% 48%)",
+    recommendedTheme: "sky",
     recommendedColorScheme: "dark",
-    recommendedFontFamily: "prompt",
-    recommendedEditorFontFamily: "prompt",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "jakarta",
   },
   {
     id: "cyberpunk",
     nameKey: "settings.styleCyberpunk",
     descKey: "settings.styleCyberpunkDesc",
-    lightBg: "#fdf4ff",
-    darkBg: "#08040f",
+    lightBg: "linear-gradient(135deg, #fdf4ff 0%, #f5e8ff 55%, #ecfeff 100%)",
+    darkBg: "linear-gradient(135deg, #0a0314 0%, #120624 55%, #06020d 100%)",
     lightSidebar: "#fae8ff",
     darkSidebar: "#0d0618",
     accentPreview: "hsl(292 84% 61%)",
     recommendedTheme: "fuchsia",
     recommendedColorScheme: "dark",
     recommendedFontFamily: "chakraPetch",
-    recommendedEditorFontFamily: "mono",
+    recommendedEditorFontFamily: "firaCode",
   },
   {
     id: "catppuccin",
@@ -675,13 +876,595 @@ export const APPEARANCE_STYLE_OPTIONS: AppearanceStyleOption[] = [
     descKey: "settings.styleNeumorphismDesc",
     lightBg: "#e5e9ef",
     darkBg: "#242831",
-    lightSidebar: "#dde2ea",
-    darkSidebar: "#1c2028",
+    lightSidebar: "#e5e9ef",
+    darkSidebar: "#242831",
     accentPreview: "#3b82f6",
     recommendedTheme: "blue",
     recommendedColorScheme: "system",
-    recommendedFontFamily: "inter",
-    recommendedEditorFontFamily: "inter",
+    recommendedFontFamily: "anuphan",
+    recommendedEditorFontFamily: "anuphan",
+  },
+  {
+    id: "matcha",
+    nameKey: "settings.styleMatcha",
+    descKey: "settings.styleMatchaDesc",
+    lightBg: "#f6f8f4",
+    darkBg: "#141b16",
+    lightSidebar: "#edf2e9",
+    darkSidebar: "#101612",
+    accentPreview: "#26A295",
+    recommendedTheme: "emerald",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "sarabun",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "blueprint",
+    nameKey: "settings.styleBlueprint",
+    descKey: "settings.styleBlueprintDesc",
+    lightBg: "#f2f6fc",
+    darkBg: "#0b192c",
+    lightSidebar: "#e8effa",
+    darkSidebar: "#081424",
+    accentPreview: "hsl(199 89% 48%)",
+    recommendedTheme: "sky",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "k2d",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "sakura",
+    nameKey: "settings.styleSakura",
+    descKey: "settings.styleSakuraDesc",
+    lightBg: "#fff7f9",
+    darkBg: "#1d141b",
+    lightSidebar: "#fceef2",
+    darkSidebar: "#160f15",
+    accentPreview: "hsl(347 77% 50%)",
+    recommendedTheme: "rose",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "mali",
+    recommendedEditorFontFamily: "charm",
+  },
+  {
+    id: "eink",
+    nameKey: "settings.styleEink",
+    descKey: "settings.styleEinkDesc",
+    lightBg: "#f8f8f6",
+    darkBg: "#161616",
+    lightSidebar: "#f0f0ec",
+    darkSidebar: "#111111",
+    accentPreview: "hsl(215 16% 40%)",
+    recommendedTheme: "slate",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "pridi",
+    recommendedEditorFontFamily: "pridi",
+  },
+  {
+    id: "solarized",
+    nameKey: "settings.styleSolarized",
+    descKey: "settings.styleSolarizedDesc",
+    lightBg: "#fdf6e3",
+    darkBg: "#002b36",
+    lightSidebar: "#eee8d5",
+    darkSidebar: "#00212b",
+    accentPreview: "hsl(166 72% 36%)",
+    recommendedTheme: "teal",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "anuphan",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "terminal",
+    nameKey: "settings.styleTerminal",
+    descKey: "settings.styleTerminalDesc",
+    lightBg: "#ecebe4",
+    darkBg: "#040a06",
+    lightSidebar: "#e2e0d6",
+    darkSidebar: "#020604",
+    accentPreview: "hsl(84 81% 44%)",
+    recommendedTheme: "lime",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "firaCode",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "brutalism",
+    nameKey: "settings.styleBrutalism",
+    descKey: "settings.styleBrutalismDesc",
+    lightBg: "#fef9ef",
+    darkBg: "#141413",
+    lightSidebar: "#fde68a",
+    darkSidebar: "#1f1f1d",
+    accentPreview: "hsl(38 92% 50%)",
+    recommendedTheme: "amber",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "spaceGrotesk",
+    recommendedEditorFontFamily: "spaceGrotesk",
+  },
+  {
+    id: "clay",
+    nameKey: "settings.styleClay",
+    descKey: "settings.styleClayDesc",
+    lightBg: "#eef2ff",
+    darkBg: "#1e2235",
+    lightSidebar: "#e4e9fc",
+    darkSidebar: "#181b2b",
+    accentPreview: "hsl(239 84% 67%)",
+    recommendedTheme: "indigo",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "mitr",
+  },
+  {
+    id: "journal",
+    nameKey: "settings.styleJournal",
+    descKey: "settings.styleJournalDesc",
+    lightBg: "#faf8f3",
+    darkBg: "#1c1b18",
+    lightSidebar: "#f2efe6",
+    darkSidebar: "#161512",
+    accentPreview: "hsl(166 72% 36%)",
+    recommendedTheme: "teal",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "sarabun",
+    recommendedEditorFontFamily: "itim",
+  },
+  {
+    id: "editorial",
+    nameKey: "settings.styleEditorial",
+    descKey: "settings.styleEditorialDesc",
+    lightBg: "#f6f4ef",
+    darkBg: "#141413",
+    lightSidebar: "#ece9e1",
+    darkSidebar: "#0f0f0e",
+    accentPreview: "hsl(347 77% 50%)",
+    recommendedTheme: "rose",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "trirong",
+    recommendedEditorFontFamily: "trirong",
+  },
+  {
+    id: "holo",
+    nameKey: "settings.styleHolo",
+    descKey: "settings.styleHoloDesc",
+    lightBg: "linear-gradient(135deg, #f4f5f8 0%, #eef2ff 50%, #fdf2f8 100%)",
+    darkBg: "linear-gradient(135deg, #0d0f14 0%, #12141c 50%, #140f19 100%)",
+    lightSidebar: "#eceef4",
+    darkSidebar: "#090b0f",
+    accentPreview: "hsl(189 94% 43%)",
+    recommendedTheme: "cyan",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "k2d",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "pixel",
+    nameKey: "settings.stylePixel",
+    descKey: "settings.stylePixelDesc",
+    lightBg: "#e4e4e7",
+    darkBg: "#17142b",
+    lightSidebar: "#d4d4d8",
+    darkSidebar: "#120f24",
+    accentPreview: "hsl(239 84% 67%)",
+    recommendedTheme: "indigo",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "pixelifySans",
+    recommendedEditorFontFamily: "pixelifySans",
+  },
+  {
+    id: "mecha",
+    nameKey: "settings.styleMecha",
+    descKey: "settings.styleMechaDesc",
+    lightBg: "#f3f6fb",
+    darkBg: "#111520",
+    lightSidebar: "#e2eaf6",
+    darkSidebar: "#0d111a",
+    accentPreview: "hsl(217 91% 53%)",
+    recommendedTheme: "blue",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "k2d",
+    recommendedEditorFontFamily: "ibmPlexThai",
+  },
+  {
+    id: "sunset",
+    nameKey: "settings.styleSunset",
+    descKey: "settings.styleSunsetDesc",
+    lightBg: "linear-gradient(135deg, #fffaf3 0%, #ffedd5 45%, #fce7f3 78%, #f3e8ff 100%)",
+    darkBg: "linear-gradient(135deg, #160d18 0%, #241221 48%, #2a141c 100%)",
+    lightSidebar: "#fef1e6",
+    darkSidebar: "#120a14",
+    accentPreview: "hsl(25 95% 60%)",
+    recommendedTheme: "orange",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "anuphan",
+  },
+  {
+    id: "watercolor",
+    nameKey: "settings.styleWatercolor",
+    descKey: "settings.styleWatercolorDesc",
+    lightBg:
+      "radial-gradient(circle at 12% 14%, rgba(125, 211, 252, 0.28), transparent 46%), radial-gradient(circle at 86% 18%, rgba(253, 186, 116, 0.24), transparent 46%), radial-gradient(circle at 82% 86%, rgba(196, 181, 253, 0.26), transparent 48%), radial-gradient(circle at 18% 86%, rgba(110, 231, 183, 0.24), transparent 48%), #fcfbf9",
+    darkBg:
+      "radial-gradient(circle at 14% 16%, rgba(56, 189, 248, 0.16), transparent 48%), radial-gradient(circle at 84% 20%, rgba(251, 146, 60, 0.14), transparent 48%), radial-gradient(circle at 80% 84%, rgba(167, 139, 250, 0.18), transparent 50%), radial-gradient(circle at 20% 84%, rgba(52, 211, 153, 0.14), transparent 48%), #13111c",
+    lightSidebar: "#f5f4f8",
+    darkSidebar: "#100e18",
+    accentPreview: "hsl(199 89% 48%)",
+    recommendedTheme: "sky",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "prompt",
+    recommendedEditorFontFamily: "anuphan",
+  },
+  {
+    id: "aurora",
+    nameKey: "settings.styleAurora",
+    descKey: "settings.styleAuroraDesc",
+    lightBg: "linear-gradient(135deg, #f0fdf8 0%, #ecfeff 50%, #f5f3ff 100%)",
+    darkBg: "linear-gradient(135deg, #060f14 0%, #081b21 48%, #111329 100%)",
+    lightSidebar: "#e4f6f1",
+    darkSidebar: "#050c10",
+    accentPreview: "hsl(158 64% 52%)",
+    recommendedTheme: "mint",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "artdeco",
+    nameKey: "settings.styleArtdeco",
+    descKey: "settings.styleArtdecoDesc",
+    lightBg: "#f8f4eb",
+    darkBg: "#0f0e0c",
+    lightSidebar: "#efe8d8",
+    darkSidebar: "#0a0908",
+    accentPreview: "hsl(45 93% 47%)",
+    recommendedTheme: "gold",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "chonburi",
+    recommendedEditorFontFamily: "trirong",
+  },
+  {
+    id: "chalkboard",
+    nameKey: "settings.styleChalkboard",
+    descKey: "settings.styleChalkboardDesc",
+    lightBg: "#f0f3f0",
+    darkBg: "#15221c",
+    lightSidebar: "#e4eae5",
+    darkSidebar: "#101b16",
+    accentPreview: "hsl(158 64% 52%)",
+    recommendedTheme: "mint",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "mali",
+    recommendedEditorFontFamily: "itim",
+  },
+  {
+    id: "terracotta",
+    nameKey: "settings.styleTerracotta",
+    descKey: "settings.styleTerracottaDesc",
+    lightBg: "#f6ede3",
+    darkBg: "#1b1310",
+    lightSidebar: "#ece0d3",
+    darkSidebar: "#150f0c",
+    accentPreview: "hsl(14 90% 63%)",
+    recommendedTheme: "coral",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "anuphan",
+    recommendedEditorFontFamily: "pridi",
+  },
+  {
+    id: "tape",
+    nameKey: "settings.styleTape",
+    descKey: "settings.styleTapeDesc",
+    lightBg: "#ebe6dc",
+    darkBg: "#17181c",
+    lightSidebar: "#dfd8cc",
+    darkSidebar: "#121317",
+    accentPreview: "hsl(25 95% 60%)",
+    recommendedTheme: "orange",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "spaceGrotesk",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "stained",
+    nameKey: "settings.styleStained",
+    descKey: "settings.styleStainedDesc",
+    lightBg:
+      "radial-gradient(circle at 14% 16%, rgba(37, 99, 235, 0.14), transparent 44%), radial-gradient(circle at 86% 18%, rgba(225, 29, 72, 0.14), transparent 44%), radial-gradient(circle at 22% 84%, rgba(5, 150, 105, 0.14), transparent 46%), radial-gradient(circle at 84% 84%, rgba(217, 119, 6, 0.14), transparent 46%), #f4f3f7",
+    darkBg:
+      "radial-gradient(circle at 14% 16%, rgba(37, 99, 235, 0.18), transparent 45%), radial-gradient(circle at 86% 18%, rgba(225, 29, 72, 0.18), transparent 45%), radial-gradient(circle at 22% 84%, rgba(5, 150, 105, 0.17), transparent 46%), radial-gradient(circle at 84% 84%, rgba(217, 119, 6, 0.16), transparent 46%), #100f16",
+    lightSidebar: "#eae8f0",
+    darkSidebar: "#0c0b11",
+    accentPreview: "hsl(346 84% 50%)",
+    recommendedTheme: "ruby",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "trirong",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "velvet",
+    nameKey: "settings.styleVelvet",
+    descKey: "settings.styleVelvetDesc",
+    lightBg: "#faf4ee",
+    darkBg: "#140e10",
+    lightSidebar: "#f2e7de",
+    darkSidebar: "#0f0a0c",
+    accentPreview: "hsl(350 89% 60%)",
+    recommendedTheme: "crimson",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "pridi",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "lavalamp",
+    nameKey: "settings.styleLavalamp",
+    descKey: "settings.styleLavalampDesc",
+    lightBg:
+      "radial-gradient(circle at 22% 24%, rgba(249, 115, 22, 0.22), transparent 36%), radial-gradient(circle at 78% 28%, rgba(236, 72, 153, 0.22), transparent 38%), radial-gradient(circle at 48% 82%, rgba(59, 130, 246, 0.20), transparent 40%), #fbf7ff",
+    darkBg:
+      "radial-gradient(circle at 22% 24%, rgba(249, 115, 22, 0.22), transparent 38%), radial-gradient(circle at 78% 28%, rgba(236, 72, 153, 0.22), transparent 40%), radial-gradient(circle at 48% 82%, rgba(59, 130, 246, 0.20), transparent 42%), #110c1e",
+    lightSidebar: "#f3ecf9",
+    darkSidebar: "#0d0917",
+    accentPreview: "hsl(262 83% 58%)",
+    recommendedTheme: "violet",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "prompt",
+    recommendedEditorFontFamily: "jakarta",
+  },
+  {
+    id: "monoprint",
+    nameKey: "settings.styleMonoprint",
+    descKey: "settings.styleMonoprintDesc",
+    lightBg: "#f7f4ec",
+    darkBg: "#13161f",
+    lightSidebar: "#eee9dc",
+    darkSidebar: "#0e1118",
+    accentPreview: "hsl(217 91% 53%)",
+    recommendedTheme: "blue",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "spaceGrotesk",
+    recommendedEditorFontFamily: "k2d",
+  },
+  {
+    id: "manga",
+    nameKey: "settings.styleManga",
+    descKey: "settings.styleMangaDesc",
+    lightBg: "radial-gradient(rgba(17, 24, 39, 0.08) 1px, transparent 1px), #fafaf9",
+    darkBg: "radial-gradient(rgba(244, 63, 94, 0.12) 1px, transparent 1px), #0c0d12",
+    lightSidebar: "#f1f0ee",
+    darkSidebar: "#08090c",
+    accentPreview: "hsl(350 89% 60%)",
+    recommendedTheme: "crimson",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "spaceGrotesk",
+    recommendedEditorFontFamily: "k2d",
+  },
+  {
+    id: "tactical",
+    nameKey: "settings.styleTactical",
+    descKey: "settings.styleTacticalDesc",
+    lightBg:
+      "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(15, 23, 42, 0.03) 2px, rgba(15, 23, 42, 0.03) 3px), #eef2f6",
+    darkBg:
+      "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(56, 189, 248, 0.03) 2px, rgba(56, 189, 248, 0.03) 3px), #090e14",
+    lightSidebar: "#e3e9f0",
+    darkSidebar: "#060a0f",
+    accentPreview: "hsl(38 92% 50%)",
+    recommendedTheme: "amber",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "chakraPetch",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "washi",
+    nameKey: "settings.styleWashi",
+    descKey: "settings.styleWashiDesc",
+    lightBg: "#faf7ef",
+    darkBg: "#151914",
+    lightSidebar: "#f1ece0",
+    darkSidebar: "#10140f",
+    accentPreview: "hsl(166 72% 36%)",
+    recommendedTheme: "teal",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "trirong",
+    recommendedEditorFontFamily: "pridi",
+  },
+  {
+    id: "engraved",
+    nameKey: "settings.styleEngraved",
+    descKey: "settings.styleEngravedDesc",
+    lightBg: "#f1f5f9",
+    darkBg: "#161c26",
+    lightSidebar: "#ebf0f7",
+    darkSidebar: "#121721",
+    accentPreview: "hsl(199 89% 48%)",
+    recommendedTheme: "sky",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "anuphan",
+    recommendedEditorFontFamily: "ibmPlexThai",
+  },
+  {
+    id: "ruled",
+    nameKey: "settings.styleRuled",
+    descKey: "settings.styleRuledDesc",
+    lightBg: "repeating-linear-gradient(180deg, transparent, transparent 23px, rgba(59, 130, 246, 0.14) 23px, rgba(59, 130, 246, 0.14) 24px), #fdfcf8",
+    darkBg: "repeating-linear-gradient(180deg, transparent, transparent 23px, rgba(96, 165, 250, 0.11) 23px, rgba(96, 165, 250, 0.11) 24px), #131722",
+    lightSidebar: "#e8edf6",
+    darkSidebar: "#0e121b",
+    accentPreview: "hsl(217 91% 53%)",
+    recommendedTheme: "blue",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "itim",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "vellum",
+    nameKey: "settings.styleVellum",
+    descKey: "settings.styleVellumDesc",
+    lightBg:
+      "linear-gradient(rgba(180, 105, 65, 0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(180, 105, 65, 0.12) 1px, transparent 1px), #f8f5ef",
+    darkBg:
+      "linear-gradient(rgba(217, 138, 92, 0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(217, 138, 92, 0.12) 1px, transparent 1px), #14110f",
+    lightSidebar: "#efe9df",
+    darkSidebar: "#100d0b",
+    accentPreview: "hsl(38 92% 50%)",
+    recommendedTheme: "amber",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "pridi",
+    recommendedEditorFontFamily: "anuphan",
+  },
+  {
+    id: "kinetic",
+    nameKey: "settings.styleKinetic",
+    descKey: "settings.styleKineticDesc",
+    lightBg:
+      "repeating-radial-gradient(circle at 80% 20%, transparent 0, transparent 22px, rgba(6, 182, 212, 0.09) 22px, rgba(6, 182, 212, 0.09) 23px), #f2f9fc",
+    darkBg:
+      "repeating-radial-gradient(circle at 80% 20%, transparent 0, transparent 22px, rgba(45, 212, 191, 0.09) 22px, rgba(45, 212, 191, 0.09) 23px), #08101c",
+    lightSidebar: "#e6f4f8",
+    darkSidebar: "#050b14",
+    accentPreview: "hsl(189 94% 43%)",
+    recommendedTheme: "cyan",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "honeybee",
+    nameKey: "settings.styleHoneybee",
+    descKey: "settings.styleHoneybeeDesc",
+    lightBg:
+      "radial-gradient(circle, rgba(245, 158, 11, 0.14) 1.5px, transparent 2px), #fffbeb",
+    darkBg:
+      "radial-gradient(circle, rgba(251, 191, 36, 0.12) 1.5px, transparent 2px), #1a130e",
+    lightSidebar: "#fef3c7",
+    darkSidebar: "#140e0a",
+    accentPreview: "hsl(38 92% 50%)",
+    recommendedTheme: "amber",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "mali",
+    recommendedEditorFontFamily: "itim",
+  },
+  {
+    id: "milkshake",
+    nameKey: "settings.styleMilkshake",
+    descKey: "settings.styleMilkshakeDesc",
+    lightBg:
+      "radial-gradient(circle at 20% 25%, rgba(244, 114, 182, 0.25) 1.5px, transparent 2px), radial-gradient(circle at 75% 30%, rgba(52, 211, 153, 0.25) 1.5px, transparent 2px), radial-gradient(circle at 45% 75%, rgba(250, 204, 21, 0.25) 1.5px, transparent 2px), #fff8fa",
+    darkBg:
+      "radial-gradient(circle at 20% 25%, rgba(244, 114, 182, 0.20) 1.5px, transparent 2px), radial-gradient(circle at 75% 30%, rgba(52, 211, 153, 0.20) 1.5px, transparent 2px), radial-gradient(circle at 45% 75%, rgba(250, 204, 21, 0.20) 1.5px, transparent 2px), #1b1218",
+    lightSidebar: "#ffeef4",
+    darkSidebar: "#150e13",
+    accentPreview: "hsl(347 77% 50%)",
+    recommendedTheme: "rose",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "mitr",
+    recommendedEditorFontFamily: "mali",
+  },
+  {
+    id: "citrus",
+    nameKey: "settings.styleCitrus",
+    descKey: "settings.styleCitrusDesc",
+    lightBg: "linear-gradient(135deg, #f9fee7 0%, #f5f3ff 100%)",
+    darkBg: "linear-gradient(135deg, #0d120a 0%, #150e24 100%)",
+    lightSidebar: "#effad6",
+    darkSidebar: "#0a0e09",
+    accentPreview: "hsl(262 83% 58%)",
+    recommendedTheme: "violet",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "spaceGrotesk",
+    recommendedEditorFontFamily: "chakraPetch",
+  },
+  {
+    id: "filetabs",
+    nameKey: "settings.styleFiletabs",
+    descKey: "settings.styleFiletabsDesc",
+    lightBg: "#f7f5ef",
+    darkBg: "#151821",
+    lightSidebar: "#ece9e0",
+    darkSidebar: "#10131b",
+    accentPreview: "hsl(199 89% 48%)",
+    recommendedTheme: "sky",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "anuphan",
+    recommendedEditorFontFamily: "ibmPlexThai",
+  },
+  {
+    id: "reef",
+    nameKey: "settings.styleReef",
+    descKey: "settings.styleReefDesc",
+    lightBg:
+      "radial-gradient(circle at 18% 22%, rgba(45, 212, 191, 0.16), transparent 44%), radial-gradient(circle at 82% 76%, rgba(251, 113, 133, 0.14), transparent 46%), #eff9fc",
+    darkBg:
+      "radial-gradient(circle at 18% 22%, rgba(45, 212, 191, 0.16), transparent 44%), radial-gradient(circle at 82% 76%, rgba(251, 113, 133, 0.15), transparent 46%), #08182b",
+    lightSidebar: "#e2f5fa",
+    darkSidebar: "#061221",
+    accentPreview: "hsl(14 90% 63%)",
+    recommendedTheme: "coral",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "prompt",
+  },
+  {
+    id: "arcade",
+    nameKey: "settings.styleArcade",
+    descKey: "settings.styleArcadeDesc",
+    lightBg: "#f2f5ff",
+    darkBg: "#0a0e24",
+    lightSidebar: "#e6ecff",
+    darkSidebar: "#070a1b",
+    accentPreview: "hsl(292 84% 61%)",
+    recommendedTheme: "fuchsia",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "chakraPetch",
+    recommendedEditorFontFamily: "firaCode",
+  },
+  {
+    id: "twotone",
+    nameKey: "settings.styleTwotone",
+    descKey: "settings.styleTwotoneDesc",
+    lightBg: "#f9fcf9",
+    darkBg: "#101715",
+    lightSidebar: "#efeafd",
+    darkSidebar: "#1b1629",
+    accentPreview: "hsl(262 83% 58%)",
+    recommendedTheme: "violet",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "k2d",
+    recommendedEditorFontFamily: "anuphan",
+  },
+  {
+    id: "jungle",
+    nameKey: "settings.styleJungle",
+    descKey: "settings.styleJungleDesc",
+    lightBg:
+      "radial-gradient(circle at 16% 18%, rgba(16, 185, 129, 0.14), transparent 45%), radial-gradient(circle at 84% 80%, rgba(236, 72, 153, 0.12), transparent 45%), #f1fbf5",
+    darkBg:
+      "radial-gradient(circle at 16% 18%, rgba(16, 185, 129, 0.16), transparent 45%), radial-gradient(circle at 84% 80%, rgba(236, 72, 153, 0.14), transparent 45%), #071c15",
+    lightSidebar: "#e3f7eb",
+    darkSidebar: "#05140f",
+    accentPreview: "#26A295",
+    recommendedTheme: "emerald",
+    recommendedColorScheme: "dark",
+    recommendedFontFamily: "prompt",
+    recommendedEditorFontFamily: "sarabun",
+  },
+  {
+    id: "honeyglass",
+    nameKey: "settings.styleHoneyglass",
+    descKey: "settings.styleHoneyglassDesc",
+    lightBg:
+      "radial-gradient(circle at 14% 16%, rgba(251, 191, 36, 0.24), transparent 46%), radial-gradient(circle at 86% 24%, rgba(245, 158, 11, 0.18), transparent 48%), radial-gradient(circle at 50% 88%, rgba(253, 186, 116, 0.20), transparent 52%), linear-gradient(135deg, #fffdf7 0%, #fef7e2 50%, #fff4d6 100%)",
+    darkBg:
+      "radial-gradient(circle at 16% 18%, rgba(245, 158, 11, 0.20), transparent 48%), radial-gradient(circle at 84% 22%, rgba(217, 119, 6, 0.18), transparent 50%), radial-gradient(circle at 50% 88%, rgba(251, 191, 36, 0.14), transparent 52%), linear-gradient(135deg, #120c05 0%, #1d1307 52%, #170e06 100%)",
+    lightSidebar: "rgba(255, 250, 235, 0.48)",
+    darkSidebar: "rgba(34, 22, 10, 0.48)",
+    accentPreview: "hsl(38 92% 50%)",
+    recommendedTheme: "amber",
+    recommendedColorScheme: "light",
+    recommendedFontFamily: "jakarta",
+    recommendedEditorFontFamily: "jakarta",
   },
 ];
 
@@ -716,12 +1499,92 @@ export interface AppSettings {
   trashRetentionDays: number;
   autoEmptyTrash: boolean;
 
-  defaultExtension: "md" | "txt" | "html";
+  defaultExtension: "md" | "txt" | "html" | "canvas";
   newFilePattern: "untitled" | "date" | "daily";
-  defaultNoteTemplate: "blank" | "meeting" | "daily" | "project" | "todo" | "study" | "bug";
-  defaultTemplateMd: "blank" | "meeting" | "daily" | "project" | "todo" | "study" | "bug";
-  defaultTemplateTxt: "blank" | "notes" | "todo" | "meeting" | "journal" | "readme" | "daily" | "project" | "study" | "bug";
-  defaultTemplateHtml: "blank" | "basic-website" | "landing-page" | "portfolio" | "blog" | "dashboard" | "meeting" | "daily" | "project" | "todo" | "study" | "bug";
+  defaultNoteTemplate:
+    | "blank"
+    | "daily"
+    | "weekly-review"
+    | "todo"
+    | "meeting"
+    | "project"
+    | "study"
+    | "book-notes"
+    | "cornell-notes"
+    | "content-planner"
+    | "api-doc"
+    | "bug"
+    | "habit-tracker"
+    | "monthly-budget"
+    | "travel-itinerary";
+  defaultTemplateMd:
+    | "blank"
+    | "daily"
+    | "weekly-review"
+    | "todo"
+    | "meeting"
+    | "project"
+    | "study"
+    | "book-notes"
+    | "cornell-notes"
+    | "content-planner"
+    | "api-doc"
+    | "bug"
+    | "habit-tracker"
+    | "monthly-budget"
+    | "travel-itinerary";
+  defaultTemplateTxt:
+    | "blank"
+    | "notes"
+    | "todo"
+    | "meeting"
+    | "journal"
+    | "work-log"
+    | "readme"
+    | "changelog"
+    | "lecture-notes"
+    | "server-config"
+    | "incident-report"
+    | "shopping-list"
+    | "recipe-txt"
+    | "daily"
+    | "project"
+    | "study"
+    | "bug";
+  defaultTemplateHtml:
+    | "blank"
+    | "basic-website"
+    | "landing-page"
+    | "portfolio"
+    | "blog"
+    | "dashboard"
+    | "documentation"
+    | "link-tree"
+    | "invoice"
+    | "pricing-table"
+    | "event-invite"
+    | "restaurant-menu"
+    | "faq-page"
+    | "meeting"
+    | "daily"
+    | "project"
+    | "todo"
+    | "study"
+    | "bug";
+  defaultTemplateCanvas:
+    | "blank"
+    | "canvas-mindmap"
+    | "canvas-kanban"
+    | "canvas-flowchart"
+    | "canvas-study"
+    | "canvas-decision-tree"
+    | "canvas-system-arch"
+    | "canvas-user-flow"
+    | "canvas-swot"
+    | "canvas-retro"
+    | "canvas-roadmap"
+    | "canvas-er-diagram"
+    | "canvas-weekly-planner";
   autoFolderIcons: boolean;
   showFileIcons: boolean;
   showFileExtensions: boolean;
@@ -738,6 +1601,12 @@ export interface AppSettings {
   tagColorStyle: "multicolor" | "accent";
   accentHeadings: boolean;
   customAccentColor?: string;
+  editorBackgroundEnabled: boolean;
+  editorBackgroundImage: string;
+  editorBackgroundOpacity: number;
+  editorBackgroundBlur: number;
+  editorBackgroundFit: "cover" | "contain" | "tile";
+  editorBackgroundPosition: "center" | "top" | "bottom";
 
   // Editor Settings
   showToolbar: boolean;
@@ -772,7 +1641,9 @@ export interface AppSettings {
 }
 
 const STORAGE_KEY = "notes-app-settings";
-const FIXED_SIDEBAR_WIDTH = 280;
+export const DEFAULT_SIDEBAR_WIDTH = 264;
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 520;
 
 const VALID_THEMES: AppTheme[] = [
   "emerald",
@@ -814,6 +1685,15 @@ export const VALID_FONT_FAMILIES: FontFamilyOption[] = [
   "itim",
   "sriracha",
   "chonburi",
+  "anuphan",
+  "jakarta",
+  "spaceGrotesk",
+  "k2d",
+  "trirong",
+  "pridi",
+  "charm",
+  "firaCode",
+  "pixelifySans",
 ];
 
 export const FONT_FAMILY_CSS: Record<FontFamilyOption, string> = {
@@ -833,6 +1713,15 @@ export const FONT_FAMILY_CSS: Record<FontFamilyOption, string> = {
   itim: "'Itim', cursive, sans-serif",
   sriracha: "'Sriracha', cursive, sans-serif",
   chonburi: "'Chonburi', cursive, serif",
+  anuphan: "'Anuphan', 'Inter', sans-serif",
+  jakarta: "'Plus Jakarta Sans', 'Anuphan', sans-serif",
+  spaceGrotesk: "'Space Grotesk', 'Anuphan', sans-serif",
+  k2d: "'K2D', 'IBM Plex Sans Thai', sans-serif",
+  trirong: "'Trirong', 'Noto Serif Thai', Georgia, serif",
+  pridi: "'Pridi', 'Noto Serif Thai', Georgia, serif",
+  charm: "'Charm', 'Mali', cursive, sans-serif",
+  firaCode: "'Fira Code', 'JetBrains Mono', 'IBM Plex Sans Thai', ui-monospace, monospace",
+  pixelifySans: "'Pixelify Sans', 'Chakra Petch', sans-serif",
 };
 
 export const FONT_OPTIONS: { id: FontFamilyOption; nameKey: string; css: string }[] = [
@@ -840,6 +1729,11 @@ export const FONT_OPTIONS: { id: FontFamilyOption; nameKey: string; css: string 
   { id: "system", nameKey: "settings.fontSystem", css: FONT_FAMILY_CSS.system },
   { id: "serif", nameKey: "settings.fontSerif", css: FONT_FAMILY_CSS.serif },
   { id: "mono", nameKey: "settings.fontMono", css: FONT_FAMILY_CSS.mono },
+  { id: "firaCode", nameKey: "settings.fontFiraCode", css: FONT_FAMILY_CSS.firaCode },
+  { id: "anuphan", nameKey: "settings.fontAnuphan", css: FONT_FAMILY_CSS.anuphan },
+  { id: "jakarta", nameKey: "settings.fontJakarta", css: FONT_FAMILY_CSS.jakarta },
+  { id: "spaceGrotesk", nameKey: "settings.fontSpaceGrotesk", css: FONT_FAMILY_CSS.spaceGrotesk },
+  { id: "k2d", nameKey: "settings.fontK2d", css: FONT_FAMILY_CSS.k2d },
   { id: "prompt", nameKey: "settings.fontPrompt", css: FONT_FAMILY_CSS.prompt },
   { id: "sarabun", nameKey: "settings.fontSarabun", css: FONT_FAMILY_CSS.sarabun },
   { id: "kanit", nameKey: "settings.fontKanit", css: FONT_FAMILY_CSS.kanit },
@@ -847,11 +1741,15 @@ export const FONT_OPTIONS: { id: FontFamilyOption; nameKey: string; css: string 
   { id: "ibmPlexThai", nameKey: "settings.fontIbmPlexThai", css: FONT_FAMILY_CSS.ibmPlexThai },
   { id: "notoSansThai", nameKey: "settings.fontNotoSansThai", css: FONT_FAMILY_CSS.notoSansThai },
   { id: "notoSerifThai", nameKey: "settings.fontNotoSerifThai", css: FONT_FAMILY_CSS.notoSerifThai },
+  { id: "trirong", nameKey: "settings.fontTrirong", css: FONT_FAMILY_CSS.trirong },
+  { id: "pridi", nameKey: "settings.fontPridi", css: FONT_FAMILY_CSS.pridi },
   { id: "chakraPetch", nameKey: "settings.fontChakraPetch", css: FONT_FAMILY_CSS.chakraPetch },
+  { id: "pixelifySans", nameKey: "settings.fontPixelifySans", css: FONT_FAMILY_CSS.pixelifySans },
   { id: "mali", nameKey: "settings.fontMali", css: FONT_FAMILY_CSS.mali },
   { id: "itim", nameKey: "settings.fontItim", css: FONT_FAMILY_CSS.itim },
   { id: "sriracha", nameKey: "settings.fontSriracha", css: FONT_FAMILY_CSS.sriracha },
   { id: "chonburi", nameKey: "settings.fontChonburi", css: FONT_FAMILY_CSS.chonburi },
+  { id: "charm", nameKey: "settings.fontCharm", css: FONT_FAMILY_CSS.charm },
 ];
 
 function detectSystemLanguage(): "th" | "en" {
@@ -868,7 +1766,7 @@ function detectSystemLanguage(): "th" | "en" {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   editorFontSize: 15,
-  sidebarWidth: FIXED_SIDEBAR_WIDTH,
+  sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   confirmBeforeDelete: true,
   language: detectSystemLanguage(),
   fontFamily: "inter",
@@ -899,6 +1797,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultTemplateMd: "blank",
   defaultTemplateTxt: "blank",
   defaultTemplateHtml: "blank",
+  defaultTemplateCanvas: "blank",
   autoFolderIcons: true,
   showFileIcons: true,
   showFileExtensions: true,
@@ -914,6 +1813,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tagColorStyle: "multicolor",
   accentHeadings: false,
   customAccentColor: "#26A295",
+  editorBackgroundEnabled: false,
+  editorBackgroundImage: "",
+  editorBackgroundOpacity: 25,
+  editorBackgroundBlur: 0,
+  editorBackgroundFit: "cover",
+  editorBackgroundPosition: "center",
 
   showToolbar: true,
   showWordCount: true,
@@ -948,6 +1853,15 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+export function clampSidebarWidth(value: unknown, maxWidth: number = MAX_SIDEBAR_WIDTH): number {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return DEFAULT_SIDEBAR_WIDTH;
+  }
+  const effectiveMax = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(maxWidth)));
+  return clamp(Math.round(numeric), MIN_SIDEBAR_WIDTH, effectiveMax);
+}
+
 export function normalizeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
   const defaultLang = detectSystemLanguage();
   const language = raw?.language === "th" || raw?.language === "en" ? raw.language : defaultLang;
@@ -962,25 +1876,104 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
       : fontFamily;
 
   const theme: AppTheme = raw?.theme && VALID_THEMES.includes(raw.theme as AppTheme) ? (raw.theme as AppTheme) : "emerald";
+  const normalizedRawStyle = (raw?.appearanceStyle as string) === "liquidGlass" ? "glass" : raw?.appearanceStyle;
   const appearanceStyle: AppearanceStyle =
-    raw?.appearanceStyle && VALID_APPEARANCE_STYLES.includes(raw.appearanceStyle as AppearanceStyle)
-      ? (raw.appearanceStyle as AppearanceStyle)
+    normalizedRawStyle && VALID_APPEARANCE_STYLES.includes(normalizedRawStyle as AppearanceStyle)
+      ? (normalizedRawStyle as AppearanceStyle)
       : "default";
   const colorScheme: ColorScheme = raw?.colorScheme && VALID_COLOR_SCHEMES.includes(raw.colorScheme as ColorScheme) ? (raw.colorScheme as ColorScheme) : "system";
   const confirmBeforeDelete = raw?.confirmBeforeDelete !== false;
 
-  const defaultExtension = raw?.defaultExtension === "txt" || raw?.defaultExtension === "html" ? raw.defaultExtension : "md";
+  const defaultExtension =
+    raw?.defaultExtension === "txt" || raw?.defaultExtension === "html" || raw?.defaultExtension === "canvas"
+      ? raw.defaultExtension
+      : "md";
   const newFilePattern = raw?.newFilePattern === "date" || raw?.newFilePattern === "daily" ? raw.newFilePattern : "untitled";
-  const defaultTemplateMd = ["blank", "meeting", "daily", "project", "todo", "study", "bug"].includes(raw?.defaultTemplateMd as any)
+  const validMdTemplates = [
+    "blank",
+    "daily",
+    "weekly-review",
+    "todo",
+    "meeting",
+    "project",
+    "study",
+    "book-notes",
+    "cornell-notes",
+    "content-planner",
+    "api-doc",
+    "bug",
+    "habit-tracker",
+    "monthly-budget",
+    "travel-itinerary",
+  ];
+  const validTxtTemplates = [
+    "blank",
+    "notes",
+    "todo",
+    "meeting",
+    "journal",
+    "work-log",
+    "readme",
+    "changelog",
+    "lecture-notes",
+    "server-config",
+    "incident-report",
+    "shopping-list",
+    "recipe-txt",
+    "daily",
+    "project",
+    "study",
+    "bug",
+  ];
+  const validHtmlTemplates = [
+    "blank",
+    "basic-website",
+    "landing-page",
+    "portfolio",
+    "blog",
+    "dashboard",
+    "documentation",
+    "link-tree",
+    "invoice",
+    "pricing-table",
+    "event-invite",
+    "restaurant-menu",
+    "faq-page",
+    "meeting",
+    "daily",
+    "project",
+    "todo",
+    "study",
+    "bug",
+  ];
+  const validCanvasTemplates = [
+    "blank",
+    "canvas-mindmap",
+    "canvas-kanban",
+    "canvas-flowchart",
+    "canvas-study",
+    "canvas-decision-tree",
+    "canvas-system-arch",
+    "canvas-user-flow",
+    "canvas-swot",
+    "canvas-retro",
+    "canvas-roadmap",
+    "canvas-er-diagram",
+    "canvas-weekly-planner",
+  ];
+  const defaultTemplateMd = validMdTemplates.includes(raw?.defaultTemplateMd as any)
     ? (raw.defaultTemplateMd as any)
-    : (["blank", "meeting", "daily", "project", "todo", "study", "bug"].includes(raw?.defaultNoteTemplate as any)
+    : (validMdTemplates.includes(raw?.defaultNoteTemplate as any)
       ? (raw.defaultNoteTemplate as any)
       : "blank");
-  const defaultTemplateTxt = ["blank", "notes", "todo", "meeting", "journal", "readme", "daily", "project", "study", "bug"].includes(raw?.defaultTemplateTxt as any)
+  const defaultTemplateTxt = validTxtTemplates.includes(raw?.defaultTemplateTxt as any)
     ? (raw.defaultTemplateTxt as any)
     : "blank";
-  const defaultTemplateHtml = ["blank", "basic-website", "landing-page", "portfolio", "blog", "dashboard", "meeting", "daily", "project", "todo", "study", "bug"].includes(raw?.defaultTemplateHtml as any)
+  const defaultTemplateHtml = validHtmlTemplates.includes(raw?.defaultTemplateHtml as any)
     ? (raw.defaultTemplateHtml as any)
+    : "blank";
+  const defaultTemplateCanvas = validCanvasTemplates.includes(raw?.defaultTemplateCanvas as any)
+    ? (raw.defaultTemplateCanvas as any)
     : "blank";
   const defaultNoteTemplate = defaultTemplateMd;
 
@@ -1097,19 +2090,44 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
   const storageMode = raw?.storageMode === "gdrive" ? "gdrive" : "local";
   const googleDriveClientId = typeof raw?.googleDriveClientId === "string" ? raw.googleDriveClientId.trim() : "";
 
-  const iconPack: IconPackId = ["lucide", "tabler", "phosphor"].includes(raw?.iconPack as any)
-    ? (raw?.iconPack as IconPackId)
+  const iconPack: IconPackId = isIconPackId(raw?.iconPack)
+    ? raw.iconPack
     : "lucide";
   const folderIcons = typeof raw?.folderIcons === "object" && raw?.folderIcons !== null ? raw.folderIcons : {};
   const fileIcons = typeof raw?.fileIcons === "object" && raw?.fileIcons !== null ? raw.fileIcons : {};
   const customAccentColor =
-    typeof raw?.customAccentColor === "string" && /^#[0-9A-Fa-f]{3,8}$/.test(raw.customAccentColor.trim())
+    typeof raw?.customAccentColor === "string" && /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(raw.customAccentColor.trim())
       ? raw.customAccentColor.trim()
       : "#26A295";
+  const editorBackgroundEnabled = raw?.editorBackgroundEnabled === true;
+  const editorBackgroundImage =
+    typeof raw?.editorBackgroundImage === "string" ? raw.editorBackgroundImage.trim().slice(0, 200) : "";
+  const editorBackgroundOpacity = clamp(
+    Number.isFinite(Number(raw?.editorBackgroundOpacity))
+      ? Math.round(Number(raw?.editorBackgroundOpacity))
+      : DEFAULT_SETTINGS.editorBackgroundOpacity,
+    5,
+    100
+  );
+  const editorBackgroundBlur = clamp(
+    Number.isFinite(Number(raw?.editorBackgroundBlur))
+      ? Math.round(Number(raw?.editorBackgroundBlur))
+      : DEFAULT_SETTINGS.editorBackgroundBlur,
+    0,
+    24
+  );
+  const editorBackgroundFit: "cover" | "contain" | "tile" =
+    raw?.editorBackgroundFit === "contain" || raw?.editorBackgroundFit === "tile"
+      ? raw.editorBackgroundFit
+      : "cover";
+  const editorBackgroundPosition: "center" | "top" | "bottom" =
+    raw?.editorBackgroundPosition === "top" || raw?.editorBackgroundPosition === "bottom"
+      ? raw.editorBackgroundPosition
+      : "center";
 
   return {
     editorFontSize: clamp(Number(raw?.editorFontSize ?? DEFAULT_SETTINGS.editorFontSize), 13, 22),
-    sidebarWidth: FIXED_SIDEBAR_WIDTH,
+    sidebarWidth: clampSidebarWidth(raw?.sidebarWidth),
     confirmBeforeDelete,
     language,
     fontFamily,
@@ -1144,6 +2162,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     defaultTemplateMd,
     defaultTemplateTxt,
     defaultTemplateHtml,
+    defaultTemplateCanvas,
     autoFolderIcons: raw?.autoFolderIcons !== false,
     showFileIcons,
     showFileExtensions,
@@ -1160,6 +2179,12 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     tagColorStyle,
     accentHeadings,
     customAccentColor,
+    editorBackgroundEnabled,
+    editorBackgroundImage,
+    editorBackgroundOpacity,
+    editorBackgroundBlur,
+    editorBackgroundFit,
+    editorBackgroundPosition,
 
     showToolbar,
     showWordCount,
@@ -1718,75 +2743,59 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     const logoFilter = getThemeLogoFilter(settings.theme, settings.customAccentColor);
     document.documentElement.style.setProperty("--logo-filter", logoFilter);
 
-    if (settings.theme === "custom") {
-      const hex = settings.customAccentColor || "#26A295";
-      document.documentElement.setAttribute("data-custom-accent-color", hex);
-      const { h, s, l, hslString } = hexToHsl(hex);
-      const isDark =
-        settings.colorScheme === "dark" ||
-        (settings.colorScheme === "system" && typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) ||
-        (typeof document !== "undefined" && document.documentElement.classList.contains("dark"));
+    const applyCustomThemeVars = () => {
+      if (settings.theme === "custom") {
+        applyCustomAccentCssVars(settings.customAccentColor || "#26A295", settings.colorScheme);
+      } else {
+        clearCustomAccentCssVars();
+      }
+    };
 
-      const effectiveHsl = isDark
-        ? `${h} ${Math.min(s + 5, 100)}% ${Math.min(Math.max(l, 55), 70)}%`
-        : hslString;
+    applyCustomThemeVars();
 
-      document.documentElement.style.setProperty("--primary", effectiveHsl);
-      document.documentElement.style.setProperty("--accent", effectiveHsl);
-      document.documentElement.style.setProperty("--ring", effectiveHsl);
-      document.documentElement.style.setProperty("--sidebar-primary", effectiveHsl);
-      document.documentElement.style.setProperty("--sidebar-ring", effectiveHsl);
-
-      const hl = getCustomCodeHighlightVars(hex, isDark);
-      document.documentElement.style.setProperty("--hl-tag", hl.hlTag);
-      document.documentElement.style.setProperty("--hl-keyword", hl.hlKeyword);
-      document.documentElement.style.setProperty("--hl-attr", hl.hlAttr);
-      document.documentElement.style.setProperty("--hl-string", hl.hlString);
-      document.documentElement.style.setProperty("--hl-number", hl.hlNumber);
-      document.documentElement.style.setProperty("--hl-punct", hl.hlPunct);
-    } else {
-      document.documentElement.removeAttribute("data-custom-accent-color");
-      document.documentElement.style.removeProperty("--primary");
-      document.documentElement.style.removeProperty("--accent");
-      document.documentElement.style.removeProperty("--ring");
-      document.documentElement.style.removeProperty("--sidebar-primary");
-      document.documentElement.style.removeProperty("--sidebar-ring");
-      document.documentElement.style.removeProperty("--hl-tag");
-      document.documentElement.style.removeProperty("--hl-keyword");
-      document.documentElement.style.removeProperty("--hl-attr");
-      document.documentElement.style.removeProperty("--hl-string");
-      document.documentElement.style.removeProperty("--hl-number");
-      document.documentElement.style.removeProperty("--hl-punct");
+    if (settings.theme === "custom" && settings.colorScheme === "system" && typeof window !== "undefined" && window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const handleMqChange = () => applyCustomThemeVars();
+      mq.addEventListener("change", handleMqChange);
+      return () => mq.removeEventListener("change", handleMqChange);
     }
   }, [settings.theme, settings.customAccentColor, settings.appearanceStyle, settings.fontFamily, settings.editorFontFamily, settings.colorScheme, settings.language]);
 
-  // Dynamically update document favicon to match theme accent color
+  // Dynamically update document favicon to match theme accent color (debounced so rapid color changes stay smooth)
   useEffect(() => {
-    try {
-      const link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
-      if (!link) return;
-      const img = new Image();
-      img.src = "./luno-logo.png";
-      img.onload = () => {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = img.naturalWidth || img.width || 64;
-          canvas.height = img.naturalHeight || img.height || 64;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return;
-          const filter = getThemeLogoFilter(settings.theme, settings.customAccentColor);
-          if (filter && filter !== "none") {
-            ctx.filter = filter;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      try {
+        const link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
+        if (!link) return;
+        const img = new Image();
+        img.src = "./luno-logo.png";
+        img.onload = () => {
+          if (cancelled) return;
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth || img.width || 64;
+            canvas.height = img.naturalHeight || img.height || 64;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+            const filter = getThemeLogoFilter(settings.theme, settings.customAccentColor);
+            if (filter && filter !== "none") {
+              ctx.filter = filter;
+            }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            if (typeof canvas.toDataURL === "function") {
+              link.href = canvas.toDataURL("image/png");
+            }
+          } catch {
+            // ignore canvas environment issues (e.g. headless/jsdom)
           }
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          if (typeof canvas.toDataURL === "function") {
-            link.href = canvas.toDataURL("image/png");
-          }
-        } catch {
-          // ignore canvas environment issues (e.g. headless/jsdom)
-        }
-      };
-    } catch { /* ignore */ }
+        };
+      } catch { /* ignore */ }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [settings.theme, settings.customAccentColor]);
 
   useEffect(() => {
@@ -1843,6 +2852,15 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       return () => mq.removeEventListener("change", handler);
     }
   }, [settings.colorScheme]);
+
+  useEffect(() => {
+    const hasEditorBg = Boolean(settings.editorBackgroundEnabled && settings.editorBackgroundImage);
+    if (hasEditorBg) {
+      document.documentElement.setAttribute("data-editor-bg", "true");
+    } else {
+      document.documentElement.removeAttribute("data-editor-bg");
+    }
+  }, [settings.editorBackgroundEnabled, settings.editorBackgroundImage]);
 
   useEffect(() => {
     const isAnim = settings.enableAnimations !== false;
@@ -1945,4 +2963,69 @@ export function useCustomFonts() {
   }, [refresh]);
 
   return { customFonts, isLoading, refresh };
+}
+
+import {
+  EDITOR_BACKGROUND_CHANGED_EVENT,
+  getCachedEditorBackground,
+  loadEditorBackgroundImage,
+  type EditorBackgroundMeta,
+} from "@/lib/editorBackgroundStore";
+
+export function useEditorBackground(imageToken?: string) {
+  const cached = getCachedEditorBackground();
+  const [imageUrl, setImageUrl] = useState<string | null>(() => (imageToken ? cached.url : null));
+  const [meta, setMeta] = useState<EditorBackgroundMeta | null>(() => (imageToken ? cached.meta : null));
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(imageToken) && !cached.url);
+
+  const refresh = useCallback(async (forceReload = false) => {
+    try {
+      const loaded = await loadEditorBackgroundImage(forceReload);
+      setImageUrl(loaded.url);
+      setMeta(loaded.meta);
+    } catch {
+      setImageUrl(null);
+      setMeta(null);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!imageToken) {
+      setImageUrl(null);
+      setMeta(null);
+      setIsLoading(false);
+      return;
+    }
+    void refresh(false);
+  }, [imageToken, refresh]);
+
+  useEffect(() => {
+    const handleChanged = () => {
+      if (!imageToken) {
+        setImageUrl(null);
+        setMeta(null);
+        setIsLoading(false);
+        return;
+      }
+      const latest = getCachedEditorBackground();
+      if (latest.isLoaded) {
+        setImageUrl(latest.url);
+        setMeta(latest.meta);
+        setIsLoading(false);
+      } else {
+        void refresh(false);
+      }
+    };
+    window.addEventListener(EDITOR_BACKGROUND_CHANGED_EVENT, handleChanged);
+    return () => window.removeEventListener(EDITOR_BACKGROUND_CHANGED_EVENT, handleChanged);
+  }, [imageToken, refresh]);
+
+  return {
+    imageUrl: imageToken ? imageUrl : null,
+    meta: imageToken ? meta : null,
+    isLoading: imageToken ? isLoading : false,
+    refresh,
+  };
 }

@@ -465,4 +465,69 @@ describe("Sidebar Layout Modes", () => {
     window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
     expect(handleOpen).toHaveBeenCalled();
   });
+
+  it("resizes sidebar width by dragging in default layout, clamps bounds, and resets on double click", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const { container } = render(
+      <SidebarWithLayoutConfig layout="default" sidebarOpen={true} />
+    );
+
+    const aside = container.querySelector('aside[data-sidebar="sidebar"]') as HTMLElement;
+    expect(aside).toBeDefined();
+    expect(aside.style.width).toBe("264px");
+
+    const resizer = screen.getByRole("separator", { name: /Resize sidebar/i });
+    expect(resizer).toBeDefined();
+
+    // Drag right by +80px -> 344px
+    fireEvent.mouseDown(resizer, { button: 0, clientX: 264 });
+    fireEvent.mouseMove(window, { clientX: 344 });
+    expect(aside.style.width).toBe("344px");
+    expect(aside.style.transition).toBe("none");
+
+    fireEvent.mouseUp(window);
+    expect(aside.style.width).toBe("344px");
+    expect(aside.style.transition).toContain("width");
+
+    const saved = JSON.parse(localStorageMock.getItem("notes-app-settings") || "{}");
+    expect(saved.sidebarWidth).toBe(344);
+
+    // Drag far left -> clamps to MIN_SIDEBAR_WIDTH (200px)
+    fireEvent.mouseDown(resizer, { button: 0, clientX: 344 });
+    fireEvent.mouseMove(window, { clientX: 44 });
+    expect(aside.style.width).toBe("200px");
+    fireEvent.mouseUp(window);
+
+    // Drag far right -> clamps to MAX_SIDEBAR_WIDTH (520px)
+    fireEvent.mouseDown(resizer, { button: 0, clientX: 200 });
+    fireEvent.mouseMove(window, { clientX: 900 });
+    expect(aside.style.width).toBe("520px");
+    fireEvent.mouseUp(window);
+
+    // Double-click resets back to default 264px
+    fireEvent.doubleClick(resizer);
+    expect(aside.style.width).toBe("264px");
+  });
+
+  it("supports keyboard resizing and compact layout resizing, and hides resizer when collapsed", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const { container, rerender } = render(
+      <SidebarWithLayoutConfig layout="compact" sidebarOpen={true} />
+    );
+
+    const aside = container.querySelector('aside[data-sidebar="sidebar"]') as HTMLElement;
+    // Compact layout adds 48px activity rail + 264px explorer = 312px
+    expect(aside.style.width).toBe("312px");
+
+    const resizer = screen.getByRole("separator", { name: /Resize sidebar/i });
+    fireEvent.keyDown(resizer, { key: "ArrowRight" });
+    expect(aside.style.width).toBe("328px");
+
+    fireEvent.keyDown(resizer, { key: "ArrowLeft", shiftKey: true });
+    expect(aside.style.width).toBe("296px");
+
+    // Collapsed sidebar should not render the resize separator
+    rerender(<SidebarWithLayoutConfig layout="compact" sidebarOpen={false} />);
+    expect(screen.queryByRole("separator", { name: /Resize sidebar/i })).toBeNull();
+  });
 });

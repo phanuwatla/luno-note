@@ -20,6 +20,11 @@ import {
   isAiProviderConfigured,
   executeAiAction,
   executeAiChatHistory,
+  buildChatTitlePrompt,
+  ensureUniqueChatTitle,
+  formatFallbackChatTitle,
+  sanitizeGeneratedChatTitle,
+  generateAiChatTitle,
 } from "@/lib/aiProvider";
 
 describe("ollamaApi and aiProvider", () => {
@@ -525,5 +530,108 @@ describe("ollamaApi and aiProvider", () => {
       )
     ).rejects.toThrow();
     expect(ollamaStrictMock.mock.calls.some(([u]) => String(u).includes("generativelanguage.googleapis.com"))).toBe(false);
+  });
+
+  it("sanitizes AI-generated chat titles and supports both Gemini and Ollama title generation", async () => {
+    expect(formatFallbackChatTitle("  First   question\nwith newlines  ")).toBe("First question with newlines");
+    expect(formatFallbackChatTitle("สรุปละครเรื่องแรงเงาให้ฟังได้ไหมบอกด้วยว่ามาจากไหน")).toBe(
+      "สรุปละครเรื่องแรงเงาให้ฟังได้ไหมบอกด้วยว่ามาจากไหน"
+    );
+    expect(formatFallbackChatTitle("")).toBe("Luno AI Chat");
+
+    expect(sanitizeGeneratedChatTitle('Title: "**React Hook Guide**."', "Fallback")).toBe("React Hook Guide");
+    expect(sanitizeGeneratedChatTitle("<think>hidden</think>\n\"สรุปแผนอ่านหนังสือ\"", "Fallback")).toBe(
+      "สรุปแผนอ่านหนังสือ"
+    );
+    expect(sanitizeGeneratedChatTitle("   ", "Fallback")).toBe("Fallback");
+    expect(sanitizeGeneratedChatTitle("นิยาย", "แต่งนิยายสยองแนวมหาลัย")).toBe("แต่งนิยายสยองแนวมหาลัย");
+    expect(sanitizeGeneratedChatTitle("นิยายสยองขวัญในรั้วมหาลัย", "แต่งนิยายสยองแนวมหาลัย")).toBe(
+      "นิยายสยองขวัญในรั้วมหาลัย"
+    );
+
+    expect(buildChatTitlePrompt("How do I write React tests?", "Use Vitest.", "th")).toContain(
+      "strictly in Thai (ภาษาไทย)"
+    );
+    expect(buildChatTitlePrompt("ช่วยสรุปโน้ตนี้หน่อย", "ได้ครับ", "en")).toContain(
+      "strictly in English"
+    );
+
+    // Gemini title generation (follows selected app language)
+    const geminiFetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '"Study Schedule Tips"' }] } }],
+      }),
+    });
+    vi.stubGlobal("fetch", geminiFetchMock);
+    const geminiTitle = await generateAiChatTitle(
+      { aiProvider: "gemini", geminiApiKey: "test-key" },
+      "ช่วยวางแผนการอ่านหนังสือหน่อย",
+      "Start with fixed blocks.",
+      "en"
+    );
+    expect(geminiTitle).toBe("Study Schedule Tips");
+    const geminiReqBody = JSON.parse(String(geminiFetchMock.mock.calls[0]?.[1]?.body || "{}"));
+    expect(geminiReqBody?.contents?.[0]?.parts?.[0]?.text).toContain("strictly in English");
+
+    // Ollama title generation (follows selected app language)
+    const ollamaFetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        message: { role: "assistant", content: "<think>thinking</think>ชื่อแชต: แผนฝึกวิ่งมาราธอน" },
+      }),
+    });
+    vi.stubGlobal("fetch", ollamaFetchMock);
+    const ollamaTitle = await generateAiChatTitle(
+      { aiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434", ollamaModel: "qwen2.5:1.5b" },
+      "Plan a 12-week marathon training schedule",
+      "Start with 3 days a week",
+      "th"
+    );
+    expect(ollamaTitle).toBe("แผนฝึกวิ่งมาราธอน");
+    const ollamaReqBody = JSON.parse(String(ollamaFetchMock.mock.calls[0]?.[1]?.body || "{}"));
+    const ollamaSentPrompt =
+      ollamaReqBody?.body?.messages?.[0]?.content ?? ollamaReqBody?.messages?.[0]?.content;
+    expect(ollamaSentPrompt).toContain("strictly in Thai (ภาษาไทย)");
+
+    // Deduplication and existing-titles avoidance
+    expect(ensureUniqueChatTitle("New Topic", ["Old Topic"])).toBe("New Topic");
+    expect(
+      ensureUniqueChatTitle("นิยายสยองขวัญแนวมหาลัย", [
+        "นิยายสยองขวัญแนวมหาลัย",
+        "นิยายสยองขวัญแนวมหาลัย (2)",
+      ])
+    ).toBe("นิยายสยองขวัญแนวมหาลัย (3)");
+
+    const dedupPrompt = buildChatTitlePrompt(
+      "แต่งนิยายสยองแนวมหาลัยอีกเรื่อง",
+      "ได้ครับ",
+      "th",
+      ["นิยายสยองขวัญในรั้วมหาลัย"]
+    );
+    expect(dedupPrompt).toContain("Do NOT reuse or duplicate");
+    expect(dedupPrompt).toContain('"นิยายสยองขวัญในรั้วมหาลัย"');
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "University Horror Story" }] } }],
+        }),
+      })
+    );
+    const dedupTitle = await generateAiChatTitle(
+      { aiProvider: "gemini", geminiApiKey: "test-key" },
+      "Write another university horror story",
+      "Sure!",
+      "en",
+      undefined,
+      ["University Horror Story"]
+    );
+    expect(dedupTitle).toBe("University Horror Story (2)");
   });
 });

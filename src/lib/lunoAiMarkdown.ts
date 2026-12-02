@@ -59,7 +59,7 @@ function createLunoAiMarked(options?: LunoAiMarkdownOptions): Marked {
         const copyLabel = options?.copyButtonText || "Copy";
 
         const lineNumbersHtml = showLineNumbers
-          ? `<div aria-hidden="true" class="code-line-numbers flex flex-col select-none pr-3 text-right text-muted-foreground/40 border-r border-border/30 mr-3.5 shrink-0" style="font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13.5px; line-height: 22px;">` +
+          ? `<div aria-hidden="true" class="code-line-numbers flex flex-col select-none pr-3 text-right text-muted-foreground/65 border-r border-border/30 mr-3.5 shrink-0" style="font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13.5px; line-height: 22px;">` +
             Array.from({ length: linesCount }, (_, i) =>
               `<span class="block select-none" style="height: 22px; line-height: 22px; margin: 0; padding: 0;">${i + 1}</span>`
             ).join("") +
@@ -70,7 +70,7 @@ function createLunoAiMarked(options?: LunoAiMarkdownOptions): Marked {
           `<div class="code-block-wrapper my-5 md:my-6 rounded-xl border border-border/50 bg-muted/70 overflow-hidden shadow-sm transition-all">` +
           `<div class="code-block-header flex items-center justify-between px-3.5 pt-2 pb-1 text-[11px] select-none border-b border-border/30">` +
           `<span class="font-semibold text-muted-foreground/90">${escapeHtml(displayLabel)}</span>` +
-          `<button type="button" class="luno-code-copy-btn flex items-center justify-center p-1 rounded-md text-muted-foreground/70 hover:text-foreground hover:bg-background/40 transition-all cursor-pointer outline-none" data-copy-code="true" data-code="${encodedCode}" data-tooltip="${escapeHtml(copyLabel)}" aria-label="${escapeHtml(copyLabel)}">` +
+          `<button type="button" class="luno-code-copy-btn flex items-center justify-center p-1 rounded-md text-muted-foreground/80 hover:text-foreground hover:bg-background/40 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-copy-code="true" data-code="${encodedCode}" data-tooltip="${escapeHtml(copyLabel)}" aria-label="${escapeHtml(copyLabel)}">` +
           `<svg class="h-3.5 w-3.5 shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>` +
           `</button>` +
           `</div>` +

@@ -110,7 +110,7 @@ export const TIPS: TipItem[] = [
   {
     id: "editor-live-preview",
     category: "editor",
-    th: "เปิด 'Live Preview ขณะแก้ไข' ใน การตั้งค่า > Markdown เพื่อซ่อนสัญลักษณ์ Markdown และเผยโค้ดเฉพาะจุดที่เคอร์เซอร์อยู่",
+    th: "เปิด 'Live Preview ขณะแก้ไข' ใน การตั้งค่า > มาร์กดาวน์ เพื่อซ่อนสัญลักษณ์มาร์กดาวน์และเผยโค้ดเฉพาะจุดที่เคอร์เซอร์อยู่",
     en: "Enable 'Live Preview in edit mode' under Settings → Markdown to hide syntax and reveal raw markup only on the active cursor element.",
   },
   {
@@ -158,7 +158,7 @@ export const TIPS: TipItem[] = [
   {
     id: "editor-smart-typography",
     category: "editor",
-    th: "เปิด Smart Typography ใน การตั้งค่า > Markdown เพื่อแปลงขีด (—), อัญประกาศโค้ง และลิงก์ URL ให้อัตโนมัติขณะพิมพ์",
+    th: "เปิด Smart Typography ใน การตั้งค่า > มาร์กดาวน์ เพื่อแปลงขีด (—), อัญประกาศโค้ง และลิงก์ URL ให้อัตโนมัติขณะพิมพ์",
     en: "Use Smart Typography in Settings → Markdown to auto-format dashes (—), curly quotes, symbols, and clickable URLs as you type.",
   },
   {
@@ -306,7 +306,7 @@ export const TIPS: TipItem[] = [
   {
     id: "template-starters",
     category: "templates",
-    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต (Templates) ทั้งเอกสาร Markdown, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
+    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต (Templates) ทั้งเอกสารมาร์กดาวน์, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
     en: "Jumpstart work from the Templates tab — featuring Markdown, Plain Text, HTML pages, and starter Canvas boards.",
   },
   {

@@ -16,6 +16,7 @@ export interface AboutUpdateCardProps {
   onOpenWebTab?: (url: string, title?: string) => void;
   onOpenWhatsNew?: () => void;
   appUpdate?: ReturnType<typeof useAppUpdate>;
+  highlightedSettingId?: string | null;
 }
 
 /**
@@ -26,16 +27,25 @@ export function AboutUpdateCard({
   onOpenWebTab,
   onOpenWhatsNew,
   appUpdate: externalAppUpdate,
+  highlightedSettingId,
 }: AboutUpdateCardProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const internalAppUpdate = useAppUpdate();
   const appUpdate = externalAppUpdate ?? internalAppUpdate;
+  const isHighlighted = highlightedSettingId === "about-luno-note";
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+    <div className="space-y-5">
+      <div
+        data-setting-id="about-luno-note"
+        className={`rounded-2xl border bg-card p-4 sm:p-5 flex flex-col gap-3.5 shadow-sm transition-all duration-300 ${
+          isHighlighted
+            ? "border-primary/70 ring-2 ring-primary/60 bg-primary/[0.04]"
+            : "border-border/60"
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-1.5 max-w-xl">
             <div>
               <h3 className="text-sm font-bold text-foreground">Luno Note</h3>
@@ -89,9 +99,9 @@ export function AboutUpdateCard({
                 type="button"
                 onClick={appUpdate.downloadUpdate}
                 disabled={appUpdate.isDownloading}
-                className="w-48 h-10 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-4 w-4" />
                 <span>{t("settings.downloadUpdate")}</span>
               </button>
             )}
@@ -100,9 +110,9 @@ export function AboutUpdateCard({
               <button
                 type="button"
                 onClick={appUpdate.quitAndInstall}
-                className="w-48 h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-4 w-4" />
                 <span>{t("settings.installAndRestart")}</span>
               </button>
             )}
@@ -112,12 +122,12 @@ export function AboutUpdateCard({
                 type="button"
                 onClick={() => appUpdate.checkForUpdates(true)}
                 disabled={appUpdate.isChecking || appUpdate.isDownloading}
-                className="w-48 h-10 px-3 rounded-xl border border-input bg-card hover:bg-muted text-foreground text-xs font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-48 h-9 px-3.5 rounded-xl border border-input bg-background/80 hover:bg-muted text-foreground text-[13px] font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {appUpdate.isChecking ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 ) : (
-                  <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" />
+                  <RefreshCw className="h-4 w-4 text-muted-foreground" />
                 )}
                 <span>
                   {appUpdate.isChecking

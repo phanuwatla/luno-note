@@ -6,6 +6,7 @@ import { Folder, FolderPlus, FolderOpen, FolderSearch, Loader2, ArrowLeft, Refre
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import lunoLogo from "@/assets/luno-logo.png";
 import { Button } from "./ui/button";
+import { EmptyState } from "@/components/shared/EmptyState";
 import {
   Dialog,
   DialogContent,
@@ -274,20 +275,19 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
       <div
         data-workspace-launcher="true"
         className="flex min-h-full w-full flex-col items-center justify-center bg-background px-4 py-8 text-foreground select-none"
       >
-      <div className="w-full max-w-[540px] flex flex-col items-center gap-6 animate-in fade-in zoom-in-95 duration-200">
+      <div className="w-full max-w-[512px] flex flex-col items-center gap-5 animate-in fade-in zoom-in-95 duration-200">
         {/* App Logo & Title Branding */}
-        <div className="flex flex-col items-center text-center gap-2 mb-1">
-          <img src={lunoLogo} alt="Luno Logo" className="h-16 w-16 object-contain select-none drop-shadow-sm luno-app-logo" />
-          <h1 className="font-krona text-2xl md:text-3xl font-semibold tracking-tight text-foreground">
+        <div className="flex flex-col items-center text-center gap-2 mb-0.5">
+          <img src={lunoLogo} alt="Luno Logo" className="h-14 w-14 object-contain select-none drop-shadow-sm luno-app-logo" />
+          <h1 className="font-krona text-xl md:text-2xl font-semibold tracking-tight text-foreground">
             Luno
           </h1>
           <p className="text-xs text-muted-foreground font-medium">
-            Version {APP_VERSION}
+            {t("launcher.version", { version: APP_VERSION })}
           </p>
         </div>
 
@@ -295,7 +295,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
         {showCloudView ? (
           <div
             data-launcher-card="true"
-            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-3 shadow-sm divide-y divide-border/60 luno-section-enter"
+            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
           >
             {/* Header with Back button and Refresh */}
             <div className="flex items-center justify-between gap-2 p-3 sm:p-3.5">
@@ -305,17 +305,17 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCloudView(false)}
-                      className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
+                      className="h-8 w-8 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
                     >
-                      <ArrowLeft className="h-4 w-4" />
+                      <ArrowLeft className="h-3.5 w-3.5" />
                       <span className="sr-only">{t("launcher.back")}</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">{t("launcher.back")}</TooltipContent>
                 </Tooltip>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-foreground flex items-center gap-1.5 truncate">
-                    <GoogleDriveIcon className="h-4 w-4 shrink-0" />
+                  <div className="text-[13px] font-semibold text-foreground flex items-center gap-1.5 truncate">
+                    <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
                     <span>{t("launcher.cloudWorkspacesTitle")}</span>
                   </div>
                   <p className="text-[11px] text-muted-foreground truncate">
@@ -330,7 +330,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                     <button
                       type="button"
                       onClick={() => setLayoutMode((prev) => (prev === "list" ? "grid" : "list"))}
-                      className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
+                      className="h-8 w-8 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
                     >
                       {layoutMode === "list" ? (
                         <LayoutGrid className="h-3.5 w-3.5" />
@@ -402,23 +402,33 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
             </div>
 
             {/* List / Grid of Cloud Workspaces */}
-            <div className="max-h-[340px] overflow-y-auto no-scrollbar">
+            <div className={`max-h-[340px] overflow-y-auto no-scrollbar ${isLoadingCloudWorkspaces || cloudWorkspaces.length === 0 ? "min-h-[140px] flex flex-col" : ""}`}>
               {isLoadingCloudWorkspaces ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-8 text-center text-xs text-muted-foreground">
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-xs text-muted-foreground">
                   <Loader2 className="h-5 w-5 animate-spin text-primary" />
                   <span>{t("launcher.loadingCloudWorkspaces")}</span>
                 </div>
               ) : cloudWorkspaces.length === 0 ? (
-                <div className="py-6 px-4 text-center text-xs text-muted-foreground">
-                  {t("launcher.noCloudWorkspaces")}
-                </div>
+                <EmptyState
+                  variant="compact"
+                  icon={<Cloud />}
+                  title={t("launcher.noCloudWorkspaces")}
+                />
               ) : layoutMode === "grid" ? (
                 <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 gap-2 p-2.5 luno-section-enter">
                   {cloudWorkspaces.map((cw) => (
                     <div
                       key={cw.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleSelectCloudWorkspace(cw)}
-                      className="group relative flex flex-col items-center text-center p-2 rounded-xl border border-border/60 bg-muted/10 hover:bg-muted/40 hover:border-primary hover:shadow-sm active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleSelectCloudWorkspace(cw);
+                        }
+                      }}
+                      className="group relative flex flex-col items-center text-center p-2 rounded-xl border border-border/60 bg-muted/25 hover:bg-muted/40 hover:border-primary hover:shadow-sm active:scale-[0.98] focus:outline-none focus-visible:border-primary transition-all duration-150 cursor-pointer"
                     >
                       {/* Top Preview / Folder Icon */}
                       <div className="w-full h-12 sm:h-14 flex items-center justify-center p-1 mb-0.5 group-hover:scale-105 transition-transform duration-150">
@@ -431,22 +441,22 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                       </span>
 
                       {/* Subtitle / Metadata (No ID) */}
-                      <div className="flex flex-col items-center gap-0.5 w-full text-[8px] sm:text-[8.5px] text-muted-foreground uppercase font-medium tracking-wider">
+                      <div className="flex flex-col items-center gap-0.5 w-full text-[10px] text-muted-foreground uppercase font-medium tracking-wider">
                         {cw.status === "connected" && (
-                          <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[7.5px] sm:text-[8px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
-                            <Link2 className="h-2 w-2" />
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
+                            <Link2 className="h-2.5 w-2.5" />
                             <span>{t("launcher.statusConnected")}</span>
                           </span>
                         )}
                         {cw.status === "cloud_only" && (
-                          <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[7.5px] sm:text-[8px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
-                            <Cloud className="h-2 w-2" />
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
+                            <Cloud className="h-2.5 w-2.5" />
                             <span>{t("launcher.statusCloudOnly")}</span>
                           </span>
                         )}
                         {cw.status === "differs" && (
-                          <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[7.5px] sm:text-[8px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
-                            <Unlink2 className="h-2 w-2" />
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground border border-border/60 group-hover:border-primary/30 transition-colors">
+                            <Unlink2 className="h-2.5 w-2.5" />
                             <span>{t("launcher.statusDiffers")}</span>
                           </span>
                         )}
@@ -467,37 +477,37 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                       <div className="flex items-center gap-2.5 min-w-0">
                         {/* Folder Icon */}
                         <div className="h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center text-primary shrink-0 group-hover:scale-105 transition-transform duration-150">
-                          <Folder className="h-5 w-5 sm:h-5.5 sm:w-5.5" />
+                          <Folder className="h-4 w-4 sm:h-5 sm:w-5" />
                         </div>
 
                         {/* Title & Metadata (No ID) */}
-                        <div className="space-y-0.2 min-w-0 pr-2">
+                        <div className="space-y-0.5 min-w-0 pr-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs sm:text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                            <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                               {cw.name}
                             </span>
                             {/* Status Badges */}
                             {cw.status === "connected" && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[8.5px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
-                                <Link2 className="h-2 w-2" />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
+                                <Link2 className="h-2.5 w-2.5" />
                                 <span>{t("launcher.statusConnected")}</span>
                               </span>
                             )}
                             {cw.status === "cloud_only" && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[8.5px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
-                                <Cloud className="h-2 w-2" />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
+                                <Cloud className="h-2.5 w-2.5" />
                                 <span>{t("launcher.statusCloudOnly")}</span>
                               </span>
                             )}
                             {cw.status === "differs" && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[8.5px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
-                                <Unlink2 className="h-2 w-2" />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border/60 shrink-0">
+                                <Unlink2 className="h-2.5 w-2.5" />
                                 <span>{t("launcher.statusDiffers")}</span>
                               </span>
                             )}
                           </div>
                           {cw.modifiedTime && (
-                            <div className="text-[9px] sm:text-[9.5px] text-muted-foreground uppercase font-medium tracking-wider">
+                            <div className="text-[10px] text-muted-foreground uppercase font-medium tracking-wider">
                               {formatModifiedDate(cw.modifiedTime, language)}
                             </div>
                           )}
@@ -510,7 +520,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                           e.stopPropagation();
                           handleSelectCloudWorkspace(cw);
                         }}
-                        className="w-[64px] py-1 rounded-lg border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-[11px] font-semibold flex items-center justify-center cursor-pointer transition-all active:scale-95 disabled:opacity-50 shrink-0"
+                        className="w-[68px] h-8 rounded-lg border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-[11px] font-semibold flex items-center justify-center cursor-pointer transition-all active:scale-95 disabled:opacity-50 shrink-0"
                       >
                         {t("launcher.openCloudBtn")}
                       </button>
@@ -521,10 +531,10 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
             </div>
 
             {/* Option: Create New Workspace on Google Drive */}
-            <div className="flex items-center justify-between gap-4 p-3.5 sm:p-4">
-              <div className="space-y-1 min-w-0 pr-2">
-                <div className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <FolderPlusIcon className="h-4 w-4 text-primary shrink-0" />
+            <div className="flex items-center justify-between gap-3.5 p-3.5">
+              <div className="space-y-0.5 min-w-0 pr-2">
+                <div className="text-[13px] font-semibold text-foreground flex items-center gap-2">
+                  <FolderPlusIcon className="h-3.5 w-3.5 text-primary shrink-0" />
                   <span>{t("launcher.createNewCloudWorkspace")}</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -539,7 +549,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                   setIncludeCloudWelcomeNote(true);
                   setCreateCloudDialogOpen(true);
                 }}
-                className="w-[84px] py-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50 shrink-0"
+                className="w-[82px] h-9 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50 shrink-0"
               >
                 {t("launcher.createBtn")}
               </button>
@@ -549,13 +559,13 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
           /* Standard Launcher Card with Dividers */
           <div
             data-launcher-card="true"
-            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-3 shadow-sm divide-y divide-border/60 luno-section-enter"
+            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
           >
             {/* Option 1: Create New Workspace */}
-            <div className="flex items-center justify-between gap-4 p-3.5 sm:p-4">
-              <div className="space-y-1 min-w-0 pr-2">
-                <div className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <FolderPlusIcon className="h-4 w-4 text-primary shrink-0" />
+            <div className="flex items-center justify-between gap-3.5 p-3.5">
+              <div className="space-y-0.5 min-w-0 pr-2">
+                <div className="text-[13px] font-semibold text-foreground flex items-center gap-2">
+                  <FolderPlusIcon className="h-3.5 w-3.5 text-primary shrink-0" />
                   <span>{t("launcher.createTitle")}</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -573,17 +583,17 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                   }
                   setCreateDialogOpen(true);
                 }}
-                className="w-[84px] py-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50 shrink-0"
+                className="w-[82px] h-9 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-50 shrink-0"
               >
                 {t("launcher.createBtn")}
               </button>
             </div>
 
             {/* Option 2: Open Folder as Workspace */}
-            <div className="flex items-center justify-between gap-4 p-3.5 sm:p-4">
-              <div className="space-y-1 min-w-0 pr-2">
-                <div className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <FolderOpenIcon className="h-4 w-4 text-primary shrink-0" />
+            <div className="flex items-center justify-between gap-3.5 p-3.5">
+              <div className="space-y-0.5 min-w-0 pr-2">
+                <div className="text-[13px] font-semibold text-foreground flex items-center gap-2">
+                  <FolderOpenIcon className="h-3.5 w-3.5 text-primary shrink-0" />
                   <span>{t("launcher.openTitle")}</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -593,17 +603,17 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
               <button
                 type="button"
                 onClick={() => void onOpenFolder()}
-                className="w-[84px] py-2 rounded-xl border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 shrink-0"
+                className="w-[82px] h-9 rounded-xl border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 shrink-0"
               >
                 {t("launcher.openBtn")}
               </button>
             </div>
 
             {/* Option 3: Google Drive Workspaces */}
-            <div className="flex items-center justify-between gap-4 p-3.5 sm:p-4">
-              <div className="space-y-1 min-w-0 pr-2">
-                <div className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <GoogleDriveIcon className="h-4 w-4 shrink-0" />
+            <div className="flex items-center justify-between gap-3.5 p-3.5">
+              <div className="space-y-0.5 min-w-0 pr-2">
+                <div className="text-[13px] font-semibold text-foreground flex items-center gap-2">
+                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
                   <span>{t("launcher.driveTitle")}</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
@@ -613,7 +623,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
               <button
                 type="button"
                 onClick={() => void handleSignInGoogleDrive()}
-                className="w-[84px] py-2 rounded-xl border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 shrink-0"
+                className="w-[82px] h-9 rounded-xl border border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 shrink-0"
               >
                 {t("launcher.driveBtn")}
               </button>
@@ -630,9 +640,9 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
             <DialogDescription>{t("launcher.createDialogSubtitle")}</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          <div className="space-y-3.5 py-1.5">
             <div>
-              <label htmlFor="workspace-name" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="workspace-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
                 {t("launcher.workspaceNameLabel")}
               </label>
               <input
@@ -652,13 +662,13 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                   }
                 }}
                 placeholder="Untitled Workspace"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                 autoFocus
               />
             </div>
 
             <div>
-              <label htmlFor="workspace-location" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="workspace-location" className="mb-1.5 block text-[13px] font-medium text-foreground">
                 {t("launcher.locationLabel")}
               </label>
               <div className="flex items-center gap-2">
@@ -679,15 +689,15 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                     }
                   }}
                   placeholder={t("launcher.locationPlaceholder")}
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors truncate"
+                  className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors truncate"
                 />
                 <Button
                   type="button"
                   variant="outline"
                   onClick={handleBrowseLocation}
-                  className="shrink-0 h-10 px-3.5 rounded-xl font-medium flex items-center gap-1.5"
+                  className="shrink-0 h-9 px-3.5 rounded-xl font-medium flex items-center gap-1.5"
                 >
-                  <FolderSearch className="h-4 w-4" />
+                  <FolderSearch className="h-3.5 w-3.5" />
                   <span>{t("launcher.browseBtn")}</span>
                 </Button>
               </div>
@@ -745,9 +755,9 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleConfirmCreateCloudWorkspace} className="space-y-4 py-2">
+          <form onSubmit={handleConfirmCreateCloudWorkspace} className="space-y-3.5 py-1.5">
             <div>
-              <label htmlFor="cloud-workspace-name" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="cloud-workspace-name" className="mb-1.5 block text-[13px] font-medium text-foreground">
                 {t("launcher.workspaceNameLabel")}
               </label>
               <input
@@ -767,7 +777,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                   }
                 }}
                 placeholder="Untitled Workspace"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                 autoFocus
               />
             </div>
@@ -878,6 +888,5 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
         </AlertDialogContent>
       </AlertDialog>
     </div>
-    </TooltipProvider>
   );
 };

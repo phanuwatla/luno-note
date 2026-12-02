@@ -24,7 +24,9 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
+import { AppTabs } from "@/components/shared/AppTabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   AlertDialog,
@@ -101,7 +103,6 @@ export default function BrowserRightPanel({
 }: BrowserRightPanelProps) {
   const { t, language } = useTranslation();
   const { settings } = useAppSettings();
-  const isTh = language === "th";
   const pack = settings?.iconPack || "lucide";
 
   const [activeTab, setActiveTab] = useState<"history" | "bookmarks" | "privacy">("history");
@@ -314,71 +315,31 @@ export default function BrowserRightPanel({
     <motion.aside
       data-browser-right-panel="true"
       initial={{ width: 0, opacity: 0 }}
-      animate={{ width: 280, opacity: 1 }}
+      animate={{ width: 268, opacity: 1 }}
       exit={{ width: 0, opacity: 0 }}
       transition={{ duration: 0.2, ease: "easeInOut" }}
-      className="h-full w-[280px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden z-10"
+      className="h-full w-[268px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden z-10"
     >
       {/* Header Tabs: History / Bookmarks / Privacy & Settings */}
       <div
         data-browser-panel-header="true"
-        className="flex h-11 items-center justify-between border-b border-border/50 px-4 pt-2 shrink-0"
+        className="flex h-10 items-center justify-between border-b border-border/50 px-3.5 shrink-0"
       >
-        <div className="flex items-center gap-4 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setActiveTab("history")}
-            className={`relative pb-2.5 transition-colors ${
-              activeTab === "history"
-                ? "text-foreground font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("webViewer.history")}
-            {activeTab === "history" && (
-              <motion.div
-                layoutId="browserRightPanelTab"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full"
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("bookmarks")}
-            className={`relative pb-2.5 transition-colors ${
-              activeTab === "bookmarks"
-                ? "text-foreground font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("webViewer.bookmarks")}
-            {activeTab === "bookmarks" && (
-              <motion.div
-                layoutId="browserRightPanelTab"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full"
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("privacy")}
-            className={`relative pb-2.5 transition-colors ${
-              activeTab === "privacy"
-                ? "text-foreground font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("webViewer.privacy")}
-            {activeTab === "privacy" && (
-              <motion.div
-                layoutId="browserRightPanelTab"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full"
-              />
-            )}
-          </button>
-        </div>
+        <AppTabs
+          variant="underline"
+          size="md"
+          fit="content"
+          showBorder={false}
+          ariaLabel={t("webViewer.history")}
+          value={activeTab}
+          onValueChange={setActiveTab}
+          layoutId="browserRightPanelTab"
+          items={[
+            { id: "history", label: t("webViewer.history") },
+            { id: "bookmarks", label: t("webViewer.bookmarks") },
+            { id: "privacy", label: t("webViewer.privacy") },
+          ]}
+        />
 
         <Tooltip>
           <TooltipTrigger asChild>
@@ -386,9 +347,9 @@ export default function BrowserRightPanel({
               type="button"
               onClick={onClose}
               aria-label={t("rightPanel.closePanel")}
-              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
             >
-              {renderToolbarIcon("x", "h-3.5 w-3.5")}
+              {renderToolbarIcon("x", "h-4 w-4")}
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("rightPanel.closePanel")}</TooltipContent>
@@ -396,20 +357,20 @@ export default function BrowserRightPanel({
       </div>
 
       {/* Scrollable Content Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-xs no-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 text-xs no-scrollbar flex flex-col">
         {/* TAB 1: HISTORY */}
         {activeTab === "history" && (
-          <div className="space-y-4 luno-section-enter">
+          <div className="flex-1 flex flex-col space-y-4 luno-section-enter">
             {/* Search History Filter & Action Bar */}
             <div className="space-y-2">
-              <div className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-                <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-muted/50 px-3 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
+                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t("webViewer.searchHistory")}
-                  className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                  className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
                 />
                 {searchQuery && (
                   <Tooltip>
@@ -417,7 +378,7 @@ export default function BrowserRightPanel({
                       <button
                         type="button"
                         onClick={() => setSearchQuery("")}
-                        className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md hover:bg-muted/80 cursor-pointer"
+                        className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
                         aria-label={t("webViewer.clear")}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -439,14 +400,11 @@ export default function BrowserRightPanel({
 
             {/* History List or Empty State */}
             {filteredHistory.length === 0 ? (
-              <div className="py-16 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-                <Clock className="h-7 w-7 opacity-40 text-muted-foreground" />
-                <span>
-                  {searchQuery
-                    ? t("webViewer.noMatchingHistory")
-                    : t("webViewer.noHistory")}
-                </span>
-              </div>
+              <EmptyState
+                icon={<Clock />}
+                title={searchQuery ? t("webViewer.noMatchingHistory") : t("webViewer.noHistory")}
+                variant="compact"
+              />
             ) : (
               <div className="space-y-4">
                 {/* Group: Today */}
@@ -518,21 +476,21 @@ export default function BrowserRightPanel({
 
         {/* TAB 2: BOOKMARKS */}
         {activeTab === "bookmarks" && (
-          <div className="space-y-4 luno-section-enter">
+          <div className="flex-1 flex flex-col space-y-4 luno-section-enter">
             {/* Quick Bookmark Current Page Button */}
             <button
               type="button"
               onClick={handleToggleCurrentBookmark}
               className={`flex w-full items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer ${
                 isCurrentBookmarked
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-500"
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
                   : "border-border/70 hover:bg-muted/60 text-foreground"
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Star
                   className={`h-4 w-4 shrink-0 transition-colors ${
-                    isCurrentBookmarked ? "fill-amber-400 text-amber-400" : "text-muted-foreground"
+                    isCurrentBookmarked ? "fill-amber-500 text-amber-500 dark:fill-amber-400 dark:text-amber-400" : "text-muted-foreground"
                   }`}
                 />
                 <div className="text-left min-w-0">
@@ -550,15 +508,12 @@ export default function BrowserRightPanel({
 
             {/* Bookmarks List or Empty State */}
             {bookmarks.length === 0 ? (
-              <div className="py-16 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-                <Star className="h-7 w-7 opacity-40 text-muted-foreground" />
-                <span className="font-medium text-foreground/80">
-                  {t("webViewer.noBookmarks")}
-                </span>
-                <p className="text-[11px] leading-relaxed max-w-[200px] opacity-70">
-                  {t("webViewer.noBookmarksDesc")}
-                </p>
-              </div>
+              <EmptyState
+                icon={<Star />}
+                title={t("webViewer.noBookmarks")}
+                description={t("webViewer.noBookmarksDesc")}
+                variant="compact"
+              />
             ) : (
               <div className="space-y-1.5">
                 <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-1">
@@ -568,8 +523,16 @@ export default function BrowserRightPanel({
                   {bookmarks.map((bm) => (
                     <div
                       key={bm.id}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onNavigate(bm.url);
+                        }
+                      }}
                       onClick={() => onNavigate(bm.url)}
-                      className="group flex items-center justify-between p-2 rounded-lg hover:bg-muted/70 border border-transparent hover:border-border/50 transition-colors cursor-pointer"
+                      className="group flex items-center justify-between p-2 rounded-lg hover:bg-muted/70 border border-transparent hover:border-border/50 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
                         <BrowserItemFavicon url={bm.url} favicon={bm.favicon} />
@@ -583,7 +546,7 @@ export default function BrowserRightPanel({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
@@ -593,7 +556,7 @@ export default function BrowserRightPanel({
                               aria-label={t("webViewer.copyUrl")}
                             >
                               {copiedUrl === bm.url ? (
-                                <Check className="h-3 w-3 text-emerald-500" />
+                                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                               ) : (
                                 <Copy className="h-3 w-3" />
                               )}
@@ -689,7 +652,7 @@ export default function BrowserRightPanel({
                     type="button"
                     disabled={isClearing}
                     onClick={() => setClearAllDataDialogOpen(true)}
-                    className="flex w-full items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-xl border border-border/70 bg-muted/30 text-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                    className="flex h-9 w-full items-center justify-center gap-2 px-3 text-[12.5px] font-medium rounded-xl border border-border/70 bg-muted/30 text-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive transition-all cursor-pointer active:scale-95 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>{t("webViewer.clearAllData")}</span>
@@ -777,7 +740,7 @@ export default function BrowserRightPanel({
                         <span>{t("webViewer.localPreview")}</span>
                       </span>
                     ) : isHttps ? (
-                      <span className="flex items-center gap-1 text-emerald-500">
+                      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                         <Lock className="h-3.5 w-3.5" />
                         <span>{t("webViewer.secure")}</span>
                       </span>
@@ -812,7 +775,7 @@ export default function BrowserRightPanel({
                           aria-label={t("webViewer.copyUrl")}
                         >
                           {copiedUrl === currentUrl ? (
-                            <Check className="h-3 w-3 text-emerald-500" />
+                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -839,7 +802,7 @@ export default function BrowserRightPanel({
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
               >
                 {copiedMd ? (
-                  <Check className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 ) : (
                   <Copy className="h-4 w-4 text-muted-foreground shrink-0" />
                 )}
@@ -874,12 +837,12 @@ export default function BrowserRightPanel({
 
       {/* Fixed Bottom Footer: Clear Browser History */}
       {activeTab === "history" && historyItems.length > 0 && (
-        <div className="p-3 border-t border-border/50 bg-sidebar/95 backdrop-blur shrink-0">
+        <div data-browser-panel-footer="true" className="p-3 border-t border-border/50 bg-transparent backdrop-blur shrink-0">
           <button
             type="button"
             disabled={isClearing}
             onClick={() => setClearHistoryDialogOpen(true)}
-            className="flex w-full items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-xl border border-border/70 bg-muted/30 text-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+            className="flex h-9 w-full items-center justify-center gap-2 px-3 text-[12.5px] font-medium rounded-xl border border-border/70 bg-muted/30 text-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive transition-all cursor-pointer active:scale-95 disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span>{t("webViewer.clearHistory")}</span>
@@ -985,8 +948,16 @@ function HistoryRow({ item, copiedUrl, onNavigate, onCopy, onDelete }: HistoryRo
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onNavigate(item.url);
+        }
+      }}
       onClick={() => onNavigate(item.url)}
-      className="group flex items-center justify-between p-2 rounded-lg hover:bg-muted/70 border border-transparent hover:border-border/50 transition-colors cursor-pointer"
+      className="group flex items-center justify-between p-2 rounded-lg hover:bg-muted/70 border border-transparent hover:border-border/50 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 transition-colors cursor-pointer"
     >
       <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
         <BrowserItemFavicon url={item.url} favicon={item.favicon} />
@@ -1003,7 +974,7 @@ function HistoryRow({ item, copiedUrl, onNavigate, onCopy, onDelete }: HistoryRo
         </div>
       </div>
 
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -1013,7 +984,7 @@ function HistoryRow({ item, copiedUrl, onNavigate, onCopy, onDelete }: HistoryRo
               aria-label={t("webViewer.copyUrl")}
             >
               {copiedUrl === item.url ? (
-                <Check className="h-3 w-3 text-emerald-500" />
+                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <Copy className="h-3 w-3" />
               )}

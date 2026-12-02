@@ -339,7 +339,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       expect(await screen.findByText("my-attached-doc.pdf")).toBeInTheDocument();
 
       // Top header bar should NOT contain the attached file name
-      const topHeader = container.querySelector(".h-11.shrink-0.px-4.bg-background");
+      const topHeader = container.querySelector(".h-10.shrink-0.px-4.bg-background");
       expect(topHeader).not.toBeNull();
       expect(topHeader?.textContent).not.toContain("my-attached-doc.pdf");
     } finally {
@@ -909,6 +909,382 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     expect(lunoAiRuleMatch!.index!).toBeGreaterThan(editorMarkdownRuleIdx);
     expect(cssContent).toContain(".editor-markdown-content code:not(pre code)");
     expect(cssContent).toContain(".code-block-wrapper pre code");
+  });
+
+  it("isolates thinking indicator and AI response per chat session when switching chats mid-generation", async () => {
+    const existingSession: ChatSession = {
+      id: "session-existing",
+      title: "Existing Chat",
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [
+        { id: "ex-u1", role: "user", content: "Existing question", timestamp: 1000 },
+        { id: "ex-a1", role: "assistant", content: "Existing answer", timestamp: 1001 },
+      ],
+    };
+
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([existingSession]));
+    storageMap.set("luno-ai-last-active-session-id", "new");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    let resolveFetch!: (value: unknown) => void;
+    let fetchCalls = 0;
+    const fetchMock = vi.fn(() => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        return new Promise((resolve) => {
+          resolveFetch = resolve;
+        });
+      }
+      // Keep background title generation pending during this test
+      return new Promise(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Start a new chat prompt so it enters "Thinking..." state
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      expect(textarea).not.toBeNull();
+      fireEvent.change(textarea, { target: { value: "New chat question" } });
+
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^stop$/i })).toBeInTheDocument();
+
+      // Switch to the existing chat while the new chat is still thinking
+      const existingChatCard = screen
+        .getAllByText("Existing Chat")
+        .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+      expect(existingChatCard).toBeDefined();
+      fireEvent.click(existingChatCard!.closest('[data-luno-ai-history-card="true"]')!);
+
+      // Existing chat must NOT show "Thinking..." or Stop button or disabled Regenerate
+      expect(container.querySelector(".editor-markdown-content")?.textContent).toContain("Existing answer");
+      expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^stop$/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /regenerate/i })).not.toBeDisabled();
+
+      // Switching back to the pending chat should still show "Thinking..."
+      const newChatCard = screen
+        .getAllByText("New chat question")
+        .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+      expect(newChatCard).toBeDefined();
+      fireEvent.click(newChatCard!.closest('[data-luno-ai-history-card="true"]')!);
+      expect(screen.getByText("Thinking...")).toBeInTheDocument();
+
+      // Switch back to Existing Chat again before resolving the response
+      fireEvent.click(existingChatCard!.closest('[data-luno-ai-history-card="true"]')!);
+      expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+
+      // Resolve the AI response while viewing Existing Chat
+      await act(async () => {
+        resolveFetch({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: "Answer meant only for new chat" }],
+                },
+              },
+            ],
+          }),
+        });
+      });
+
+      // Existing Chat must NOT receive the new chat's AI response
+      expect(container.querySelector(".editor-markdown-content")?.textContent).toContain("Existing answer");
+      expect(container.querySelector(".editor-markdown-content")?.textContent).not.toContain(
+        "Answer meant only for new chat"
+      );
+
+      // Switching back to the new chat displays its completed AI response cleanly
+      const updatedNewChatCard = screen
+        .getAllByText("New chat question")
+        .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+      fireEvent.click(updatedNewChatCard!.closest('[data-luno-ai-history-card="true"]')!);
+      await waitFor(() => {
+        expect(container.querySelector(".editor-markdown-content")?.textContent).toContain(
+          "Answer meant only for new chat"
+        );
+      });
+      expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("uses the first user question as chat title while waiting and updates to the AI-generated title even across chat switches", async () => {
+    const otherSession: ChatSession = {
+      id: "session-other",
+      title: "Other Saved Chat",
+      isAiTitleGenerated: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [
+        { id: "o-u1", role: "user", content: "Other question", timestamp: 1000 },
+        { id: "o-a1", role: "assistant", content: "Other answer", timestamp: 1001 },
+      ],
+    };
+
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([otherSession]));
+    storageMap.set("luno-ai-last-active-session-id", "new");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    let resolveChatFetch!: (value: unknown) => void;
+    let resolveTitleFetch!: (value: unknown) => void;
+    let fetchCount = 0;
+
+    const fetchMock = vi.fn(() => {
+      fetchCount += 1;
+      if (fetchCount === 1) {
+        return new Promise((resolve) => {
+          resolveChatFetch = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveTitleFetch = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "How do I organize my study notes?" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      // Both chat generation and title generation start immediately in parallel
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      // While waiting for AI title generation, header and history card show the full first user question
+      const header = container.querySelector('[data-luno-ai-header="true"]');
+      expect(header?.textContent).toContain("How do I organize my study notes?");
+      expect(
+        screen
+          .getAllByText("How do I organize my study notes?")
+          .some((el) => Boolean(el.closest('[data-luno-ai-history-card="true"]')))
+      ).toBe(true);
+
+      // Switch to Other Saved Chat while AI title and main reply are still generating
+      const otherCard = screen
+        .getAllByText("Other Saved Chat")
+        .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+      fireEvent.click(otherCard!.closest('[data-luno-ai-history-card="true"]')!);
+      expect(header?.textContent).toContain("Other Saved Chat");
+
+      // Resolve AI title generation BEFORE the main AI reply finishes, while viewing Other Saved Chat
+      await act(async () => {
+        resolveTitleFetch({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: '"Study Notes Organization"' }],
+                },
+              },
+            ],
+          }),
+        });
+      });
+
+      // Other Saved Chat keeps its own title, while the first chat card updates to the AI-generated title BEFORE output arrives
+      expect(header?.textContent).toContain("Other Saved Chat");
+      const generatedCard = await waitFor(() => {
+        const cardTitle = screen
+          .getAllByText("Study Notes Organization")
+          .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+        expect(cardTitle).toBeDefined();
+        return cardTitle!;
+      });
+
+      // Switching back to the first chat shows the AI-generated title in the header while still Thinking...
+      fireEvent.click(generatedCard.closest('[data-luno-ai-history-card="true"]')!);
+      expect(header?.textContent).toContain("Study Notes Organization");
+      expect(screen.getByText("Thinking...")).toBeInTheDocument();
+
+      // Now resolve the main AI reply
+      await act(async () => {
+        resolveChatFetch({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: "Use folders and tags for study notes." }],
+                },
+              },
+            ],
+          }),
+        });
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector(".editor-markdown-content")?.textContent).toContain(
+          "Use folders and tags for study notes."
+        );
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("renders a compact docked composer in chat mode while keeping the standard composer in new chat mode", () => {
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    // New chat (hero) mode: balanced medium composer without compact attribute
+    const heroComposer = container.querySelector('[data-luno-ai-composer="true"]');
+    expect(heroComposer).not.toBeNull();
+    expect(heroComposer?.getAttribute("data-luno-ai-composer-compact")).toBeNull();
+    const heroTextarea = heroComposer?.querySelector("textarea");
+    expect(heroTextarea?.getAttribute("rows")).toBe("1");
+    expect(heroTextarea?.className).toContain("min-h-[36px]");
+
+    // Switch to an existing chat session (chat mode): compact docked composer with single-row textarea
+    const existingSession: ChatSession = {
+      id: "session-compact-check",
+      title: "Compact Check",
+      isAiTitleGenerated: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [
+        { id: "c-u1", role: "user", content: "Hello", timestamp: 1000 },
+        { id: "c-a1", role: "assistant", content: "Hi!", timestamp: 1001 },
+      ],
+    };
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([existingSession]));
+    storageMap.set("luno-ai-last-active-session-id", existingSession.id);
+
+    const { container: chatContainer } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const chatComposer = chatContainer.querySelector('[data-luno-ai-composer="true"]');
+    expect(chatComposer).not.toBeNull();
+    expect(chatComposer?.getAttribute("data-luno-ai-composer-compact")).toBe("true");
+    const chatTextarea = chatComposer?.querySelector("textarea");
+    expect(chatTextarea?.getAttribute("rows")).toBe("1");
+  });
+
+  it("passes existing chat titles to AI and guarantees generated titles do not duplicate existing chats", async () => {
+    const existingSession: ChatSession = {
+      id: "session-existing-horror",
+      title: "University Horror Story",
+      isAiTitleGenerated: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [
+        { id: "eh-u1", role: "user", content: "Write a campus horror story", timestamp: 1000 },
+        { id: "eh-a1", role: "assistant", content: "Here is a story.", timestamp: 1001 },
+      ],
+    };
+
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([existingSession]));
+    storageMap.set("luno-ai-last-active-session-id", "new");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    let callIndex = 0;
+    const fetchMock = vi.fn(async () => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Another campus ghost tale." }] } }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "University Horror Story" }] } }],
+        }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Write another haunted dorm story" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const titleReqBody = JSON.parse(String((fetchMock.mock.calls[1] as unknown[] | undefined)?.[1] ? ((fetchMock.mock.calls[1] as unknown[])[1] as RequestInit).body : "{}"));
+      expect(titleReqBody?.contents?.[0]?.parts?.[0]?.text).toContain('"University Horror Story"');
+
+      await waitFor(() => {
+        const header = container.querySelector('[data-luno-ai-header="true"]');
+        expect(header?.textContent).toContain("University Horror Story (2)");
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

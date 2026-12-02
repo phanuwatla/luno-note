@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { getNoteTemplateContent, getDefaultTemplateForExtension, NOTE_TEMPLATE_METADATA, getTemplateIcon, replaceFirstH1InMarkdown } from "./templates";
+import { getNoteTemplateContent, getDefaultTemplateForExtension, NOTE_TEMPLATE_METADATA, getTemplateIcon, replaceFirstH1InMarkdown, type NoteTemplateType } from "./templates";
+import { normalizeSettings } from "@/hooks/useAppSettings";
+import { VALID_ICON_PACK_IDS, renderCustomIcon } from "./iconPacks";
 
 describe("templates.ts", () => {
   it("generates all HTML templates correctly", () => {
@@ -228,6 +230,7 @@ describe("templates.ts", () => {
       defaultTemplateMd: "cornell-notes" as const,
       defaultTemplateTxt: "lecture-notes" as const,
       defaultTemplateHtml: "invoice" as const,
+      defaultTemplateCanvas: "canvas-kanban" as const,
       defaultNoteTemplate: "daily" as const,
     };
 
@@ -235,6 +238,8 @@ describe("templates.ts", () => {
     expect(getDefaultTemplateForExtension(settings, "lecture.txt")).toBe("lecture-notes");
     expect(getDefaultTemplateForExtension(settings, "invoice.html")).toBe("invoice");
     expect(getDefaultTemplateForExtension(settings, "website.htm")).toBe("invoice");
+    expect(getDefaultTemplateForExtension(settings, "board.canvas")).toBe("canvas-kanban");
+    expect(getDefaultTemplateForExtension(settings, "canvas")).toBe("canvas-kanban");
   });
 
   it("has metadata and pack-specific icons for all templates", () => {
@@ -305,14 +310,31 @@ describe("templates.ts", () => {
     expect(getTemplateIcon("cornell-notes", "lucide")).toBe("lucide:GraduationCap");
     expect(getTemplateIcon("cornell-notes", "tabler")).toBe("tabler:IconSchool");
     expect(getTemplateIcon("cornell-notes", "phosphor")).toBe("phosphor:GraduationCap");
+    expect(getTemplateIcon("cornell-notes", "phosphor-duotone")).toBe("phosphor-duotone:GraduationCap");
+    expect(getTemplateIcon("cornell-notes", "remix")).toBe("remix:RiGraduationCapLine");
+    expect(getTemplateIcon("cornell-notes", "iconoir")).toBe("iconoir:GraduationCap");
 
     expect(getTemplateIcon("invoice", "lucide")).toBe("lucide:Receipt");
     expect(getTemplateIcon("invoice", "tabler")).toBe("tabler:IconReceipt");
     expect(getTemplateIcon("invoice", "phosphor")).toBe("phosphor:Receipt");
+    expect(getTemplateIcon("invoice", "phosphor-duotone")).toBe("phosphor-duotone:Receipt");
+    expect(getTemplateIcon("invoice", "remix")).toBe("remix:RiBillLine");
+    expect(getTemplateIcon("invoice", "iconoir")).toBe("iconoir:Cash");
 
     expect(getTemplateIcon("server-config", "lucide")).toBe("lucide:Server");
     expect(getTemplateIcon("server-config", "tabler")).toBe("tabler:IconServer");
     expect(getTemplateIcon("server-config", "phosphor")).toBe("phosphor:HardDrives");
+    expect(getTemplateIcon("server-config", "phosphor-duotone")).toBe("phosphor-duotone:HardDrives");
+    expect(getTemplateIcon("server-config", "remix")).toBe("remix:RiServerLine");
+    expect(getTemplateIcon("server-config", "iconoir")).toBe("iconoir:Server");
+
+    for (const templateType of Object.keys(NOTE_TEMPLATE_METADATA) as NoteTemplateType[]) {
+      for (const pack of VALID_ICON_PACK_IDS) {
+        const iconId = getTemplateIcon(templateType, pack);
+        expect(iconId, `Missing icon for ${templateType} (${pack})`).toBeTruthy();
+        expect(renderCustomIcon(iconId), `Unrenderable icon ${iconId} for ${templateType} (${pack})`).not.toBeNull();
+      }
+    }
   });
 
   it("replaces the first H1 in markdown while preserving frontmatter", () => {
@@ -339,6 +361,23 @@ describe("templates.ts", () => {
     expect(replaceFirstH1InMarkdown(md4, "Daily-2026-09-12")).toBe(
       "---\ntags:\n  - test\n---\n\n# Daily-2026-09-12\n\nNo heading here."
     );
+  });
+
+  it("preserves all valid MD, TXT, HTML, Canvas templates and canvas defaultExtension in normalizeSettings", () => {
+    const normalized = normalizeSettings({
+      defaultExtension: "canvas",
+      defaultTemplateMd: "weekly-review",
+      defaultTemplateTxt: "work-log",
+      defaultTemplateHtml: "documentation",
+      defaultTemplateCanvas: "canvas-kanban",
+    });
+
+    expect(normalized.defaultExtension).toBe("canvas");
+    expect(normalized.defaultTemplateMd).toBe("weekly-review");
+    expect(normalized.defaultNoteTemplate).toBe("weekly-review");
+    expect(normalized.defaultTemplateTxt).toBe("work-log");
+    expect(normalized.defaultTemplateHtml).toBe("documentation");
+    expect(normalized.defaultTemplateCanvas).toBe("canvas-kanban");
   });
 });
 

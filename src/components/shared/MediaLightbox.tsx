@@ -69,7 +69,7 @@ export function MediaLightbox({
               type="button"
               onClick={onClose}
               aria-label={closeLabel}
-              className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus-visible:border-white"
             >
               <X className="h-5 w-5" />
             </button>

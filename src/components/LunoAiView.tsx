@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { motion, AnimatePresence } from "framer-motion";
+import { AppTabs } from "@/components/shared/AppTabs";
 import {
   Paperclip,
   Send,
@@ -26,7 +27,6 @@ import {
   MessageSquare,
   FilePlus,
   Loader2,
-  ArrowDown,
   ArrowRight,
   RotateCcw,
   Mic,
@@ -53,6 +53,8 @@ import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { useMarkdownCodeCopyTooltip, MarkdownFloatingTooltip } from "@/components/shared/useMarkdownCodeCopyTooltip";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { copyImageToClipboard, downloadMediaFile } from "@/components/editor/mediaContextMenuUtils";
 import { saveImageToIndexedDb, getImageFromIndexedDb, deleteImageFromIndexedDb } from "@/lib/imageStore";
@@ -68,7 +70,13 @@ import {
   GeminiFreeTierImageError,
   type ImageAspectRatio,
 } from "@/lib/geminiApi";
-import { executeAiChatHistory, isAiProviderConfigured } from "@/lib/aiProvider";
+import {
+  ensureUniqueChatTitle,
+  executeAiChatHistory,
+  formatFallbackChatTitle,
+  generateAiChatTitle,
+  isAiProviderConfigured,
+} from "@/lib/aiProvider";
 import { isAbortError, warmUpOllamaModel } from "@/lib/ollamaApi";
 import { getScrollBehavior } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
@@ -142,6 +150,7 @@ export interface MessageItem {
 export interface ChatSession {
   id: string;
   title: string;
+  isAiTitleGenerated?: boolean;
   createdAt: number;
   updatedAt?: number;
   messages: MessageItem[];
@@ -353,6 +362,7 @@ export function WorkspaceFolderTree({
   actionType: "insert" | "attach";
   openedFolderName?: string | null;
 }) {
+  const { t } = useTranslation();
   const { settings } = useAppSettings();
   const workspaceNotes = useMemo(() => notes.filter((n) => n.id !== "luno-ai" && n.id !== "settings"), [notes]);
   const tree = useMemo(() => buildWorkspaceFolderTree(workspaceNotes), [workspaceNotes]);
@@ -429,9 +439,12 @@ export function WorkspaceFolderTree({
 
     if (filteredNotes.length === 0) {
       return (
-        <div className="py-8 text-center text-xs text-muted-foreground">
-          No notes found
-        </div>
+        <EmptyState
+          variant="compact"
+          icon={<FileText />}
+          title={t("lunoAi.noWorkspaceNotes")}
+          className="min-h-[120px]"
+        />
       );
     }
 
@@ -442,11 +455,6 @@ export function WorkspaceFolderTree({
           const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
           const isActive = activeNoteId === note.id;
           const isAttached = attachedFileNames.includes(fileName);
-          const isMarkdownNote = Boolean(
-            note.fileName?.toLowerCase().endsWith(".md") ||
-            note.fileName?.toLowerCase().endsWith(".markdown") ||
-            note.contentFormat === "markdown"
-          );
 
           return (
             <button
@@ -454,10 +462,10 @@ export function WorkspaceFolderTree({
               type="button"
               disabled={actionType === "attach" && isAttached}
               onClick={() => onSelectNote(note)}
-              className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition-colors rounded-lg group my-0.5 outline-none focus-visible:ring-0 ${
+              className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs transition-colors rounded-lg group my-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 actionType === "attach" && isAttached
-                  ? "bg-sidebar-accent/40 opacity-60 cursor-not-allowed"
-                  : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground cursor-pointer"
+                  ? "bg-muted/50 opacity-60 cursor-not-allowed"
+                  : "text-foreground/80 hover:bg-muted/70 hover:text-foreground cursor-pointer"
               }`}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -470,12 +478,7 @@ export function WorkspaceFolderTree({
                     <span className="text-[10px] text-muted-foreground truncate">{note.folderPath}</span>
                   )}
                 </div>
-                {isMarkdownNote && (
-                  <span className="flex shrink-0 items-center gap-[1px] text-[10px] font-bold leading-none select-none text-muted-foreground/70">
-                    <span>M</span>
-                    <ArrowDown className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" />
-                  </span>
-                )}
+                <NoteFormatIndicator note={note} showTooltip={false} />
               </div>
               {actionType === "attach" && (
                 isAttached ? (
@@ -495,11 +498,6 @@ export function WorkspaceFolderTree({
     const fileName = note.fileName || note.title || "Untitled.md";
     const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
     const isAttached = attachedFileNames.includes(fileName);
-    const isMarkdownNote = Boolean(
-      note.fileName?.toLowerCase().endsWith(".md") ||
-      note.fileName?.toLowerCase().endsWith(".markdown") ||
-      note.contentFormat === "markdown"
-    );
 
     return (
       <button
@@ -507,10 +505,10 @@ export function WorkspaceFolderTree({
         type="button"
         disabled={actionType === "attach" && isAttached}
         onClick={() => onSelectNote(note)}
-        className={`w-full flex items-center justify-between px-3 py-1.5 text-left text-xs transition-colors rounded-lg group my-0.5 outline-none focus-visible:ring-0 ${
+        className={`w-full flex items-center justify-between px-3 py-1.5 text-left text-xs transition-colors rounded-lg group my-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           actionType === "attach" && isAttached
-            ? "bg-sidebar-accent/40 opacity-60 cursor-not-allowed"
-            : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground cursor-pointer"
+            ? "bg-muted/50 opacity-60 cursor-not-allowed"
+            : "text-foreground/80 hover:bg-muted/70 hover:text-foreground cursor-pointer"
         }`}
         style={{ paddingLeft: `${12 + depth * 14}px` }}
       >
@@ -520,12 +518,7 @@ export function WorkspaceFolderTree({
           <span className="truncate text-xs font-medium text-foreground">
             {displayFileName}
           </span>
-          {isMarkdownNote && (
-            <span className="flex shrink-0 items-center gap-[1px] text-[10px] font-bold leading-none select-none text-muted-foreground/70">
-              <span>M</span>
-              <ArrowDown className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" />
-            </span>
-          )}
+          <NoteFormatIndicator note={note} showTooltip={false} />
         </div>
         {actionType === "attach" && (
           isAttached ? (
@@ -581,6 +574,17 @@ export function WorkspaceFolderTree({
       </div>
     );
   };
+
+  if (workspaceNotes.length === 0) {
+    return (
+      <EmptyState
+        variant="compact"
+        icon={<FileText />}
+        title={t("lunoAi.noWorkspaceNotes")}
+        className="min-h-[120px]"
+      />
+    );
+  }
 
   return <div className="space-y-0.5">{renderNode(tree)}</div>;
 }
@@ -695,6 +699,22 @@ const AI_TOOLS: AiToolItem[] = [
   },
 ];
 
+interface SessionGenerationState {
+  runId: number;
+  isGenerating: boolean;
+  isGeneratingImage: boolean;
+  streamingAssistantId: string | null;
+}
+
+const createUniqueSessionId = (existingSessions: ChatSession[]): string => {
+  const existingIds = new Set(existingSessions.map((s) => s.id));
+  let candidate = Date.now();
+  while (existingIds.has(String(candidate))) {
+    candidate += 1;
+  }
+  return String(candidate);
+};
+
 export default function LunoAiView({
   notes = [],
   activeNote,
@@ -714,8 +734,8 @@ export default function LunoAiView({
   const [model, setModel] = useState<"smart" | "fast" | "creative">("smart");
   const [isImageMode, setIsImageMode] = useState(false);
   const [imageAspectRatio, setImageAspectRatio] = useState<ImageAspectRatio>("1:1");
-  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
-  const [showFreeTierImageNotice, setShowFreeTierImageNotice] = useState(false);
+  const [generatingBySession, setGeneratingBySession] = useState<Record<string, SessionGenerationState>>({});
+  const [freeTierNoticeBySession, setFreeTierNoticeBySession] = useState<Record<string, boolean>>({});
   const [resolvedImageUrls, setResolvedImageUrls] = useState<Record<string, string>>({});
   const [loadingImageIds, setLoadingImageIds] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<{
@@ -785,9 +805,28 @@ export default function LunoAiView({
     return [];
   });
 
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [streamingAssistantId, setStreamingAssistantId] = useState<string | null>(null);
-  const generationAbortRef = useRef<AbortController | null>(null);
+  const sessionsRef = useRef<ChatSession[]>(sessions);
+  sessionsRef.current = sessions;
+
+  const currentSessionIdRef = useRef<string | null>(currentSessionId);
+  currentSessionIdRef.current = currentSessionId;
+
+  const sessionAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const titleAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const titleGeneratingSessionIdsRef = useRef<Set<string>>(new Set());
+  const generationRunCounterRef = useRef(0);
+
+  const activeSession = currentSessionId
+    ? sessions.find((s) => s.id === currentSessionId)
+    : undefined;
+  const activeSessionTitle =
+    activeSession?.title ||
+    formatFallbackChatTitle(messages.find((m) => m.role === "user")?.content);
+  const activeGenerationState = currentSessionId ? generatingBySession[currentSessionId] : undefined;
+  const isGenerating = Boolean(activeGenerationState?.isGenerating);
+  const isGeneratingImage = Boolean(activeGenerationState?.isGeneratingImage);
+  const streamingAssistantId = activeGenerationState?.streamingAssistantId ?? null;
+  const showFreeTierImageNotice = Boolean(currentSessionId && freeTierNoticeBySession[currentSessionId]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const {
     markdownTooltip,
@@ -1537,77 +1576,208 @@ export default function LunoAiView({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isHistoryRightPanelOpen]);
 
-  // Sync messages into active session or create new session when messages change
-  useEffect(() => {
-    if (messages.length === 0) return;
+  const dismissFreeTierImageNotice = (sessionId: string | null = currentSessionIdRef.current) => {
+    if (!sessionId) return;
+    setFreeTierNoticeBySession((prev) => {
+      if (!prev[sessionId]) return prev;
+      const next = { ...prev };
+      delete next[sessionId];
+      return next;
+    });
+  };
+
+  const startSessionGeneration = (sessionId: string, isImage: boolean): number => {
+    const runId = ++generationRunCounterRef.current;
+    setGeneratingBySession((prev) => ({
+      ...prev,
+      [sessionId]: {
+        runId,
+        isGenerating: true,
+        isGeneratingImage: isImage,
+        streamingAssistantId: null,
+      },
+    }));
+    return runId;
+  };
+
+  const setSessionStreamingId = (sessionId: string, runId: number, assistantId: string | null) => {
+    setGeneratingBySession((prev) => {
+      const existing = prev[sessionId];
+      if (!existing || existing.runId !== runId || existing.streamingAssistantId === assistantId) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [sessionId]: { ...existing, streamingAssistantId: assistantId },
+      };
+    });
+  };
+
+  const clearSessionGeneration = (sessionId: string, runId: number) => {
+    setGeneratingBySession((prev) => {
+      const existing = prev[sessionId];
+      if (!existing || existing.runId !== runId) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[sessionId];
+      return next;
+    });
+  };
+
+  const applySessionTitleUpdate = (
+    targetSessionId: string,
+    title: string,
+    isAiTitleGenerated: boolean
+  ) => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
 
     setSessions((prevSessions) => {
-      const now = Date.now();
-      if (currentSessionId) {
-        const existing = prevSessions.find((s) => s.id === currentSessionId);
-        // Only update if messages actually differ from saved session messages
-        const hasChanged =
-          !existing ||
-          (existing.messages !== messages &&
-            (existing.messages.length !== messages.length ||
-              existing.messages[existing.messages.length - 1]?.content !==
-                messages[messages.length - 1]?.content ||
-              existing.messages[existing.messages.length - 1]?.id !==
-                messages[messages.length - 1]?.id));
+      const existing = prevSessions.find((s) => s.id === targetSessionId);
+      if (!existing) return prevSessions;
 
-        if (!hasChanged) {
-          return prevSessions;
-        }
+      const otherTitles = prevSessions
+        .filter((s) => s.id !== targetSessionId)
+        .map((s) => s.title)
+        .filter((t): t is string => Boolean(t));
+      const finalTitle = isAiTitleGenerated
+        ? ensureUniqueChatTitle(cleanTitle, otherTitles)
+        : cleanTitle;
 
-        let title = existing.title;
-        if (!title || title === "Luno AI Chat") {
-          const firstUserMsg = (messages || []).find((m) => m?.role === "user");
-          if (firstUserMsg && firstUserMsg.content) {
-            title = firstUserMsg.content.slice(0, 45).trim();
-          }
-        }
+      const updatedSession: ChatSession = {
+        ...existing,
+        title: finalTitle,
+        isAiTitleGenerated,
+      };
 
-        const updatedSession: ChatSession = {
-          ...existing,
-          title: title || existing.title || "Luno AI Chat",
-          messages,
-          updatedAt: now,
-        };
-
-        const remaining = prevSessions.filter((s) => s.id !== currentSessionId);
-        return [updatedSession, ...remaining].sort(
-          (a, b) => getSessionLastModified(b) - getSessionLastModified(a)
-        );
-      } else {
-        const newId = now.toString();
-        const firstUserMsg = (messages || []).find((m) => m?.role === "user");
-        const title = firstUserMsg && firstUserMsg.content ? firstUserMsg.content.slice(0, 45).trim() : "Luno AI Chat";
-        const newSession: ChatSession = {
-          id: newId,
-          title,
-          createdAt: now,
-          updatedAt: now,
-          messages,
-        };
-        setCurrentSessionId(newId);
-        try {
-          localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, newId);
-        } catch {
-          /* ignore */
-        }
-        return [newSession, ...prevSessions.filter((s) => s.id !== newId)].sort(
-          (a, b) => getSessionLastModified(b) - getSessionLastModified(a)
-        );
-      }
+      const nextSessions = prevSessions.map((s) =>
+        s.id === targetSessionId ? updatedSession : s
+      );
+      sessionsRef.current = nextSessions;
+      return nextSessions;
     });
-  }, [messages, currentSessionId]);
+  };
+
+  const maybeGenerateSessionTitle = async (
+    targetSessionId: string,
+    firstUserPrompt: string,
+    assistantReply?: string
+  ) => {
+    const targetSession = sessionsRef.current.find((s) => s.id === targetSessionId);
+    if (!targetSession || targetSession.isAiTitleGenerated) return;
+    if (titleGeneratingSessionIdsRef.current.has(targetSessionId)) return;
+    if (!isAiProviderConfigured(settings)) return;
+
+    const cleanPrompt = (firstUserPrompt || targetSession.messages.find((m) => m?.role === "user")?.content || "").trim();
+    if (!cleanPrompt) return;
+
+    const existingTitles = sessionsRef.current
+      .filter((s) => s.id !== targetSessionId)
+      .map((s) => s.title?.trim())
+      .filter((title): title is string => Boolean(title) && title !== "Luno AI Chat");
+
+    titleAbortControllersRef.current.get(targetSessionId)?.abort();
+    const abortController = new AbortController();
+    titleAbortControllersRef.current.set(targetSessionId, abortController);
+    titleGeneratingSessionIdsRef.current.add(targetSessionId);
+
+    try {
+      const generatedTitle = await generateAiChatTitle(
+        settings,
+        cleanPrompt,
+        assistantReply,
+        lang,
+        abortController.signal,
+        existingTitles
+      );
+      if (abortController.signal.aborted) return;
+      applySessionTitleUpdate(targetSessionId, generatedTitle, true);
+    } catch {
+      // Keep the user's first question as the fallback chat title if AI title generation fails
+    } finally {
+      titleGeneratingSessionIdsRef.current.delete(targetSessionId);
+      if (titleAbortControllersRef.current.get(targetSessionId) === abortController) {
+        titleAbortControllersRef.current.delete(targetSessionId);
+      }
+    }
+  };
+
+  const applySessionMessagesUpdate = (
+    targetSessionId: string,
+    updater: (prevMessages: MessageItem[]) => MessageItem[]
+  ) => {
+    setSessions((prevSessions) => {
+      const existing = prevSessions.find((s) => s.id === targetSessionId);
+      if (!existing) return prevSessions;
+
+      const nextMessages = updater(existing.messages);
+      if (nextMessages === existing.messages) return prevSessions;
+
+      let title = existing.title;
+      if (!title || title === "Luno AI Chat") {
+        const firstUserMsg = nextMessages.find((m) => m?.role === "user");
+        if (firstUserMsg?.content) {
+          title = formatFallbackChatTitle(firstUserMsg.content);
+        }
+      }
+
+      const updatedSession: ChatSession = {
+        ...existing,
+        title: title || existing.title || "Luno AI Chat",
+        messages: nextMessages,
+        updatedAt: Date.now(),
+      };
+
+      const nextSessions = prevSessions
+        .map((s) => (s.id === targetSessionId ? updatedSession : s))
+        .sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+      sessionsRef.current = nextSessions;
+      return nextSessions;
+    });
+
+    if (currentSessionIdRef.current === targetSessionId) {
+      setMessages(updater);
+    }
+  };
+
+  const createSessionWithMessage = (initialMessage: MessageItem): string => {
+    const targetSessionId = createUniqueSessionId(sessionsRef.current);
+    const title = formatFallbackChatTitle(initialMessage.content);
+    const now = Date.now();
+    const newSession: ChatSession = {
+      id: targetSessionId,
+      title,
+      isAiTitleGenerated: false,
+      createdAt: Number(targetSessionId) || now,
+      updatedAt: now,
+      messages: [initialMessage],
+    };
+
+    currentSessionIdRef.current = targetSessionId;
+    setCurrentSessionId(targetSessionId);
+    setMessages([initialMessage]);
+    const nextSessions = [
+      newSession,
+      ...sessionsRef.current.filter((s) => s.id !== targetSessionId),
+    ].sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+    sessionsRef.current = nextSessions;
+    setSessions(nextSessions);
+
+    try {
+      localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, targetSessionId);
+    } catch {
+      /* ignore */
+    }
+    return targetSessionId;
+  };
 
   const handleNewChat = () => {
     setEditingUserMsgId(null);
+    currentSessionIdRef.current = null;
     setCurrentSessionId(null);
     setMessages([]);
     setAttachedFiles([]);
-    setShowFreeTierImageNotice(false);
     try {
       localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, "new");
     } catch {
@@ -1616,13 +1786,14 @@ export default function LunoAiView({
   };
 
   const handleSelectSession = (session: ChatSession) => {
+    const latestSession = sessionsRef.current.find((s) => s.id === session.id) ?? session;
     setEditingUserMsgId(null);
-    setCurrentSessionId(session.id);
-    setMessages(session.messages);
+    currentSessionIdRef.current = latestSession.id;
+    setCurrentSessionId(latestSession.id);
+    setMessages(latestSession.messages);
     setAttachedFiles([]);
-    setShowFreeTierImageNotice(false);
     try {
-      localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, session.id);
+      localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, latestSession.id);
     } catch {
       /* ignore */
     }
@@ -1630,7 +1801,26 @@ export default function LunoAiView({
 
   const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const targetSession = sessions.find((s) => s.id === sessionId);
+    const controller = sessionAbortControllersRef.current.get(sessionId);
+    if (controller) {
+      controller.abort();
+      sessionAbortControllersRef.current.delete(sessionId);
+    }
+    const titleController = titleAbortControllersRef.current.get(sessionId);
+    if (titleController) {
+      titleController.abort();
+      titleAbortControllersRef.current.delete(sessionId);
+    }
+    titleGeneratingSessionIdsRef.current.delete(sessionId);
+    setGeneratingBySession((prev) => {
+      if (!(sessionId in prev)) return prev;
+      const next = { ...prev };
+      delete next[sessionId];
+      return next;
+    });
+    dismissFreeTierImageNotice(sessionId);
+
+    const targetSession = sessionsRef.current.find((s) => s.id === sessionId);
     if (targetSession && typeof indexedDB !== "undefined") {
       for (const m of targetSession.messages || []) {
         for (const img of m.generatedImages || []) {
@@ -1638,34 +1828,46 @@ export default function LunoAiView({
         }
       }
     }
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== sessionId);
-      if (currentSessionId === sessionId) {
-        if (next.length > 0) {
-          setCurrentSessionId(next[0].id);
-          setMessages(next[0].messages);
-          try {
-            localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, next[0].id);
-          } catch {
-            /* ignore */
-          }
-        } else {
-          setCurrentSessionId(null);
-          setMessages([]);
-          try {
-            localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, "new");
-          } catch {
-            /* ignore */
-          }
+
+    const nextSessions = sessionsRef.current.filter((s) => s.id !== sessionId);
+    sessionsRef.current = nextSessions;
+    setSessions(nextSessions);
+
+    if (currentSessionIdRef.current === sessionId) {
+      setEditingUserMsgId(null);
+      if (nextSessions.length > 0) {
+        currentSessionIdRef.current = nextSessions[0].id;
+        setCurrentSessionId(nextSessions[0].id);
+        setMessages(nextSessions[0].messages);
+        try {
+          localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, nextSessions[0].id);
+        } catch {
+          /* ignore */
+        }
+      } else {
+        currentSessionIdRef.current = null;
+        setCurrentSessionId(null);
+        setMessages([]);
+        try {
+          localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, "new");
+        } catch {
+          /* ignore */
         }
       }
-      return next;
-    });
+    }
   };
 
   const handleClearAllHistory = () => {
+    sessionAbortControllersRef.current.forEach((controller) => controller.abort());
+    sessionAbortControllersRef.current.clear();
+    titleAbortControllersRef.current.forEach((controller) => controller.abort());
+    titleAbortControllersRef.current.clear();
+    titleGeneratingSessionIdsRef.current.clear();
+    setGeneratingBySession({});
+    setFreeTierNoticeBySession({});
+
     if (typeof indexedDB !== "undefined") {
-      for (const s of sessions) {
+      for (const s of sessionsRef.current) {
         for (const m of s.messages || []) {
           for (const img of m.generatedImages || []) {
             void deleteImageFromIndexedDb(img.id);
@@ -1673,7 +1875,9 @@ export default function LunoAiView({
         }
       }
     }
+    sessionsRef.current = [];
     setSessions([]);
+    currentSessionIdRef.current = null;
     setCurrentSessionId(null);
     setMessages([]);
     setResolvedImageUrls({});
@@ -1734,6 +1938,16 @@ export default function LunoAiView({
   };
 
   useEffect(() => {
+    const resizeBox = (el: HTMLTextAreaElement | null, maxPx: number) => {
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
+    };
+    resizeBox(textareaRef.current, isSidebar ? 120 : 150);
+    resizeBox(chatInputRef.current, isSidebar ? 108 : 136);
+  }, [prompt, messages.length, isSidebar]);
+
+  useEffect(() => {
     if (messages.length > 0) {
       chatBottomRef.current?.scrollIntoView?.({
         behavior: streamingAssistantId ? "auto" : getScrollBehavior(),
@@ -1749,8 +1963,11 @@ export default function LunoAiView({
 
   useEffect(() => {
     return () => {
-      generationAbortRef.current?.abort();
-      generationAbortRef.current = null;
+      sessionAbortControllersRef.current.forEach((controller) => controller.abort());
+      sessionAbortControllersRef.current.clear();
+      titleAbortControllersRef.current.forEach((controller) => controller.abort());
+      titleAbortControllersRef.current.clear();
+      titleGeneratingSessionIdsRef.current.clear();
     };
   }, []);
 
@@ -1950,9 +2167,15 @@ export default function LunoAiView({
     downloadMediaFile(src, `${slug}.${ext}`);
   };
 
-  const handleAiErrorNotification = (error: unknown, fallbackMessage: string) => {
+  const handleAiErrorNotification = (
+    error: unknown,
+    fallbackMessage: string,
+    targetSessionId?: string | null
+  ) => {
     if (error instanceof GeminiFreeTierImageError) {
-      setShowFreeTierImageNotice(true);
+      if (targetSessionId) {
+        setFreeTierNoticeBySession((prev) => ({ ...prev, [targetSessionId]: true }));
+      }
       toast({
         title: t("lunoAi.imageFreeTierTitle"),
         description: t("lunoAi.imageFreeTierToastDesc"),
@@ -1967,18 +2190,25 @@ export default function LunoAiView({
   };
 
   const handleStopGeneration = () => {
-    generationAbortRef.current?.abort();
+    const targetSessionId = currentSessionIdRef.current;
+    if (!targetSessionId) return;
+    sessionAbortControllersRef.current.get(targetSessionId)?.abort();
   };
 
   const executeStreamingChatTurn = async (params: {
+    targetSessionId: string;
+    runId: number;
     historyForApi: MessageItem[];
     promptText: string;
     attachedContext?: string;
     fallbackErrorMessage: string;
     onComplete?: () => void;
-  }) => {
+  }): Promise<{ completed: boolean; result?: string }> => {
+    const { targetSessionId, runId } = params;
+    sessionAbortControllersRef.current.get(targetSessionId)?.abort();
     const abortController = new AbortController();
-    generationAbortRef.current = abortController;
+    sessionAbortControllersRef.current.set(targetSessionId, abortController);
+
     const assistantMsgId = (Date.now() + 1).toString();
     const initialModelLabel =
       settings.aiProvider === "ollama" && settings.ollamaModel && settings.ollamaModel !== "auto"
@@ -1990,7 +2220,7 @@ export default function LunoAiView({
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
     const flushPartialText = (snapshot: string) => {
-      setMessages((prev) =>
+      applySessionMessagesUpdate(targetSessionId, (prev) =>
         prev.map((m) => (m.id === assistantMsgId ? { ...m, content: snapshot } : m))
       );
     };
@@ -2012,8 +2242,8 @@ export default function LunoAiView({
 
             if (!hasInsertedBubble) {
               hasInsertedBubble = true;
-              setStreamingAssistantId(assistantMsgId);
-              setMessages((prev) => [
+              setSessionStreamingId(targetSessionId, runId, assistantMsgId);
+              applySessionMessagesUpdate(targetSessionId, (prev) => [
                 ...prev,
                 {
                   id: assistantMsgId,
@@ -2040,11 +2270,11 @@ export default function LunoAiView({
         clearTimeout(flushTimer);
         flushTimer = null;
       }
-      setStreamingAssistantId(null);
+      setSessionStreamingId(targetSessionId, runId, null);
 
       const isFallback = fallbackFrom === "gemini";
       if (hasInsertedBubble) {
-        setMessages((prev) =>
+        applySessionMessagesUpdate(targetSessionId, (prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
               ? { ...m, content: result, modelUsed, isFallback, timestamp: Date.now() }
@@ -2052,7 +2282,7 @@ export default function LunoAiView({
           )
         );
       } else {
-        setMessages((prev) => [
+        applySessionMessagesUpdate(targetSessionId, (prev) => [
           ...prev,
           {
             id: assistantMsgId,
@@ -2076,38 +2306,47 @@ export default function LunoAiView({
       } else {
         params.onComplete?.();
       }
+      return { completed: true, result };
     } catch (error) {
       if (flushTimer) {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
-      setStreamingAssistantId(null);
+      setSessionStreamingId(targetSessionId, runId, null);
 
       if (isAbortError(error) || abortController.signal.aborted) {
         const cleanPartial = latestVisibleText.trimEnd();
         if (hasInsertedBubble && cleanPartial) {
           flushPartialText(cleanPartial);
         } else if (hasInsertedBubble) {
-          setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+          applySessionMessagesUpdate(targetSessionId, (prev) =>
+            prev.filter((m) => m.id !== assistantMsgId)
+          );
         }
-        return;
+        return { completed: false };
       }
 
       if (hasInsertedBubble) {
-        setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+        applySessionMessagesUpdate(targetSessionId, (prev) =>
+          prev.filter((m) => m.id !== assistantMsgId)
+        );
       }
-      handleAiErrorNotification(error, params.fallbackErrorMessage);
+      handleAiErrorNotification(error, params.fallbackErrorMessage, targetSessionId);
+      return { completed: false };
     } finally {
       if (flushTimer) {
         clearTimeout(flushTimer);
       }
-      if (generationAbortRef.current === abortController) {
-        generationAbortRef.current = null;
+      if (sessionAbortControllersRef.current.get(targetSessionId) === abortController) {
+        sessionAbortControllersRef.current.delete(targetSessionId);
       }
     }
   };
 
-  const renderSubmitOrStopButton = () => {
+  const renderSubmitOrStopButton = (compact = false) => {
+    const btnHeight = compact ? "h-7" : "h-8";
+    const btnPad = compact ? (isSidebar ? "px-2" : "px-3") : isSidebar ? "px-2.5" : "px-3.5";
+
     if (isGenerating && !isGeneratingImage) {
       return (
         <Tooltip>
@@ -2116,7 +2355,7 @@ export default function LunoAiView({
               type="button"
               aria-label={t("lunoAi.stopGenerating")}
               onClick={handleStopGeneration}
-              className={`h-8 ${isSidebar ? "px-2.5" : "px-3.5"} rounded-xl bg-muted text-foreground hover:bg-muted/80 border border-border/80 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer`}
+              className={`${btnHeight} ${btnPad} rounded-xl bg-muted text-foreground hover:bg-muted/80 border border-border/80 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer`}
             >
               <Square className="h-3 w-3 fill-current shrink-0" />
               {!isSidebar && <span>{t("lunoAi.stopGenerating")}</span>}
@@ -2134,7 +2373,7 @@ export default function LunoAiView({
             type="button"
             disabled={!prompt.trim() || isGenerating}
             onClick={() => void handleSendPrompt()}
-            className={`h-8 ${isSidebar ? "px-2.5" : "px-3.5"} rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-1.5 shadow-sm disabled:opacity-50 transition-all cursor-pointer`}
+            className={`${btnHeight} ${btnPad} rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-1.5 shadow-sm disabled:opacity-50 transition-all cursor-pointer`}
           >
             {!isSidebar && <span>{t("lunoAi.send")}</span>}
             <Send className="h-3.5 w-3.5" />
@@ -2171,8 +2410,6 @@ export default function LunoAiView({
       return;
     }
 
-    setShowFreeTierImageNotice(false);
-
     const currentAttachedFiles = [...attachedFiles];
     const attachedFileNames = currentAttachedFiles.length > 0 ? currentAttachedFiles.map((f) => f.name) : undefined;
     const referenceImages = currentAttachedFiles
@@ -2186,9 +2423,13 @@ export default function LunoAiView({
     const runImageMode = isImageMode;
     const selectedAspect = imageAspectRatio;
 
+    let targetSessionId: string;
+    let historyForApi: MessageItem[];
+    let firstUserPromptForTitle: string;
+
     if (editIdx !== -1) {
       // In-place Replace Mode: Truncate messages after editIdx, replace user prompt, generate new AI response
-      const historyForApi = messages.slice(0, editIdx);
+      historyForApi = messages.slice(0, editIdx);
       const updatedUserMessage: MessageItem = {
         id: editingUserMsgId!,
         role: "user",
@@ -2198,55 +2439,21 @@ export default function LunoAiView({
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
       };
 
-      setMessages([...historyForApi, updatedUserMessage]);
-      if (!customPrompt) setPrompt("");
-      setAttachedFiles([]);
-      setEditingUserMsgId(null);
-      setIsGenerating(true);
-      setIsGeneratingImage(runImageMode);
-
-      try {
-        if (runImageMode) {
-          const { images, text, modelUsed } = await generateImageWithGemini(
-            settings.geminiApiKey,
-            textToSend,
-            {
-              aspectRatio: selectedAspect,
-              referenceImages,
-              lang,
-            }
-          );
-
-          await persistGeneratedImages(images);
-
-          const assistantMsg: MessageItem = {
-            id: (Date.now() + 1).toString(),
-            role: "assistant",
-            content: text || "",
-            timestamp: Date.now(),
-            modelUsed,
-            generatedImages: images,
-            isImageGeneration: true,
-            imageAspectRatio: selectedAspect,
-          };
-
-          setMessages([...historyForApi, updatedUserMessage, assistantMsg]);
-        } else {
-          await executeStreamingChatTurn({
-            historyForApi,
-            promptText: textToSend,
-            attachedContext: fileContexts,
-            fallbackErrorMessage: "Failed to generate AI response",
-          });
+      if (currentSessionIdRef.current) {
+        targetSessionId = currentSessionIdRef.current;
+        applySessionMessagesUpdate(targetSessionId, () => [...historyForApi, updatedUserMessage]);
+        if (editIdx === 0) {
+          applySessionTitleUpdate(targetSessionId, formatFallbackChatTitle(textToSend), false);
         }
-      } catch (error) {
-        handleAiErrorNotification(error, "Failed to generate AI response");
-      } finally {
-        setIsGenerating(false);
-        setIsGeneratingImage(false);
+      } else {
+        targetSessionId = createSessionWithMessage(updatedUserMessage);
       }
+      firstUserPromptForTitle =
+        historyForApi.find((m) => m.role === "user")?.content || textToSend;
+      setEditingUserMsgId(null);
     } else {
       // Normal Mode: Append new prompt at bottom
+      historyForApi = [...messages];
       const userMsgId = Date.now().toString();
       const userMessage: MessageItem = {
         id: userMsgId,
@@ -2257,55 +2464,74 @@ export default function LunoAiView({
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
       };
 
-      setMessages((prev) => [...prev, userMessage]);
+      if (currentSessionIdRef.current) {
+        targetSessionId = currentSessionIdRef.current;
+        applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, userMessage]);
+      } else {
+        targetSessionId = createSessionWithMessage(userMessage);
+      }
+      firstUserPromptForTitle =
+        historyForApi.find((m) => m.role === "user")?.content || textToSend;
       if (!customPrompt) {
-        setPrompt("");
         setActivePrefix(null);
       }
-      setAttachedFiles([]);
-      setIsGenerating(true);
-      setIsGeneratingImage(runImageMode);
+    }
 
-      try {
-        if (runImageMode) {
-          const { images, text, modelUsed } = await generateImageWithGemini(
-            settings.geminiApiKey,
-            textToSend,
-            {
-              aspectRatio: selectedAspect,
-              referenceImages,
-              lang,
-            }
-          );
+    if (!customPrompt) setPrompt("");
+    setAttachedFiles([]);
+    dismissFreeTierImageNotice(targetSessionId);
+    const runId = startSessionGeneration(targetSessionId, runImageMode);
 
-          await persistGeneratedImages(images);
+    try {
+      if (runImageMode) {
+        const imagePromise = generateImageWithGemini(
+          settings.geminiApiKey,
+          textToSend,
+          {
+            aspectRatio: selectedAspect,
+            referenceImages,
+            lang,
+          }
+        );
 
-          const assistantMsg: MessageItem = {
-            id: (Date.now() + 1).toString(),
-            role: "assistant",
-            content: text || "",
-            timestamp: Date.now(),
-            modelUsed,
-            generatedImages: images,
-            isImageGeneration: true,
-            imageAspectRatio: selectedAspect,
-          };
+        // Start AI title generation immediately in parallel so it finishes before output arrives
+        void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle);
 
-          setMessages((prev) => [...prev, assistantMsg]);
-        } else {
-          await executeStreamingChatTurn({
-            historyForApi: messages,
-            promptText: textToSend,
-            attachedContext: fileContexts,
-            fallbackErrorMessage: "Failed to generate AI response",
-          });
-        }
-      } catch (error) {
-        handleAiErrorNotification(error, "Failed to generate AI response");
-      } finally {
-        setIsGenerating(false);
-        setIsGeneratingImage(false);
+        const { images, text, modelUsed } = await imagePromise;
+
+        await persistGeneratedImages(images);
+
+        const assistantMsg: MessageItem = {
+          id: (Date.now() + 1).toString(),
+          role: "assistant",
+          content: text || "",
+          timestamp: Date.now(),
+          modelUsed,
+          generatedImages: images,
+          isImageGeneration: true,
+          imageAspectRatio: selectedAspect,
+        };
+
+        applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, assistantMsg]);
+      } else {
+        const chatPromise = executeStreamingChatTurn({
+          targetSessionId,
+          runId,
+          historyForApi,
+          promptText: textToSend,
+          attachedContext: fileContexts,
+          fallbackErrorMessage: "Failed to generate AI response",
+        });
+
+        // Start AI title generation immediately in parallel so it finishes before output arrives
+        void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle);
+
+        await chatPromise;
       }
+    } catch (error) {
+      handleAiErrorNotification(error, "Failed to generate AI response", targetSessionId);
+    } finally {
+      clearSessionGeneration(targetSessionId, runId);
     }
   };
 
@@ -2378,13 +2604,17 @@ export default function LunoAiView({
       return;
     }
 
+    const targetSessionId = currentSessionIdRef.current;
+    if (!targetSessionId) return;
+
     const aspectForRegen: ImageAspectRatio =
       targetAssistantMsg.imageAspectRatio || targetUserMsg.imageAspectRatio || imageAspectRatio;
+    const firstUserPromptForTitle =
+      historyForApi.find((m) => m.role === "user")?.content || targetUserMsg.content;
 
-    setMessages((prev) => prev.slice(0, userMsgIndex + 1));
-    setShowFreeTierImageNotice(false);
-    setIsGenerating(true);
-    setIsGeneratingImage(shouldGenerateImage);
+    applySessionMessagesUpdate(targetSessionId, (prev) => prev.slice(0, userMsgIndex + 1));
+    dismissFreeTierImageNotice(targetSessionId);
+    const runId = startSessionGeneration(targetSessionId, shouldGenerateImage);
 
     try {
       if (shouldGenerateImage) {
@@ -2410,13 +2640,16 @@ export default function LunoAiView({
           imageAspectRatio: aspectForRegen,
         };
 
-        setMessages((prev) => [...prev, newAssistantMsg]);
+        applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, newAssistantMsg]);
         toast({
           title: t("lunoAi.imageRegenerateSuccessTitle"),
           description: t("lunoAi.imageRegenerateSuccessDesc"),
         });
+        void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle, text);
       } else {
-        await executeStreamingChatTurn({
+        const turnOutcome = await executeStreamingChatTurn({
+          targetSessionId,
+          runId,
           historyForApi,
           promptText: targetUserMsg.content,
           fallbackErrorMessage: "Failed to regenerate AI response",
@@ -2427,12 +2660,18 @@ export default function LunoAiView({
             });
           },
         });
+        if (turnOutcome.completed) {
+          void maybeGenerateSessionTitle(
+            targetSessionId,
+            firstUserPromptForTitle,
+            turnOutcome.result
+          );
+        }
       }
     } catch (error) {
-      handleAiErrorNotification(error, "Failed to regenerate AI response");
+      handleAiErrorNotification(error, "Failed to regenerate AI response", targetSessionId);
     } finally {
-      setIsGenerating(false);
-      setIsGeneratingImage(false);
+      clearSessionGeneration(targetSessionId, runId);
     }
   };
 
@@ -2569,7 +2808,17 @@ export default function LunoAiView({
     return t("lunoAi.noHistory");
   };
 
-  const renderImageModeControls = () => (
+  const renderImageModeControls = (compact = false) => {
+    const btnHeight = compact ? "h-7" : "h-8";
+    const btnPad = compact
+      ? isSidebar
+        ? "w-7 px-0 justify-center"
+        : "px-2.5"
+      : isSidebar
+      ? "w-8 px-0 justify-center"
+      : "px-3";
+
+    return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -2589,7 +2838,7 @@ export default function LunoAiView({
                 chatInputRef.current?.focus();
               }, 30);
             }}
-            className={`h-8 ${isSidebar ? "w-8 px-0 justify-center" : "px-3"} rounded-xl text-xs font-medium transition-all border flex items-center gap-1.5 cursor-pointer ${
+            className={`${btnHeight} ${btnPad} rounded-xl text-xs font-medium transition-all border flex items-center gap-1.5 cursor-pointer ${
               isImageMode
                 ? "bg-primary/10 text-primary border-primary/40 font-semibold"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border-border/60"
@@ -2613,7 +2862,7 @@ export default function LunoAiView({
                   type="button"
                   aria-label={t("lunoAi.aspectRatio")}
                   data-luno-ai-aspect-ratio="true"
-                  className="h-8 px-2.5 rounded-xl bg-primary/[0.08] hover:bg-primary/[0.12] text-xs font-semibold text-primary transition-all border border-primary/30 flex items-center gap-1 cursor-pointer outline-none"
+                  className={`${btnHeight} px-2.5 rounded-xl bg-primary/[0.08] hover:bg-primary/[0.12] text-xs font-semibold text-primary transition-all border border-primary/30 flex items-center gap-1 cursor-pointer outline-none`}
                 >
                   <span>{imageAspectRatio}</span>
                   <ChevronDown className="h-3 w-3 shrink-0" />
@@ -2647,29 +2896,31 @@ export default function LunoAiView({
         </DropdownMenu>
       )}
     </>
-  );
+    );
+  };
 
   return (
-    <div data-luno-ai-view="true" className="w-full flex-1 flex h-full overflow-hidden bg-background text-foreground">
+    <div data-luno-ai-view="true" className={`w-full flex-1 flex h-full overflow-hidden ${isSidebar ? "bg-transparent" : "bg-background"} text-foreground`}>
       {/* If in sidebar mode and history is open, render history view inside panel */}
       {isSidebar && isHistoryRightPanelOpen ? (
-        <div className="flex-1 flex flex-col h-full overflow-hidden bg-background">
+        <div className="flex-1 flex flex-col h-full overflow-hidden bg-transparent">
           {/* Search History Filter */}
           <div className="px-3 py-1 space-y-1.5 shrink-0">
-            <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-2.5 py-1.5 border border-sidebar-border/40 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 border border-sidebar-border/40 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
               <input
                 data-luno-ai-history-search="true"
                 type="text"
                 value={searchHistoryQuery}
                 onChange={(e) => setSearchHistoryQuery(e.target.value)}
                 placeholder={t("lunoAi.searchHistory")}
-                className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
               />
               {searchHistoryQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchHistoryQuery("")}
+                  aria-label={t("webViewer.clear")}
                   className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -2685,12 +2936,13 @@ export default function LunoAiView({
           </div>
 
           {/* History List */}
-          <div className="flex-1 overflow-y-auto px-1.5 pb-4 space-y-1.5">
+          <div className={`flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filteredSessions.length === 0 ? "flex flex-col" : "space-y-1.5"}`}>
             {filteredSessions.length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-                <Clock className="h-6 w-6 opacity-40 text-muted-foreground" />
-                <span>{t("lunoAi.noHistory")}</span>
-              </div>
+              <EmptyState
+                icon={<Clock />}
+                title={t("lunoAi.noHistory")}
+                variant="compact"
+              />
             ) : (
               filteredSessions.map((session) => {
                 const isActive = session.id === currentSessionId;
@@ -2705,6 +2957,7 @@ export default function LunoAiView({
                 return (
                   <div
                     key={session.id}
+                    data-luno-ai-history-card="true"
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -2754,6 +3007,7 @@ export default function LunoAiView({
                             type="button"
                             variant="ghost"
                             size="icon"
+                            aria-label={t("lunoAi.deleteChat")}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleDeleteSession(session.id, e);
@@ -2777,11 +3031,11 @@ export default function LunoAiView({
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
           {/* Top Header Bar (Only in full tab mode) */}
           {!isSidebar && (
-            <div className="w-full h-11 shrink-0 px-4 bg-background flex items-center justify-between z-10">
+            <div data-luno-ai-header="true" className="w-full h-10 shrink-0 px-4 bg-background flex items-center justify-between z-10">
               <div className="flex items-center gap-2 min-w-0">
                 {messages.length > 0 && (
-                  <span className="text-xs font-bold text-foreground truncate">
-                    {messages.find((m) => m.role === "user")?.content.slice(0, 45) || "Luno AI Chat"}
+                  <span className="text-[13px] font-bold text-foreground truncate">
+                    {activeSessionTitle}
                   </span>
                 )}
               </div>
@@ -2792,13 +3046,13 @@ export default function LunoAiView({
                     <button
                       type="button"
                       onClick={() => setIsHistoryRightPanelOpen((prev) => !prev)}
-                      className={`flex items-center gap-1.5 text-xs transition-colors px-2 py-1 rounded-lg font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer ${
+                      className={`flex items-center gap-1.5 text-xs transition-colors px-2.5 py-1.5 rounded-lg font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer ${
                         isHistoryRightPanelOpen
                           ? "bg-muted text-foreground font-semibold"
                           : "text-muted-foreground hover:text-foreground hover:bg-muted"
                       }`}
                     >
-                      <History className="h-3.5 w-3.5" />
+                      <History className="h-4 w-4" />
                       <span>{t("lunoAi.chatHistory")}</span>
                     </button>
                   </TooltipTrigger>
@@ -2811,9 +3065,9 @@ export default function LunoAiView({
                       <button
                         type="button"
                         onClick={handleNewChat}
-                        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-lg hover:bg-muted font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+                        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2.5 py-1.5 rounded-lg hover:bg-muted font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-4 w-4" />
                         <span>{t("lunoAi.newChat")}</span>
                       </button>
                     </TooltipTrigger>
@@ -2828,15 +3082,15 @@ export default function LunoAiView({
           <div className="flex-1 overflow-y-auto w-full flex flex-col justify-between">
             {messages.length === 0 ? (
               /* Hero Content in Hero Mode */
-              <div className={`w-full max-w-3xl mx-auto ${isSidebar ? "px-2 py-2 h-full flex-1 flex flex-col justify-between" : "px-4 py-8 -mt-8 sm:-mt-12 space-y-6 flex-1 flex flex-col items-center justify-center"}`}>
+              <div className={`w-full max-w-[50.4rem] mx-auto ${isSidebar ? "px-2 py-2 h-full flex-1 flex flex-col justify-between" : "px-4 py-7 -mt-6 sm:-mt-10 space-y-5 flex-1 flex flex-col items-center justify-center"}`}>
                 {/* Hero Logo & Header - Centered */}
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className={`flex flex-col items-center text-center ${isSidebar ? "flex-1 justify-center space-y-1.5" : "space-y-2.5 mb-6 sm:mb-8"}`}
+                  className={`flex flex-col items-center text-center ${isSidebar ? "flex-1 justify-center space-y-1.5" : "space-y-2 mb-5 sm:mb-7"}`}
                 >
-                  <Sparkles className={`${isSidebar ? "h-6 w-6" : "h-7 w-7"} text-primary mb-1 shrink-0`} />
-                  <h1 className={`${isSidebar ? "text-base" : "text-xl sm:text-2xl"} font-bold tracking-tight text-foreground font-krona`}>
+                  <Sparkles className={`${isSidebar ? "h-5 w-5" : "h-6 w-6"} text-primary mb-1 shrink-0`} />
+                  <h1 className={`${isSidebar ? "text-base" : "text-xl md:text-2xl"} font-bold tracking-tight text-foreground font-krona`}>
                     Luno AI
                   </h1>
                   <p className="text-xs text-muted-foreground max-w-sm text-center px-2">
@@ -2847,7 +3101,7 @@ export default function LunoAiView({
                 {/* Main Input Box Card in Hero Mode - Bottom Docked */}
                 <div className={`w-full ${isSidebar ? "shrink-0 space-y-2" : "space-y-3"}`}>
                   {editingUserMsgId && (
-                    <div className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-card border border-border/70 shadow-sm text-foreground font-medium">
+                    <div className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-muted/60 border border-border/70 shadow-sm text-foreground font-medium">
                       <div className="flex items-center gap-2">
                         <Pencil className="h-3.5 w-3.5 text-primary shrink-0" />
                         <span className="text-foreground">{t("lunoAi.editingPrompt")}</span>
@@ -2861,13 +3115,13 @@ export default function LunoAiView({
                               setPrompt("");
                             }}
                             className="text-muted-foreground hover:text-foreground p-0.5 rounded-md hover:bg-muted/60 cursor-pointer transition-colors"
-                            aria-label="Cancel edit"
+                            aria-label={t("lunoAi.cancelEdit")}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </TooltipTrigger>
                         <TooltipContent side="top" sideOffset={4}>
-                          Cancel edit
+                          {t("lunoAi.cancelEdit")}
                         </TooltipContent>
                       </Tooltip>
                     </div>
@@ -2879,11 +3133,12 @@ export default function LunoAiView({
                         return (
                         <Tooltip key={idx}>
                           <TooltipTrigger asChild>
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-xs font-medium text-foreground transition-all shadow-sm">
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-xs font-medium text-foreground transition-all shadow-sm">
                               <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
                               <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
                               <button
                                 type="button"
+                                aria-label={t("common.delete")}
                                 onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
                                 className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded-md hover:bg-muted cursor-pointer ml-0.5"
                               >
@@ -2898,26 +3153,30 @@ export default function LunoAiView({
                     </div>
                   )}
 
-                  <div className={`relative w-full rounded-2xl border border-border/80 bg-card ${isSidebar ? "p-2.5 space-y-2" : "p-3.5 space-y-2.5"} shadow-sm focus-within:border-primary focus-within:ring-0 shadow-none transition-all`}>
-                    <div className="flex flex-wrap items-baseline gap-1 min-h-[44px] max-h-[160px]">
+                  <div
+                    data-luno-ai-composer="true"
+                    className={`relative w-full rounded-2xl border border-border/80 bg-card ${isSidebar ? "p-2.5 space-y-1.5" : "px-3.5 py-2.5 space-y-2"} shadow-none focus-within:border-primary focus-within:ring-0 transition-all`}
+                  >
+                    <div className="flex flex-wrap items-baseline gap-1 min-h-[34px] max-h-[150px]">
                       {activePrefix && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <span
                               onClick={() => setActivePrefix(null)}
-                              className="text-primary font-bold text-xs sm:text-sm select-none cursor-pointer hover:opacity-80 shrink-0"
-                              aria-label="Click or Backspace to remove"
+                              className="text-primary font-bold text-xs sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
+                              aria-label={t("lunoAi.clickOrBackspaceToRemove")}
                             >
                               {activePrefix}
                             </span>
                           </TooltipTrigger>
                           <TooltipContent side="top" sideOffset={4}>
-                            Click or Backspace to remove
+                            {t("lunoAi.clickOrBackspaceToRemove")}
                           </TooltipContent>
                         </Tooltip>
                       )}
                       <textarea
                         ref={textareaRef}
+                        rows={1}
                         value={prompt}
                         onChange={(e) => handleInputChange(e.target.value)}
                         onKeyDown={(e) => {
@@ -2956,7 +3215,7 @@ export default function LunoAiView({
                           }
                         }}
                         placeholder={dynamicPlaceholder}
-                        className={`flex-1 min-w-[140px] bg-transparent text-xs sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none ${isSidebar ? "min-h-[44px] max-h-[120px]" : "min-h-[56px] max-h-[160px]"} leading-relaxed py-0.5`}
+                        className={`flex-1 min-w-[140px] bg-transparent text-[13px] text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[32px] max-h-[120px]" : "min-h-[36px] max-h-[150px]"} leading-relaxed py-0.5`}
                       />
                     </div>
 
@@ -2969,6 +3228,7 @@ export default function LunoAiView({
                             <DropdownMenuTrigger asChild>
                               <button
                                 type="button"
+                                aria-label={t("lunoAi.attachFile")}
                                 className={`h-8 ${isSidebar ? "w-8 px-0 justify-center" : "px-3"} rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-all border border-border/60 flex items-center gap-1.5 cursor-pointer`}
                               >
                                 <Paperclip className="h-3.5 w-3.5 text-primary shrink-0" />
@@ -3002,16 +3262,23 @@ export default function LunoAiView({
                               type="button"
                               onClick={handleToggleVoiceInput}
                               disabled={!isListening && isTranscribing}
+                              aria-label={
+                                isListening
+                                  ? t("lunoAi.stopListening")
+                                  : isTranscribing
+                                  ? t("lunoAi.voiceTranscribing")
+                                  : t("lunoAi.voiceInput")
+                              }
                               className={`h-8 ${isSidebar ? "w-8 px-0 justify-center" : "px-3"} rounded-xl text-xs font-medium transition-all border flex items-center gap-1.5 cursor-pointer ${
                                 isListening
-                                  ? "bg-red-500/10 text-red-500 border-red-500/30 animate-pulse font-semibold"
+                                  ? "bg-destructive/10 text-destructive border-destructive/30 animate-pulse font-semibold"
                                   : isTranscribing
                                   ? "bg-primary/10 text-primary border-primary/30 cursor-wait"
                                   : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border-border/60"
                               }`}
                             >
                               {isListening ? (
-                                <Square className="h-3 w-3 text-red-500 fill-red-500 shrink-0" />
+                                <Square className="h-3 w-3 text-destructive fill-destructive shrink-0" />
                               ) : isTranscribing ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
                               ) : (
@@ -3045,7 +3312,8 @@ export default function LunoAiView({
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
-                              className={`h-8 ${isSidebar ? "px-2" : "pl-2.5 pr-2"} rounded-xl bg-background hover:bg-muted text-xs font-medium text-foreground transition-all border border-border/60 flex items-center gap-1 cursor-pointer outline-none shadow-sm`}
+                              aria-label={t("lunoAi.providerLabel")}
+                              className={`h-8 ${isSidebar ? "px-2" : "pl-2.5 pr-2"} rounded-xl bg-background hover:bg-muted text-xs font-medium text-foreground transition-all border border-border/60 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 shadow-sm`}
                             >
                               {renderModelIcon(model)}
                               {!isSidebar && (
@@ -3118,7 +3386,7 @@ export default function LunoAiView({
 
                   {/* 6 Quick Action Cards Grid (Only in full tab mode, hidden in sidebar mode) */}
                   {!isSidebar && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 w-full pt-1">
+                    <div data-luno-ai-actions="true" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 w-full pt-1">
                       <button
                         type="button"
                         onClick={() => handleQuickAction("summarize")}
@@ -3208,7 +3476,7 @@ export default function LunoAiView({
               </div>
             ) : (
               /* Messages Stream View in Chat Mode */
-              <div className={`w-full max-w-3xl mx-auto ${isSidebar ? "px-2 py-3" : "px-4 py-6"}`}>
+              <div className={`w-full max-w-[50.4rem] mx-auto ${isSidebar ? "px-2 py-3" : "px-4 py-6"}`}>
                 <div className="w-full space-y-6 mb-4 pt-2">
                 {messages.map((msg) => (
                   <motion.div
@@ -3225,7 +3493,7 @@ export default function LunoAiView({
                             {msg.attachedFileNames.map((name, i) => (
                               <div
                                 key={i}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-foreground font-medium text-xs shadow-sm"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-foreground font-medium text-xs shadow-sm"
                               >
                                 <AttachedFileChipIcon fileName={name} notes={notes} />
                                 <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{formatDisplayFileName(name, settings?.showFileExtensions !== false)}</span>
@@ -3235,7 +3503,7 @@ export default function LunoAiView({
                         )}
 
                         {/* Text Prompt Bubble */}
-                        <div className="bg-primary/10 text-foreground font-medium px-4 py-2.5 rounded-2xl border border-primary/15 text-xs sm:text-sm leading-relaxed shadow-sm space-y-1">
+                        <div className="bg-primary/10 text-foreground font-medium px-4 py-2.5 rounded-2xl border border-primary/15 text-xs sm:text-[13px] leading-relaxed shadow-sm space-y-1">
                           {msg.isImageGeneration && (
                             <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary">
                               <ImageIcon className="h-3 w-3 shrink-0" />
@@ -3258,7 +3526,7 @@ export default function LunoAiView({
                                 onClick={() => void handleCopy(msg.id, msg.content, true)}
                                 className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all flex items-center justify-center cursor-pointer"
                               >
-                                {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                                {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                               </button>
                             </TooltipTrigger>
                             <TooltipContent>{copiedId === msg.id ? (t("lunoAi.copied")) : (t("lunoAi.copyPrompt"))}</TooltipContent>
@@ -3402,7 +3670,7 @@ export default function LunoAiView({
                         {/* Action Toolbar under AI Output (Icon-only with Tooltips) */}
                         {msg.id !== streamingAssistantId && (
                         <div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground flex-wrap">
-                          <span className="text-[10.5px] opacity-60 mr-1">
+                          <span className="text-[10.5px] text-muted-foreground/85 mr-1">
                             {msg.modelUsed
                               ? `Model: ${msg.isImageGeneration ? formatModelName(msg.modelUsed) : msg.modelUsed}${msg.isFallback ? ` · ${t("lunoAi.fallbackBadge")}` : ""}`
                               : "Luno AI"}
@@ -3433,7 +3701,7 @@ export default function LunoAiView({
                                     onClick={() => void handleCopyGeneratedImage(msg.id, msg.generatedImages![0])}
                                     className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all flex items-center justify-center cursor-pointer"
                                   >
-                                    {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                                    {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                                   </button>
                                 </TooltipTrigger>
                                 <TooltipContent>{copiedId === msg.id ? t("lunoAi.copied") : t("lunoAi.copyImage")}</TooltipContent>
@@ -3462,7 +3730,7 @@ export default function LunoAiView({
                                   onClick={() => void handleCopy(msg.id, msg.content, false)}
                                   className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all flex items-center justify-center cursor-pointer"
                                 >
-                                  {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                                  {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                                 </button>
                               </TooltipTrigger>
                               <TooltipContent>{copiedId === msg.id ? (t("lunoAi.copied")) : (t("lunoAi.copyResponse"))}</TooltipContent>
@@ -3519,9 +3787,9 @@ export default function LunoAiView({
                   <motion.div
                     initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2 py-2 text-xs text-muted-foreground/70 font-medium"
+                    className="flex items-center gap-2 py-2 text-xs text-muted-foreground/85 font-medium"
                   >
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/70" />
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground/85" />
                     <span>{isGeneratingImage ? t("lunoAi.generatingImage") : t("lunoAi.thinking")}</span>
                   </motion.div>
                 )}
@@ -3529,6 +3797,7 @@ export default function LunoAiView({
                 {showFreeTierImageNotice && !isGenerating && (
                   <motion.div
                     data-luno-ai-free-tier-notice="true"
+                    data-luno-ai-notice="true"
                     initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={`rounded-2xl border border-border/60 bg-card ${isSidebar ? "p-3" : "p-4"} shadow-sm`}
@@ -3541,7 +3810,7 @@ export default function LunoAiView({
                         <button
                           type="button"
                           aria-label={t("common.close")}
-                          onClick={() => setShowFreeTierImageNotice(false)}
+                          onClick={() => dismissFreeTierImageNotice()}
                           className="h-6 w-6 -mt-0.5 -mr-1 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -3582,10 +3851,10 @@ export default function LunoAiView({
 
         {/* Docked Bottom Input Bar in Chat Mode */}
         {messages.length > 0 && (
-          <div className="w-full shrink-0 border-t border-border/40 bg-background/95 backdrop-blur-md p-3 pb-2 space-y-2">
-            <div className="w-full max-w-3xl mx-auto space-y-2">
+          <div className={`w-full shrink-0 border-t border-border/40 ${isSidebar ? "bg-transparent px-2 py-1.5" : "bg-background/85 backdrop-blur-md px-3 py-1.5"} space-y-1`}>
+            <div className="w-full max-w-[50.4rem] mx-auto space-y-1.5">
               {editingUserMsgId && (
-                <div className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-card border border-border/70 shadow-sm text-foreground font-medium">
+                <div className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-muted/60 border border-border/70 shadow-sm text-foreground font-medium">
                   <div className="flex items-center gap-2">
                     <Pencil className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span className="text-foreground">{t("lunoAi.editingPrompt")}</span>
@@ -3599,13 +3868,13 @@ export default function LunoAiView({
                           setPrompt("");
                         }}
                         className="text-muted-foreground hover:text-foreground p-0.5 rounded-md hover:bg-muted/60 cursor-pointer transition-colors"
-                        aria-label="Cancel edit"
+                        aria-label={t("lunoAi.cancelEdit")}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="top" sideOffset={4}>
-                      Cancel edit
+                      {t("lunoAi.cancelEdit")}
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -3617,11 +3886,12 @@ export default function LunoAiView({
                     return (
                     <Tooltip key={idx}>
                       <TooltipTrigger asChild>
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-card text-xs font-medium text-foreground transition-all shadow-sm">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-xs font-medium text-foreground transition-all shadow-sm">
                           <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
                           <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
                           <button
                             type="button"
+                            aria-label={t("common.delete")}
                             onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
                             className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded-md hover:bg-muted cursor-pointer ml-0.5"
                           >
@@ -3636,26 +3906,31 @@ export default function LunoAiView({
                 </div>
               )}
 
-              <div className={`relative w-full rounded-2xl border border-border/80 bg-card ${isSidebar ? "p-2.5 space-y-2" : "p-3.5 space-y-2.5"} shadow-sm focus-within:border-primary focus-within:ring-0 shadow-none transition-all`}>
-                <div className="flex flex-wrap items-baseline gap-1 min-h-[44px] max-h-[160px]">
+              <div
+                data-luno-ai-composer="true"
+                data-luno-ai-composer-compact="true"
+                className={`relative w-full rounded-2xl border border-border/80 bg-card ${isSidebar ? "px-2.5 py-2 space-y-1.5" : "px-3 py-1.5 space-y-1.5"} shadow-none focus-within:border-primary focus-within:ring-0 transition-all`}
+              >
+                <div className="flex flex-wrap items-baseline gap-1 min-h-[26px] max-h-[136px]">
                   {activePrefix && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span
                           onClick={() => setActivePrefix(null)}
-                          className="text-primary font-bold text-xs sm:text-sm select-none cursor-pointer hover:opacity-80 shrink-0"
-                          aria-label="Click or Backspace to remove"
+                          className="text-primary font-bold text-xs sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
+                          aria-label={t("lunoAi.clickOrBackspaceToRemove")}
                         >
                           {activePrefix}
                         </span>
                       </TooltipTrigger>
                       <TooltipContent side="top" sideOffset={4}>
-                        Click or Backspace to remove
+                        {t("lunoAi.clickOrBackspaceToRemove")}
                       </TooltipContent>
                     </Tooltip>
                   )}
                   <textarea
                     ref={chatInputRef}
+                    rows={1}
                     value={prompt}
                     onChange={(e) => handleInputChange(e.target.value)}
                     onKeyDown={(e) => {
@@ -3694,11 +3969,11 @@ export default function LunoAiView({
                       }
                     }}
                     placeholder={dynamicPlaceholder}
-                    className={`flex-1 min-w-[140px] bg-transparent text-xs sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none ${isSidebar ? "min-h-[44px] max-h-[120px]" : "min-h-[56px] max-h-[160px]"} leading-relaxed py-0.5`}
+                    className={`flex-1 min-w-[140px] bg-transparent text-xs sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[26px] max-h-[108px]" : "min-h-[26px] max-h-[136px]"} leading-relaxed py-0.5`}
                   />
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-border/40 gap-1 flex-wrap">
+                <div className="flex items-center justify-between pt-1.5 border-t border-border/40 gap-1 flex-wrap">
                   <div className="flex items-center gap-1.5">
                     <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileUpload} />
                     <DropdownMenu>
@@ -3707,7 +3982,8 @@ export default function LunoAiView({
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
-                              className={`h-8 ${isSidebar ? "w-8 px-0 justify-center" : "px-3"} rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-all border border-border/60 flex items-center gap-1.5 cursor-pointer`}
+                              aria-label={t("lunoAi.attachFile")}
+                              className={`h-7 ${isSidebar ? "w-7 px-0 justify-center" : "px-2.5"} rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-all border border-border/60 flex items-center gap-1.5 cursor-pointer`}
                             >
                               <Paperclip className="h-3.5 w-3.5 text-primary shrink-0" />
                               {!isSidebar && <span>{t("lunoAi.attachFile")}</span>}
@@ -3740,16 +4016,23 @@ export default function LunoAiView({
                           type="button"
                           onClick={handleToggleVoiceInput}
                           disabled={!isListening && isTranscribing}
-                          className={`h-8 ${isSidebar ? "w-8 px-0 justify-center" : "px-3"} rounded-xl text-xs font-medium transition-all border flex items-center gap-1.5 cursor-pointer ${
+                          aria-label={
                             isListening
-                              ? "bg-red-500/10 text-red-500 border-red-500/30 animate-pulse font-semibold"
+                              ? t("lunoAi.stopListening")
+                              : isTranscribing
+                              ? t("lunoAi.voiceTranscribing")
+                              : t("lunoAi.voiceInput")
+                          }
+                          className={`h-7 ${isSidebar ? "w-7 px-0 justify-center" : "px-2.5"} rounded-xl text-xs font-medium transition-all border flex items-center gap-1.5 cursor-pointer ${
+                            isListening
+                              ? "bg-destructive/10 text-destructive border-destructive/30 animate-pulse font-semibold"
                               : isTranscribing
                               ? "bg-primary/10 text-primary border-primary/30 cursor-wait"
                               : "text-muted-foreground hover:text-foreground hover:bg-muted/70 border-border/60"
                           }`}
                         >
                           {isListening ? (
-                            <Square className="h-3 w-3 text-red-500 fill-red-500 shrink-0" />
+                            <Square className="h-3 w-3 text-destructive fill-destructive shrink-0" />
                           ) : isTranscribing ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
                           ) : (
@@ -3775,7 +4058,7 @@ export default function LunoAiView({
                       </TooltipContent>
                     </Tooltip>
 
-                    {renderImageModeControls()}
+                    {renderImageModeControls(true)}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -3783,7 +4066,8 @@ export default function LunoAiView({
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          className={`h-8 ${isSidebar ? "px-2" : "pl-2.5 pr-2"} rounded-xl bg-background hover:bg-muted text-xs font-medium text-foreground transition-all border border-border/60 flex items-center gap-1 cursor-pointer outline-none shadow-sm`}
+                          aria-label={t("lunoAi.providerLabel")}
+                          className={`h-7 ${isSidebar ? "px-2" : "pl-2.5 pr-2"} rounded-xl bg-background hover:bg-muted text-xs font-medium text-foreground transition-all border border-border/60 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 shadow-sm`}
                         >
                           {renderModelIcon(model)}
                           {!isSidebar && (
@@ -3849,14 +4133,14 @@ export default function LunoAiView({
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    {renderSubmitOrStopButton()}
+                    {renderSubmitOrStopButton(true)}
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Footer Disclaimer in Chat Mode - Below Input Box */}
-            <div className={`w-full pt-1 text-center flex items-center justify-center gap-1.5 ${isSidebar ? "px-2 text-[10px]" : "text-[10.5px]"} text-muted-foreground select-none overflow-hidden`}>
+            <div className={`w-full text-center flex items-center justify-center gap-1.5 ${isSidebar ? "px-2 text-[10px]" : "text-[10.5px]"} text-muted-foreground select-none overflow-hidden`}>
               <Lock className={`${isSidebar ? "h-2.5 w-2.5" : "h-3 w-3"} shrink-0 opacity-70`} />
               <span className={isSidebar ? "truncate" : ""}>{t("lunoAi.disclaimer")}</span>
             </div>
@@ -3943,18 +4227,19 @@ export default function LunoAiView({
           </DialogHeader>
 
           {/* Search Box */}
-          <div className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all my-1">
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-muted/50 px-3 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all my-1">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
             <input
               type="text"
               value={searchInsertNoteQuery}
               onChange={(e) => setSearchInsertNoteQuery(e.target.value)}
               placeholder={t("lunoAi.searchWorkspaceNotes")}
-              className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+              className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
             />
             {searchInsertNoteQuery && (
               <button
                 type="button"
+                aria-label={t("webViewer.clear")}
                 onClick={() => setSearchInsertNoteQuery("")}
                 className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
               >
@@ -3995,18 +4280,19 @@ export default function LunoAiView({
           </DialogHeader>
 
           {/* Search Box */}
-          <div className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-muted/50 px-3 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
             <input
               type="text"
               value={searchWorkspaceQuery}
               onChange={(e) => setSearchWorkspaceQuery(e.target.value)}
               placeholder={t("lunoAi.searchWorkspaceNotes")}
-              className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+              className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
             />
             {searchWorkspaceQuery && (
               <button
                 type="button"
+                aria-label={t("webViewer.clear")}
                 onClick={() => setSearchWorkspaceQuery("")}
                 className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
               >
@@ -4033,23 +4319,26 @@ export default function LunoAiView({
       <AnimatePresence>
         {!isSidebar && isHistoryRightPanelOpen && (
           <motion.aside
+            data-luno-ai-history-panel="true"
             initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 280, opacity: 1 }}
+            animate={{ width: 268, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeInOut" }}
-            className="h-full w-[280px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
+            className="h-full w-[268px] shrink-0 border-l border-border bg-background flex flex-col select-none overflow-hidden"
           >
             {/* Header Tabs (Matches RightPanel.tsx) */}
-            <div className="flex h-11 items-center justify-between border-b border-border/50 px-4 pt-2 shrink-0">
-              <div className="flex items-center gap-4 text-xs font-semibold">
-                <button
-                  type="button"
-                  className="relative pb-2.5 text-foreground font-bold transition-colors cursor-pointer"
-                >
-                  {t("lunoAi.chatHistory")}
-                  <motion.div layoutId="rightPanelTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-                </button>
-              </div>
+            <div className="flex h-10 items-center justify-between border-b border-border/50 px-3.5 shrink-0">
+              <AppTabs
+                variant="underline"
+                size="md"
+                fit="content"
+                showBorder={false}
+                ariaLabel={t("lunoAi.chatHistory")}
+                value="history"
+                onValueChange={() => {}}
+                layoutId="lunoAiHistoryPanelTab"
+                items={[{ id: "history", label: t("lunoAi.chatHistory") }]}
+              />
 
               <div className="flex items-center gap-1">
                 {sessions.length > 0 && (
@@ -4057,10 +4346,11 @@ export default function LunoAiView({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
+                        aria-label={t("lunoAi.clearAll")}
                         onClick={handleClearAllHistory}
-                        className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-red-500 transition-colors cursor-pointer"
+                        className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent>{t("lunoAi.clearAll")}</TooltipContent>
@@ -4070,10 +4360,11 @@ export default function LunoAiView({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={t("lunoAi.closePanel")}
                       onClick={() => setIsHistoryRightPanelOpen(false)}
-                      className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                      className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-4 w-4" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>{t("lunoAi.closePanel")}</TooltipContent>
@@ -4082,21 +4373,22 @@ export default function LunoAiView({
             </div>
 
             {/* Scrollable Content Body (Matches RightPanel.tsx padding & typography) */}
-            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-xs">
+            <div className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3.5 text-xs ${filteredSessions.length === 0 ? "flex flex-col" : ""}`}>
               {/* Search History Filter (Matches Search Note UI) */}
-              <div className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all">
-                <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 h-9 border border-border/50 focus-within:border-primary focus-within:ring-0 shadow-none transition-all shrink-0">
+                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <input
                   data-luno-ai-history-search="true"
                   type="text"
                   value={searchHistoryQuery}
                   onChange={(e) => setSearchHistoryQuery(e.target.value)}
                   placeholder={t("lunoAi.searchHistory")}
-                  className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground outline-none"
+                  className="w-full bg-transparent text-[13px] font-medium text-foreground placeholder:text-muted-foreground outline-none"
                 />
                 {searchHistoryQuery && (
                   <button
                     type="button"
+                    aria-label={t("webViewer.clear")}
                     onClick={() => setSearchHistoryQuery("")}
                     className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
                   >
@@ -4107,18 +4399,19 @@ export default function LunoAiView({
 
               {/* Section Title */}
               {sessions.length > 0 && (
-                <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider pt-1">
+                <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider pt-1 shrink-0">
                   {t("lunoAi.recentChats")}
                 </div>
               )}
 
               {/* Chat Sessions List */}
-              <div className="space-y-2">
+              <div className={filteredSessions.length === 0 ? "flex-1 flex flex-col" : "space-y-2"}>
                 {filteredSessions.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-                    <Clock className="h-7 w-7 opacity-40 text-muted-foreground" />
-                    <span>{t("lunoAi.noHistory")}</span>
-                  </div>
+                  <EmptyState
+                    icon={<Clock />}
+                    title={t("lunoAi.noHistory")}
+                    variant="compact"
+                  />
                 ) : (
                   filteredSessions.map((session) => {
                     const isActive = session.id === currentSessionId;
@@ -4135,6 +4428,7 @@ export default function LunoAiView({
                     return (
                       <div
                         key={session.id}
+                        data-luno-ai-history-card="true"
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
@@ -4143,10 +4437,10 @@ export default function LunoAiView({
                           }
                         }}
                         onClick={() => handleSelectSession(session)}
-                        className={`group relative rounded-xl border-[1.5px] p-2.5 transition-all cursor-pointer select-none outline-none ${
+                        className={`group relative rounded-xl border-[1.5px] p-2.5 transition-all cursor-pointer select-none outline-none focus-visible:border-primary ${
                           isActive
                             ? "bg-primary/10 border-primary/50 text-primary shadow-sm"
-                            : "border-border/40 hover:border-primary/60 focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 hover:bg-muted/50 text-foreground/90"
+                            : "border-border/40 hover:border-primary/60 hover:bg-muted/50 text-foreground/90"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -4180,6 +4474,7 @@ export default function LunoAiView({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                                aria-label={t("lunoAi.deleteChat")}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleDeleteSession(session.id, e);

@@ -30,9 +30,10 @@
   - Inspect existing reference screens (`HomeView`, `SettingsTabView`, `FavoritesTabView`, `TrashView`) before building new UI.
   - Use semantic CSS variables (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`, `bg-destructive`) instead of hardcoded light/dark colors.
   - Keep `rounded-2xl` on dialogs, floating windows, and major cards; `rounded-xl` on buttons, inputs, menus, and toasts.
+  - Every toast (`toast({ title, description })` and custom `<Toast>` components) MUST include a clear, localized `description` (`<ToastDescription>`) — never title-only (enforced via required `description` in `src/hooks/use-toast.ts`).
   - Use `<EmptyState />` from `@/components/shared/EmptyState` for empty lists, grids, and panels.
   - Use `<PageLoader />` from `@/components/shared/PageLoader` for full-view, tab, and media loading states so they match the application startup loader.
-- **Rationale**: Luno Note supports 19 accent themes, custom accents, Light/Dark modes, and 7 appearance styles (`default`, `minimal`, `glass`, `neumorphism`, `midnight`, `cyberpunk`, `catppuccin`). Hardcoded colors break themes and contrast.
+- **Rationale**: Luno Note supports 19 accent themes, custom accents, Light/Dark modes, and 8 appearance styles (`default`, `paper`, `midnight`, `nord`, `glass`, `cyberpunk`, `catppuccin`, `neumorphism`). Hardcoded colors break themes and contrast.
 - **Correct Example**:
   ```tsx
   <EmptyState
@@ -56,7 +57,7 @@
 - **Requirements**:
   - Use valid Tailwind CSS v3.4 utilities only (`bg-primary/[0.08]`, `bg-primary/[0.12]`, `bg-primary/[0.18]`, `shadow-sm`, `rounded-sm`, `z-20`, `py-0.5`).
   - Never use Tailwind v4-only classes (`shadow-2xs`, `shadow-xs`, `rounded-xs`) or unconfigured opacity steps (`/8`, `/12`, `/18`) without bracket syntax.
-  - Never apply dark surface overrides in `src/index.css` to light-mode selectors (`[data-style="midnight"]` without `.dark`).
+  - Never apply dark surface overrides in `src/index.css` to light-mode selectors (`[data-app-style="midnight"]` without `.dark`).
   - Never override `.rounded-full` or `[role="switch"]` border-radius inside appearance-style `button` rules.
 - **Rationale**: Invalid Tailwind v3 utilities emit zero CSS rules silently, causing broken hover states, missing shadows, and broken z-index stacking.
 - **Correct Example**:
@@ -139,12 +140,15 @@
 - **Requirements**:
   - Reuse existing shared primitives before authoring custom markup:
     - Note icons: `<NoteIcon />` (`src/components/shared/NoteIcon.tsx`)
+    - Trailing format indicator: `<NoteFormatIndicator />` (`src/components/shared/NoteFormatIndicator.tsx`)
     - Empty states: `<EmptyState />` (`src/components/shared/EmptyState.tsx`)
     - Full-screen media lightbox: `<MediaLightbox />` (`src/components/shared/MediaLightbox.tsx`)
     - Floating draggable windows: `<FloatingWindow />` (`src/components/shared/FloatingWindow.tsx`)
     - AI Markdown code-copy & floating tooltips: `useMarkdownCodeCopyTooltip` + `<MarkdownFloatingTooltip />` (`src/components/shared/useMarkdownCodeCopyTooltip.tsx`)
     - Custom square checkbox: `<EditorCheckbox />` (`src/components/shared/EditorCheckbox.tsx`)
     - Unified status-bar zoom dropdown control: `<StatusZoomControl />` (`src/components/shared/StatusZoomControl.tsx`)
+    - Unified 60fps custom color picker panel: `<ColorPickerPanel />` (`src/components/shared/ColorPickerPanel.tsx`) & color math (`src/lib/colorUtils.ts`) — never use native `<input type="color">` popups
+    - Unified accessible tab & segmented switcher: `<AppTabs />` (`src/components/shared/AppTabs.tsx`) — `underline` for navigation headers and ≥ 4 tabs (enforced automatically), `segmented` strictly for 2–3 options inside dialogs/cards
     - Workspace media picker dialog shell: `<WorkspaceMediaPickerShell />` (`src/components/editor/WorkspaceMediaPickerShell.tsx`)
     - Shortcuts & About cards: `<ShortcutsSection />`, `<AboutUpdateCard />`
     - Note collection sort/filter/view helpers: `src/components/shared/NoteCollectionPrimitives.tsx`
@@ -197,7 +201,7 @@
 - **Rule Name**: Zero Wildcard Icon Pack Imports, Lazy UMD Assets & Clean Dependencies
 - **Purpose**: Keep production builds fast, bundles lean, startup instantaneous, and Vitest startup rapid.
 - **Requirements**:
-  - NEVER use wildcard imports (`import * as LucideIcons from "lucide-react"`, `@tabler/icons-react`, `@phosphor-icons/react`).
+  - NEVER use wildcard imports (`import * as LucideIcons from "lucide-react"`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, `iconoir-react`).
   - Register all icon pack entries as explicit named imports in `src/lib/iconRegistries.ts` and reference them via `src/lib/iconPacks.ts`.
   - NEVER eagerly inject large UMD/browser scripts (such as `mammoth.browser.min.js`) on application boot in `src/main.tsx` or `index.html`; lazy-load them on demand when the feature is invoked (`ensureMammothLoaded()` in `src/lib/docxUtils.ts`).
   - Remove unused npm dependencies promptly and never leave dead chunks in `vite.config.ts`.

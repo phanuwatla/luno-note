@@ -278,7 +278,7 @@ describe("WorkspaceMediaPickers - Image & Video Thumbnail Previews", () => {
       );
 
       // Switch to Workspace Images tab (tab index 1)
-      const tabButtons = screen.getAllByRole("button");
+      const tabButtons = screen.getAllByRole("tab");
       const workspaceTab = tabButtons.find((btn) => btn.textContent?.includes("Workspace") || btn.textContent?.includes("ทั้งหมด") || btn.textContent?.includes("All"));
       if (workspaceTab) {
         fireEvent.click(workspaceTab);
@@ -324,7 +324,7 @@ describe("WorkspaceMediaPickers - Image & Video Thumbnail Previews", () => {
       );
 
       // Switch to Workspace Videos tab (tab index 1)
-      const tabButtons = screen.getAllByRole("button");
+      const tabButtons = screen.getAllByRole("tab");
       const workspaceTab = tabButtons.find((btn) => btn.textContent?.includes("Workspace") || btn.textContent?.includes("ทั้งหมด") || btn.textContent?.includes("All"));
       if (workspaceTab) {
         fireEvent.click(workspaceTab);

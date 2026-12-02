@@ -1,7 +1,12 @@
 import { formatDate, formatTime } from "./dateTimeFormatter";
 import { updateFrontmatterIcon, updateFrontmatterTags } from "./frontmatter";
 import { createEmptyCanvasJson } from "./canvas/canvasSchema";
-import { getCanvasTemplateJson, type CanvasTemplateId } from "./canvas/canvasTemplates";
+import {
+  getCanvasTemplateJson,
+  isCanvasStarterTemplateId,
+  type CanvasTemplateId,
+} from "./canvas/canvasTemplates";
+import { isIconPackId, type IconPackId } from "./iconPackTypes";
 
 export type NoteTemplateType =
   | "blank"
@@ -9,6 +14,14 @@ export type NoteTemplateType =
   | "canvas-kanban"
   | "canvas-flowchart"
   | "canvas-study"
+  | "canvas-decision-tree"
+  | "canvas-system-arch"
+  | "canvas-user-flow"
+  | "canvas-swot"
+  | "canvas-retro"
+  | "canvas-roadmap"
+  | "canvas-er-diagram"
+  | "canvas-weekly-planner"
   | "meeting"
   | "daily"
   | "project"
@@ -55,11 +68,7 @@ export interface TemplateMetadata {
   icon?: string;
   iconColor?: string;
   tags?: string[];
-  icons?: {
-    lucide: string;
-    tabler: string;
-    phosphor: string;
-  };
+  icons?: Record<IconPackId, string>;
 }
 
 export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> = {
@@ -76,6 +85,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Calendar",
       tabler: "tabler:IconCalendar",
       phosphor: "phosphor:Calendar",
+      "phosphor-duotone": "phosphor-duotone:Calendar",
+      remix: "remix:RiCalendarLine",
+      iconoir: "iconoir:Calendar",
     },
   },
   todo: {
@@ -91,6 +103,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:CheckSquare",
       tabler: "tabler:IconSquareCheck",
       phosphor: "phosphor:CheckSquare",
+      "phosphor-duotone": "phosphor-duotone:CheckSquare",
+      remix: "remix:RiCheckboxLine",
+      iconoir: "iconoir:CheckSquare",
     },
   },
   meeting: {
@@ -106,6 +121,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Users",
       tabler: "tabler:IconUsers",
       phosphor: "phosphor:Users",
+      "phosphor-duotone": "phosphor-duotone:Users",
+      remix: "remix:RiGroupLine",
+      iconoir: "iconoir:Group",
     },
   },
   project: {
@@ -121,6 +139,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Briefcase",
       tabler: "tabler:IconBriefcase",
       phosphor: "phosphor:Briefcase",
+      "phosphor-duotone": "phosphor-duotone:Briefcase",
+      remix: "remix:RiBriefcaseLine",
+      iconoir: "iconoir:Suitcase",
     },
   },
   study: {
@@ -136,6 +157,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Lightbulb",
       tabler: "tabler:IconBulb",
       phosphor: "phosphor:Lightbulb",
+      "phosphor-duotone": "phosphor-duotone:Lightbulb",
+      remix: "remix:RiLightbulbLine",
+      iconoir: "iconoir:LightBulb",
     },
   },
   bug: {
@@ -151,6 +175,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Bug",
       tabler: "tabler:IconBug",
       phosphor: "phosphor:Bug",
+      "phosphor-duotone": "phosphor-duotone:Bug",
+      remix: "remix:RiBugLine",
+      iconoir: "iconoir:Bug",
     },
   },
   "weekly-review": {
@@ -166,6 +193,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:CalendarCheck",
       tabler: "tabler:IconCalendarStats",
       phosphor: "phosphor:CalendarCheck",
+      "phosphor-duotone": "phosphor-duotone:CalendarCheck",
+      remix: "remix:RiCalendarCheckLine",
+      iconoir: "iconoir:CalendarCheck",
     },
   },
   "book-notes": {
@@ -181,6 +211,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Bookmark",
       tabler: "tabler:IconBookmark",
       phosphor: "phosphor:BookmarkSimple",
+      "phosphor-duotone": "phosphor-duotone:BookmarkSimple",
+      remix: "remix:RiBookmarkLine",
+      iconoir: "iconoir:Bookmark",
     },
   },
   "basic-website": {
@@ -195,6 +228,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Globe",
       tabler: "tabler:IconWorld",
       phosphor: "phosphor:Globe",
+      "phosphor-duotone": "phosphor-duotone:Globe",
+      remix: "remix:RiGlobalLine",
+      iconoir: "iconoir:Globe",
     },
   },
   "landing-page": {
@@ -209,6 +245,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Rocket",
       tabler: "tabler:IconRocket",
       phosphor: "phosphor:Rocket",
+      "phosphor-duotone": "phosphor-duotone:Rocket",
+      remix: "remix:RiRocketLine",
+      iconoir: "iconoir:Rocket",
     },
   },
   portfolio: {
@@ -223,6 +262,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:User",
       tabler: "tabler:IconUser",
       phosphor: "phosphor:User",
+      "phosphor-duotone": "phosphor-duotone:User",
+      remix: "remix:RiUserLine",
+      iconoir: "iconoir:User",
     },
   },
   blog: {
@@ -237,6 +279,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:BookOpen",
       tabler: "tabler:IconBook",
       phosphor: "phosphor:BookOpen",
+      "phosphor-duotone": "phosphor-duotone:BookOpen",
+      remix: "remix:RiBookOpenLine",
+      iconoir: "iconoir:OpenBook",
     },
   },
   dashboard: {
@@ -251,6 +296,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:LayoutDashboard",
       tabler: "tabler:IconDashboard",
       phosphor: "phosphor:SquaresFour",
+      "phosphor-duotone": "phosphor-duotone:SquaresFour",
+      remix: "remix:RiDashboardLine",
+      iconoir: "iconoir:ViewGrid",
     },
   },
   documentation: {
@@ -265,6 +313,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:FileCode",
       tabler: "tabler:IconCode",
       phosphor: "phosphor:CodeBlock",
+      "phosphor-duotone": "phosphor-duotone:CodeBlock",
+      remix: "remix:RiFileCodeLine",
+      iconoir: "iconoir:CodeBracketsSquare",
     },
   },
   "link-tree": {
@@ -279,6 +330,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Share2",
       tabler: "tabler:IconShare",
       phosphor: "phosphor:ShareNetwork",
+      "phosphor-duotone": "phosphor-duotone:ShareNetwork",
+      remix: "remix:RiShareLine",
+      iconoir: "iconoir:ShareAndroid",
     },
   },
   notes: {
@@ -293,6 +347,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:FileText",
       tabler: "tabler:IconFileText",
       phosphor: "phosphor:FileText",
+      "phosphor-duotone": "phosphor-duotone:FileText",
+      remix: "remix:RiFileTextLine",
+      iconoir: "iconoir:Page",
     },
   },
   journal: {
@@ -307,6 +364,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Calendar",
       tabler: "tabler:IconCalendar",
       phosphor: "phosphor:Calendar",
+      "phosphor-duotone": "phosphor-duotone:Calendar",
+      remix: "remix:RiCalendarLine",
+      iconoir: "iconoir:JournalPage",
     },
   },
   readme: {
@@ -321,6 +381,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:BookOpen",
       tabler: "tabler:IconBook",
       phosphor: "phosphor:BookOpen",
+      "phosphor-duotone": "phosphor-duotone:BookOpen",
+      remix: "remix:RiBookOpenLine",
+      iconoir: "iconoir:OpenBook",
     },
   },
   changelog: {
@@ -335,6 +398,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:History",
       tabler: "tabler:IconHistory",
       phosphor: "phosphor:ClockCounterClockwise",
+      "phosphor-duotone": "phosphor-duotone:ClockCounterClockwise",
+      remix: "remix:RiHistoryLine",
+      iconoir: "iconoir:ClockRotateRight",
     },
   },
   "work-log": {
@@ -349,6 +415,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Clock",
       tabler: "tabler:IconClock",
       phosphor: "phosphor:Clock",
+      "phosphor-duotone": "phosphor-duotone:Clock",
+      remix: "remix:RiTimeLine",
+      iconoir: "iconoir:Clock",
     },
   },
   "cornell-notes": {
@@ -364,6 +433,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:GraduationCap",
       tabler: "tabler:IconSchool",
       phosphor: "phosphor:GraduationCap",
+      "phosphor-duotone": "phosphor-duotone:GraduationCap",
+      remix: "remix:RiGraduationCapLine",
+      iconoir: "iconoir:GraduationCap",
     },
   },
   "content-planner": {
@@ -379,6 +451,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Video",
       tabler: "tabler:IconVideo",
       phosphor: "phosphor:VideoCamera",
+      "phosphor-duotone": "phosphor-duotone:VideoCamera",
+      remix: "remix:RiVideoLine",
+      iconoir: "iconoir:VideoCamera",
     },
   },
   "api-doc": {
@@ -394,6 +469,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Code2",
       tabler: "tabler:IconCode",
       phosphor: "phosphor:Code",
+      "phosphor-duotone": "phosphor-duotone:Code",
+      remix: "remix:RiCodeSSlashLine",
+      iconoir: "iconoir:Code",
     },
   },
   "habit-tracker": {
@@ -409,6 +487,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Activity",
       tabler: "tabler:IconActivity",
       phosphor: "phosphor:Heartbeat",
+      "phosphor-duotone": "phosphor-duotone:Heartbeat",
+      remix: "remix:RiPulseLine",
+      iconoir: "iconoir:Activity",
     },
   },
   "monthly-budget": {
@@ -424,6 +505,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Wallet",
       tabler: "tabler:IconWallet",
       phosphor: "phosphor:Wallet",
+      "phosphor-duotone": "phosphor-duotone:Wallet",
+      remix: "remix:RiWallet3Line",
+      iconoir: "iconoir:Wallet",
     },
   },
   "travel-itinerary": {
@@ -439,6 +523,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Compass",
       tabler: "tabler:IconCompass",
       phosphor: "phosphor:Compass",
+      "phosphor-duotone": "phosphor-duotone:Compass",
+      remix: "remix:RiCompass3Line",
+      iconoir: "iconoir:Compass",
     },
   },
   invoice: {
@@ -453,6 +540,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Receipt",
       tabler: "tabler:IconReceipt",
       phosphor: "phosphor:Receipt",
+      "phosphor-duotone": "phosphor-duotone:Receipt",
+      remix: "remix:RiBillLine",
+      iconoir: "iconoir:Cash",
     },
   },
   "pricing-table": {
@@ -467,6 +557,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:BadgePercent",
       tabler: "tabler:IconDiscount2",
       phosphor: "phosphor:Tag",
+      "phosphor-duotone": "phosphor-duotone:Tag",
+      remix: "remix:RiDiscountPercentLine",
+      iconoir: "iconoir:Percentage",
     },
   },
   "event-invite": {
@@ -481,6 +574,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Ticket",
       tabler: "tabler:IconTicket",
       phosphor: "phosphor:Ticket",
+      "phosphor-duotone": "phosphor-duotone:Ticket",
+      remix: "remix:RiTicket2Line",
+      iconoir: "iconoir:SecurityPass",
     },
   },
   "restaurant-menu": {
@@ -495,6 +591,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Coffee",
       tabler: "tabler:IconCoffee",
       phosphor: "phosphor:Coffee",
+      "phosphor-duotone": "phosphor-duotone:Coffee",
+      remix: "remix:RiCupLine",
+      iconoir: "iconoir:CoffeeCup",
     },
   },
   "faq-page": {
@@ -509,6 +608,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:HelpCircle",
       tabler: "tabler:IconHelp",
       phosphor: "phosphor:Question",
+      "phosphor-duotone": "phosphor-duotone:Question",
+      remix: "remix:RiQuestionLine",
+      iconoir: "iconoir:HelpCircle",
     },
   },
   "lecture-notes": {
@@ -523,6 +625,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:GraduationCap",
       tabler: "tabler:IconSchool",
       phosphor: "phosphor:GraduationCap",
+      "phosphor-duotone": "phosphor-duotone:GraduationCap",
+      remix: "remix:RiGraduationCapLine",
+      iconoir: "iconoir:GraduationCap",
     },
   },
   "server-config": {
@@ -537,6 +642,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Server",
       tabler: "tabler:IconServer",
       phosphor: "phosphor:HardDrives",
+      "phosphor-duotone": "phosphor-duotone:HardDrives",
+      remix: "remix:RiServerLine",
+      iconoir: "iconoir:Server",
     },
   },
   "incident-report": {
@@ -551,6 +659,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:AlertTriangle",
       tabler: "tabler:IconAlertTriangle",
       phosphor: "phosphor:Warning",
+      "phosphor-duotone": "phosphor-duotone:Warning",
+      remix: "remix:RiAlertLine",
+      iconoir: "iconoir:WarningTriangle",
     },
   },
   "shopping-list": {
@@ -565,6 +676,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:ShoppingCart",
       tabler: "tabler:IconShoppingCart",
       phosphor: "phosphor:ShoppingCart",
+      "phosphor-duotone": "phosphor-duotone:ShoppingCart",
+      remix: "remix:RiShoppingCartLine",
+      iconoir: "iconoir:Cart",
     },
   },
   "recipe-txt": {
@@ -579,6 +693,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Utensils",
       tabler: "tabler:IconToolsKitchen2",
       phosphor: "phosphor:CookingPot",
+      "phosphor-duotone": "phosphor-duotone:CookingPot",
+      remix: "remix:RiRestaurantLine",
+      iconoir: "iconoir:Cutlery",
     },
   },
   "canvas-mindmap": {
@@ -594,6 +711,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:GitFork",
       tabler: "tabler:IconGitFork",
       phosphor: "phosphor:GitFork",
+      "phosphor-duotone": "phosphor-duotone:GitFork",
+      remix: "remix:RiGitForkLine",
+      iconoir: "iconoir:GitFork",
     },
   },
   "canvas-kanban": {
@@ -609,6 +729,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:LayoutDashboard",
       tabler: "tabler:IconLayoutGrid",
       phosphor: "phosphor:SquaresFour",
+      "phosphor-duotone": "phosphor-duotone:SquaresFour",
+      remix: "remix:RiDashboardLine",
+      iconoir: "iconoir:ViewGrid",
     },
   },
   "canvas-flowchart": {
@@ -624,6 +747,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Workflow",
       tabler: "tabler:IconGitBranch",
       phosphor: "phosphor:GitBranch",
+      "phosphor-duotone": "phosphor-duotone:GitBranch",
+      remix: "remix:RiNodeTree",
+      iconoir: "iconoir:GitBranch",
     },
   },
   "canvas-study": {
@@ -639,6 +765,153 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:GraduationCap",
       tabler: "tabler:IconSchool",
       phosphor: "phosphor:GraduationCap",
+      "phosphor-duotone": "phosphor-duotone:GraduationCap",
+      remix: "remix:RiGraduationCapLine",
+      iconoir: "iconoir:GraduationCap",
+    },
+  },
+  "canvas-decision-tree": {
+    type: "canvas-decision-tree",
+    titleKey: "canvas.templateDecisionTreeTitle",
+    defaultTitleEn: "Decision Flowchart",
+    defaultTitleTh: "ผังการตัดสินใจ (Decision Tree)",
+    filePrefix: "DecisionFlow",
+    icon: "lucide:GitBranch",
+    iconColor: "#f59e0b",
+    tags: ["canvas", "flowchart"],
+    icons: {
+      lucide: "lucide:GitBranch",
+      tabler: "tabler:IconGitBranch",
+      phosphor: "phosphor:GitBranch",
+      "phosphor-duotone": "phosphor-duotone:GitBranch",
+      remix: "remix:RiGitBranchLine",
+      iconoir: "iconoir:GitBranch",
+    },
+  },
+  "canvas-system-arch": {
+    type: "canvas-system-arch",
+    titleKey: "canvas.templateSystemArchTitle",
+    defaultTitleEn: "System Architecture",
+    defaultTitleTh: "สถาปัตยกรรมระบบ",
+    filePrefix: "SystemArch",
+    icon: "lucide:Server",
+    iconColor: "#0ea5e9",
+    tags: ["canvas", "architecture"],
+    icons: {
+      lucide: "lucide:Server",
+      tabler: "tabler:IconServer",
+      phosphor: "phosphor:HardDrives",
+      "phosphor-duotone": "phosphor-duotone:HardDrives",
+      remix: "remix:RiServerLine",
+      iconoir: "iconoir:Server",
+    },
+  },
+  "canvas-user-flow": {
+    type: "canvas-user-flow",
+    titleKey: "canvas.templateUserFlowTitle",
+    defaultTitleEn: "User Journey Flow",
+    defaultTitleTh: "ผังเส้นทางผู้ใช้ (User Flow)",
+    filePrefix: "UserFlow",
+    icon: "lucide:Compass",
+    iconColor: "#ec4899",
+    tags: ["canvas", "ux"],
+    icons: {
+      lucide: "lucide:Compass",
+      tabler: "tabler:IconCompass",
+      phosphor: "phosphor:Compass",
+      "phosphor-duotone": "phosphor-duotone:Compass",
+      remix: "remix:RiCompass3Line",
+      iconoir: "iconoir:Compass",
+    },
+  },
+  "canvas-swot": {
+    type: "canvas-swot",
+    titleKey: "canvas.templateSwotTitle",
+    defaultTitleEn: "SWOT Analysis",
+    defaultTitleTh: "วิเคราะห์จุดแข็ง-จุดอ่อน (SWOT)",
+    filePrefix: "SWOT",
+    icon: "lucide:Briefcase",
+    iconColor: "#10b981",
+    tags: ["canvas", "strategy"],
+    icons: {
+      lucide: "lucide:Briefcase",
+      tabler: "tabler:IconBriefcase",
+      phosphor: "phosphor:Briefcase",
+      "phosphor-duotone": "phosphor-duotone:Briefcase",
+      remix: "remix:RiBriefcaseLine",
+      iconoir: "iconoir:Suitcase",
+    },
+  },
+  "canvas-retro": {
+    type: "canvas-retro",
+    titleKey: "canvas.templateRetroTitle",
+    defaultTitleEn: "Sprint Retrospective",
+    defaultTitleTh: "บอร์ดทบทวนสปรินต์ (Retro)",
+    filePrefix: "Retrospective",
+    icon: "lucide:Users",
+    iconColor: "#8b5cf6",
+    tags: ["canvas", "agile"],
+    icons: {
+      lucide: "lucide:Users",
+      tabler: "tabler:IconUsers",
+      phosphor: "phosphor:Users",
+      "phosphor-duotone": "phosphor-duotone:Users",
+      remix: "remix:RiGroupLine",
+      iconoir: "iconoir:Group",
+    },
+  },
+  "canvas-roadmap": {
+    type: "canvas-roadmap",
+    titleKey: "canvas.templateRoadmapTitle",
+    defaultTitleEn: "Product Roadmap",
+    defaultTitleTh: "แผนงานผลิตภัณฑ์ (Roadmap)",
+    filePrefix: "Roadmap",
+    icon: "lucide:Rocket",
+    iconColor: "#f43f5e",
+    tags: ["canvas", "planning"],
+    icons: {
+      lucide: "lucide:Rocket",
+      tabler: "tabler:IconRocket",
+      phosphor: "phosphor:Rocket",
+      "phosphor-duotone": "phosphor-duotone:Rocket",
+      remix: "remix:RiRocketLine",
+      iconoir: "iconoir:Rocket",
+    },
+  },
+  "canvas-er-diagram": {
+    type: "canvas-er-diagram",
+    titleKey: "canvas.templateErDiagramTitle",
+    defaultTitleEn: "Database ER Diagram",
+    defaultTitleTh: "แผนภาพฐานข้อมูล (ER Diagram)",
+    filePrefix: "ERDiagram",
+    icon: "lucide:Database",
+    iconColor: "#6366f1",
+    tags: ["canvas", "database"],
+    icons: {
+      lucide: "lucide:Database",
+      tabler: "tabler:IconDatabase",
+      phosphor: "phosphor:Database",
+      "phosphor-duotone": "phosphor-duotone:Database",
+      remix: "remix:RiDatabase2Line",
+      iconoir: "iconoir:Database",
+    },
+  },
+  "canvas-weekly-planner": {
+    type: "canvas-weekly-planner",
+    titleKey: "canvas.templateWeeklyPlannerTitle",
+    defaultTitleEn: "Weekly Visual Board",
+    defaultTitleTh: "บอร์ดวางแผนรายสัปดาห์",
+    filePrefix: "WeeklyBoard",
+    icon: "lucide:CalendarCheck",
+    iconColor: "#14b8a6",
+    tags: ["canvas", "weekly"],
+    icons: {
+      lucide: "lucide:CalendarCheck",
+      tabler: "tabler:IconCalendarStats",
+      phosphor: "phosphor:CalendarCheck",
+      "phosphor-duotone": "phosphor-duotone:CalendarCheck",
+      remix: "remix:RiCalendarCheckLine",
+      iconoir: "iconoir:CalendarCheck",
     },
   },
   blank: {
@@ -653,6 +926,9 @@ export const NOTE_TEMPLATE_METADATA: Record<NoteTemplateType, TemplateMetadata> 
       lucide: "lucide:Plus",
       tabler: "tabler:IconPlus",
       phosphor: "phosphor:Plus",
+      "phosphor-duotone": "phosphor-duotone:Plus",
+      remix: "remix:RiAddLine",
+      iconoir: "iconoir:Plus",
     },
   },
 };
@@ -664,7 +940,7 @@ export function getNoteTemplateMetadata(templateType: NoteTemplateType): Templat
 export function getTemplateIcon(templateType: NoteTemplateType, pack: string = "lucide"): string | undefined {
   const meta = NOTE_TEMPLATE_METADATA[templateType];
   if (!meta) return undefined;
-  const packKey = (pack === "tabler" || pack === "phosphor") ? pack : "lucide";
+  const packKey: IconPackId = isIconPackId(pack) ? pack : "lucide";
   return meta.icons?.[packKey] || meta.icon;
 }
 
@@ -673,6 +949,7 @@ export function getDefaultTemplateForExtension(
     defaultTemplateMd?: NoteTemplateType;
     defaultTemplateTxt?: NoteTemplateType;
     defaultTemplateHtml?: NoteTemplateType;
+    defaultTemplateCanvas?: NoteTemplateType;
     defaultNoteTemplate?: NoteTemplateType;
   },
   fileNameOrFormat?: string
@@ -692,7 +969,7 @@ export function getDefaultTemplateForExtension(
     return "blank";
   }
   if (name.endsWith(".canvas") || name === "canvas") {
-    return "blank";
+    return settings.defaultTemplateCanvas || "blank";
   }
   return settings.defaultTemplateMd || settings.defaultNoteTemplate || "blank";
 }
@@ -712,12 +989,7 @@ export function getNoteTemplateContent(
 
   // Handle Canvas (.canvas JSON Canvas 1.0)
   if (format === "canvas") {
-    if (
-      templateType === "canvas-mindmap" ||
-      templateType === "canvas-kanban" ||
-      templateType === "canvas-flowchart" ||
-      templateType === "canvas-study"
-    ) {
+    if (isCanvasStarterTemplateId(templateType)) {
       return getCanvasTemplateJson(templateType as CanvasTemplateId, lang);
     }
     return createEmptyCanvasJson();
@@ -907,7 +1179,7 @@ export function getNoteTemplateContent(
           `=======================================\n\n` +
           `ภาพรวมโปรเจกต์\n` +
           `--------------\n` +
-          `- วัตถุประสงค์: ออกแบบและพัฒนาระบบเทมเพลตโน้ตอัจฉริยะให้รองรับทั้ง Markdown, HTML และ Plain Text\n` +
+          `- วัตถุประสงค์: ออกแบบและพัฒนาระบบเทมเพลตโน้ตอัจฉริยะให้รองรับทั้งมาร์กดาวน์, HTML และ Plain Text\n` +
           `- กลุ่มเป้าหมาย: นักเรียน นักศึกษา นักเขียน และนักพัฒนาซอฟต์แวร์\n` +
           `- กำหนดการส่งมอบ: ${dateStr}\n\n` +
           `เป้าหมายหลัก (Key Objectives)\n` +
@@ -1203,11 +1475,11 @@ export function getNoteTemplateContent(
           `----------------------------------------------\n` +
           `- 09:00 - 10:30 : สำรวจเนื้อหาเทมเพลตและรวบรวมจุดที่ยังเป็นช่องว่างหรือเครื่องหมายขีดเปล่า\n` +
           `- 10:30 - 12:00 : เติมเนื้อหาตัวอย่างจริงในหมวดบันทึกการประชุม วางแผนโปรเจกต์ และไดอารี่\n` +
-          `- 13:00 - 15:00 : ตรวจสอบเทมเพลตภาษาอังกฤษและภาษาไทยให้ตรงกันทั้ง Markdown และ Plain Text\n` +
+          `- 13:00 - 15:00 : ตรวจสอบเทมเพลตภาษาอังกฤษและภาษาไทยให้ตรงกันทั้งมาร์กดาวน์ และ Plain Text\n` +
           `- 15:00 - 17:00 : แก้ไขตัวดักจับลิงก์ใน iframe และรันคำสั่ง npm run build เพื่อทดสอบ\n\n` +
           `งานที่ทำเสร็จแล้ว (Completed Tasks)\n` +
           `-----------------------------------\n` +
-          `- [x] ปรับปรุงเนื้อหาเทมเพลต Plain Text และ Markdown ครบทุกหัวข้อ\n\n` +
+          `- [x] ปรับปรุงเนื้อหาเทมเพลต Plain Text และมาร์กดาวน์ครบทุกหัวข้อ\n\n` +
           `งานที่ค้าง / ปัญหาและอุปสรรค (Blockers)\n` +
           `---------------------------------------\n` +
           `- ไม่มีปัญหาที่ขัดขวางการทำงาน ทุกระบบทำงานได้ตามแผน\n\n` +

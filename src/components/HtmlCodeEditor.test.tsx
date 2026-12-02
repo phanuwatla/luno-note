@@ -159,12 +159,13 @@ describe("HtmlCodeEditor with CodeMirror", () => {
     unmount();
   });
 
-  it("renders inline color swatches for hex, rgb, and hsl colors", () => {
+  it("renders inline color swatches for hex, rgb, and hsl colors and opens custom ColorPickerPanel", () => {
+    const onChange = vi.fn();
     const cssWithColors = "h1 { color: #333; background: #14afa9; border-color: rgb(255, 0, 128); }";
     const { container } = render(
       <HtmlCodeEditor
         value={cssWithColors}
-        onChange={() => {}}
+        onChange={onChange}
         language="css"
       />
     );
@@ -175,12 +176,14 @@ describe("HtmlCodeEditor with CodeMirror", () => {
     const swatchWraps = container.querySelectorAll(".cm-color-swatch-wrap");
     expect(swatchWraps.length).toBeGreaterThanOrEqual(1);
 
-    const colorInputs = container.querySelectorAll(".cm-color-picker-input");
-    expect(colorInputs.length).toBeGreaterThanOrEqual(1);
+    // No native <input type="color"> should exist
+    expect(container.querySelector('input[type="color"]')).toBeNull();
 
-    // Clicking swatch triggers showPicker or click safely
+    // Clicking swatch opens the custom smooth ColorPickerPanel popover
     const firstSwatch = swatches[0];
-    expect(() => fireEvent.click(firstSwatch)).not.toThrow();
+    fireEvent.click(firstSwatch);
+    expect(document.querySelector('[data-testid="cm-color-picker-popover"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-testid="color-picker-sv-pad"]')).toBeInTheDocument();
   });
 
   it("toggles indentation guide lines cleanly via showIndentGuides prop", () => {

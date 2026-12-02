@@ -32,9 +32,15 @@ describe("lunoKnowledge", () => {
     expect(overviewTh).toContain("Luno Note Product Tour");
     expect(overviewTh).toContain("Split View");
 
-    const themesTh = getRelevantLunoKnowledge("ธีมสไตล์ Midnight หรือ Cyberpunk กับฟอนต์ตั้งค่าตรงไหน");
+    const themesTh = getRelevantLunoKnowledge("ธีมสไตล์ Midnight หรือ Cyberpunk กับพื้นหลังวอลเปเปอร์ ไอคอน Remix ฟอนต์ตั้งค่าตรงไหน");
     expect(themesTh).toContain("8 signature Visual Styles");
     expect(themesTh).toContain(".ttf, .otf, .woff, .woff2");
+    expect(themesTh).toContain("Remix, Iconoir");
+    expect(themesTh).toContain("Background Wallpaper");
+
+    const canvasTh = getRelevantLunoKnowledge("แคนวาสมีเทมเพลตอะไรบ้าง ใช้กับไฟล์ .canvas ยังไง");
+    expect(canvasTh).toContain("12 visual starter boards");
+    expect(canvasTh).toContain("Kanban Board");
 
     const historyTh = getRelevantLunoKnowledge("ดูประวัติเวอร์ชัน เปรียบเทียบ diff หรือส่งออก Word/PDF ทำไง");
     expect(historyTh).toContain("Version History");

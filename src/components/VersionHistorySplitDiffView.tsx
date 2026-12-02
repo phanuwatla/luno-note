@@ -12,7 +12,7 @@ import {
   Link2Off,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useToast } from "@/hooks/use-toast";
@@ -54,8 +54,6 @@ export default function VersionHistorySplitDiffView({
   const leftScrollRef = useRef<HTMLDivElement | null>(null);
   const rightScrollRef = useRef<HTMLDivElement | null>(null);
   const isSyncingScrollRef = useRef(false);
-
-  const isTh = settings.language === "th";
 
   const formattedVersionTime = useMemo(() => {
     return formatRelativeDateTime(
@@ -184,19 +182,21 @@ export default function VersionHistorySplitDiffView({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
       <div className="flex h-full w-full flex-col min-w-0 bg-background text-foreground select-none overflow-hidden">
         {/* Comparison Top Bar */}
-        <div className="sticky top-0 z-30 flex h-10 items-center justify-between border-b border-border/40 bg-background px-3.5 shrink-0 select-none text-[12px] leading-tight text-muted-foreground min-w-0 w-full gap-2">
+        <div
+          data-version-diff-bar="true"
+          className="sticky top-0 z-30 flex h-9 items-center justify-between border-b border-border/40 bg-background px-3.5 shrink-0 select-none text-[12.5px] leading-tight text-muted-foreground min-w-0 w-full gap-2"
+        >
           {/* Diff Stats */}
-          <div className="flex items-center gap-2.5 min-w-0 text-[11.5px] font-semibold">
+          <div className="flex items-center gap-2.5 min-w-0 text-xs font-semibold">
             {summary.addedLines > 0 && (
-              <span className="text-emerald-600 dark:text-emerald-400">
+              <span className="text-emerald-700 dark:text-emerald-400">
                 +{summary.addedLines} {t("versionHistory.added")}
               </span>
             )}
             {summary.removedLines > 0 && (
-              <span className="text-rose-600 dark:text-rose-400">
+              <span className="text-rose-700 dark:text-rose-400">
                 -{summary.removedLines} {t("versionHistory.removed")}
               </span>
             )}
@@ -223,7 +223,7 @@ export default function VersionHistorySplitDiffView({
                   <button
                     type="button"
                     onClick={() => setViewMode("split-editor")}
-                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus:ring-0 select-none ${
+                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
                       viewMode === "split-editor"
                         ? "bg-background text-foreground shadow-sm font-semibold"
                         : "text-muted-foreground hover:text-foreground"
@@ -246,7 +246,7 @@ export default function VersionHistorySplitDiffView({
                   <button
                     type="button"
                     onClick={() => setViewMode("preview")}
-                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus:ring-0 select-none ${
+                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
                       viewMode === "preview"
                         ? "bg-background text-foreground shadow-sm font-semibold"
                         : "text-muted-foreground hover:text-foreground"
@@ -269,7 +269,7 @@ export default function VersionHistorySplitDiffView({
                   <button
                     type="button"
                     onClick={() => setViewMode("code-diff")}
-                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus:ring-0 select-none ${
+                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
                       viewMode === "code-diff"
                         ? "bg-background text-foreground shadow-sm font-semibold"
                         : "text-muted-foreground hover:text-foreground"
@@ -296,7 +296,7 @@ export default function VersionHistorySplitDiffView({
                     variant="ghost"
                     size="icon"
                     onClick={() => setSyncScroll(!syncScroll)}
-                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                     aria-label={
                       syncScroll
                         ? t("versionHistory.disableSyncScroll")
@@ -326,10 +326,10 @@ export default function VersionHistorySplitDiffView({
                   variant="ghost"
                   size="icon"
                   onClick={handleCopy}
-                  className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                  className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                   aria-label={t("versionHistoryPanel.copyContent")}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.copyContent")}</TooltipContent>
@@ -340,7 +340,7 @@ export default function VersionHistorySplitDiffView({
                 <Button
                   type="button"
                   onClick={() => onRestore(version)}
-                  className="h-7 px-3 rounded-[10px] text-xs font-medium gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm cursor-pointer shrink-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                  className="h-7 px-3 rounded-lg text-xs font-medium gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm cursor-pointer shrink-0"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>{t("versionHistoryPanel.restore")}</span>
@@ -356,7 +356,7 @@ export default function VersionHistorySplitDiffView({
                   variant="ghost"
                   size="icon"
                   onClick={onClose}
-                  className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0"
+                  className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                   aria-label={t("common.close")}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -372,8 +372,8 @@ export default function VersionHistorySplitDiffView({
           // 1. Side-by-Side Editor Comparison (100% Editor WYSIWYG)
           <div className="flex-1 flex min-h-0 divide-x divide-border/60 overflow-hidden">
             {/* Left Column: Historical Snapshot in 100% Editor Styling */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-muted/5">
-              <div className="flex items-center justify-between px-4 py-2 bg-muted/40 border-b border-border/40 text-xs font-semibold text-muted-foreground shrink-0 select-none">
+            <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-card/40">
+              <div className="flex items-center justify-between px-4 py-2 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground shrink-0 select-none">
                 <div className="flex items-center gap-2">
                   <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
                   <span className="text-foreground font-bold truncate">
@@ -403,8 +403,8 @@ export default function VersionHistorySplitDiffView({
             </div>
 
             {/* Right Column: Live Current Version in 100% Editor Styling */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
-              <div className="flex items-center justify-between px-4 py-2 bg-muted/40 border-b border-border/40 text-xs font-semibold text-muted-foreground shrink-0 select-none">
+            <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+              <div className="flex items-center justify-between px-4 py-2 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground shrink-0 select-none">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                   <span className="text-foreground font-bold">
@@ -445,10 +445,10 @@ export default function VersionHistorySplitDiffView({
           </div>
         ) : (
           // 4. Raw Code Diff (Monospace Line Diff)
-          <div className="flex-1 flex min-h-0 divide-x divide-border/60 overflow-hidden font-mono text-xs">
+          <div className="flex-1 flex min-h-0 divide-x divide-border/60 overflow-hidden text-xs">
             {/* Left Pane: Historical Snapshot */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-card/20">
-              <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b border-border/40 text-[11px] font-sans font-semibold text-muted-foreground">
+            <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-card/40">
+              <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground">
                 <span>
                   {t("versionHistoryPanel.historicalVersion")} ({formattedVersionTime})
                 </span>
@@ -459,14 +459,14 @@ export default function VersionHistorySplitDiffView({
               <div
                 ref={leftScrollRef}
                 onScroll={handleLeftScroll}
-                className="flex-1 overflow-y-auto p-3 space-y-0.5 select-text"
+                className="flex-1 overflow-y-auto p-3 space-y-0.5 select-text font-mono"
               >
                 {(version.content || "").split("\n").map((line, idx) => (
                   <div
                     key={`hist-${idx}`}
                     className="flex items-start gap-2 hover:bg-muted/30 py-0.5 px-1 rounded-sm leading-relaxed"
                   >
-                    <span className="w-8 shrink-0 text-right text-muted-foreground/50 select-none text-[10.5px]">
+                    <span className="w-8 shrink-0 text-right text-muted-foreground/80 select-none text-[10.5px]">
                       {idx + 1}
                     </span>
                     <span className="flex-1 whitespace-pre-wrap break-all text-foreground/90">
@@ -478,8 +478,8 @@ export default function VersionHistorySplitDiffView({
             </div>
 
             {/* Right Pane: Live Current Version with Diff Highlights */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
-              <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b border-border/40 text-[11px] font-sans font-semibold text-muted-foreground">
+            <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+              <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                   {t("versionHistoryPanel.liveCurrentVersion")}
@@ -491,7 +491,7 @@ export default function VersionHistorySplitDiffView({
               <div
                 ref={rightScrollRef}
                 onScroll={handleRightScroll}
-                className="flex-1 overflow-y-auto p-3 space-y-0.5 select-text"
+                className="flex-1 overflow-y-auto p-3 space-y-0.5 select-text font-mono"
               >
                 {diffLines.map((line, idx) => {
                   const isAdded = line.type === "added";
@@ -500,21 +500,23 @@ export default function VersionHistorySplitDiffView({
                   return (
                     <div
                       key={`diff-${idx}`}
-                      className={`flex items-start gap-2 py-0.5 px-1 rounded-sm leading-relaxed ${
+                      className={`flex items-start gap-2 py-0.5 px-1 leading-relaxed ${
                         isAdded
-                          ? "bg-emerald-500/15 text-emerald-950 dark:text-emerald-200 border-l-2 border-emerald-500 font-medium"
+                          ? "rounded-r-sm bg-emerald-500/15 text-emerald-950 dark:text-emerald-200 border-l-2 border-emerald-500 font-medium"
                           : isRemoved
-                          ? "bg-rose-500/15 text-rose-950 dark:text-rose-200 border-l-2 border-rose-500 opacity-70 line-through"
-                          : "text-foreground/90 hover:bg-muted/30"
+                          ? "rounded-r-sm bg-rose-500/15 text-rose-950 dark:text-rose-200 border-l-2 border-rose-500"
+                          : "rounded-sm text-foreground/90 hover:bg-muted/30"
                       }`}
                     >
-                      <span className="w-8 shrink-0 text-right text-muted-foreground/50 select-none text-[10.5px]">
+                      <span className="w-8 shrink-0 text-right text-muted-foreground/80 select-none text-[10.5px]">
                         {line.newLineNumber || line.oldLineNumber || ""}
                       </span>
                       <span className="w-4 shrink-0 select-none font-bold text-center">
                         {isAdded ? "+" : isRemoved ? "-" : " "}
                       </span>
-                      <span className="flex-1 whitespace-pre-wrap break-all">{line.text || " "}</span>
+                      <span className={`flex-1 whitespace-pre-wrap break-all ${isRemoved ? "opacity-75 line-through" : ""}`}>
+                        {line.text || " "}
+                      </span>
                     </div>
                   );
                 })}
@@ -523,6 +525,5 @@ export default function VersionHistorySplitDiffView({
           </div>
         )}
       </div>
-    </TooltipProvider>
   );
 }

@@ -16,15 +16,14 @@ import { formatDateForFileName } from "@/lib/dateTimeFormatter";
 import type { Note } from "@/hooks/useNotes";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
 import { Check, Copy, Plus, Code, Eye, Monitor, Smartphone, Tablet, RotateCcw, X, ArrowLeft, ChevronRight } from "lucide-react";
 import { marked } from "marked";
 import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import { renderMarkdownToEditorHtml, EDITOR_CLASSES } from "@/components/Editor";
 import NoteEditorPreview from "@/components/NoteEditorPreview";
-import { parseCanvasDocument } from "@/lib/canvas/canvasSchema";
-import { generateCanvasSvg } from "@/lib/canvas/canvasExporter";
+import { CanvasEditorPreview } from "@/components/canvas/CanvasEditorPreview";
 
 export {
   type TemplateItemDef,
@@ -484,6 +483,7 @@ export default function TemplatesView({
     return (
       <motion.div
         key={`${tmpl.type}-${tmpl.formatExt}`}
+        role="button"
         whileHover={{ y: -2 }}
         whileTap={{ scale: 0.98 }}
         onClick={() => handleSelectTemplate(tmpl)}
@@ -494,7 +494,8 @@ export default function TemplatesView({
             handleSelectTemplate(tmpl);
           }
         }}
-        className={`flex flex-col text-left p-3.5 rounded-xl bg-card border-[1.5px] transition-all group shadow-sm cursor-pointer focus-visible:border-primary/70 focus-visible:ring-1 focus-visible:ring-primary/20 outline-none relative ${
+        data-template-card="true"
+        className={`flex flex-col text-left p-3.5 rounded-xl bg-card border-[1.5px] transition-all group shadow-sm cursor-pointer focus-visible:border-primary focus:outline-none relative ${
           isCurrentPreview
             ? "border-primary bg-primary/10"
             : "border-border/70 hover:border-primary/60 hover:bg-muted/50"
@@ -523,16 +524,16 @@ export default function TemplatesView({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
       <div
         ref={mainScrollRef}
+        data-templates-view="true"
         className="flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col"
       >
         {previewItem ? (
           // ==================== IN-TAB TEMPLATE PREVIEW VIEW ====================
           <div className="flex-1 flex flex-col min-h-0 w-full luno-section-enter">
-            {/* Top Breadcrumb Toolbar (Slightly larger for Template Preview) */}
-            <div className="sticky top-0 z-30 flex items-center justify-between bg-background px-3.5 h-10 text-[12px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0">
+            {/* Top Breadcrumb Toolbar */}
+            <div data-templates-header="true" className="sticky top-0 z-20 flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0">
               {/* Left: ArrowLeft (replaces home icon) + Templates > Template Name */}
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden py-1">
                 {settings.appLayout === "compact" ? (
@@ -544,6 +545,7 @@ export default function TemplatesView({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
+                        aria-label={t("templates.backToAllTemplates")}
                         onClick={() => {
                           setPreviewItem(null);
                           if (typeof mainScrollRef.current?.scrollTo === "function") {
@@ -552,7 +554,7 @@ export default function TemplatesView({
                             mainScrollRef.current.scrollTop = 0;
                           }
                         }}
-                        className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors outline-none shrink-0 text-muted-foreground/90"
+                        className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 text-muted-foreground/90"
                       >
                         {(() => {
                           const ArrowLeftIcon = getToolbarIcon("arrowLeft", pack);
@@ -658,7 +660,7 @@ export default function TemplatesView({
                               ? "bg-background text-foreground shadow-sm font-semibold"
                               : "text-muted-foreground hover:text-foreground"
                           }`}
-                          aria-label="Desktop (100%)"
+                          aria-label={t("templates.desktop100")}
                         >
                           {(() => {
                             const MonitorIcon = getToolbarIcon("monitor", pack);
@@ -681,7 +683,7 @@ export default function TemplatesView({
                               ? "bg-background text-foreground shadow-sm font-semibold"
                               : "text-muted-foreground hover:text-foreground"
                           }`}
-                          aria-label="Tablet (768px)"
+                          aria-label={t("templates.tablet768px")}
                         >
                           {(() => {
                             const TabletIcon = getToolbarIcon("tablet", pack);
@@ -704,7 +706,7 @@ export default function TemplatesView({
                               ? "bg-background text-foreground shadow-sm font-semibold"
                               : "text-muted-foreground hover:text-foreground"
                           }`}
-                          aria-label="Mobile (375px)"
+                          aria-label={t("templates.mobile375px")}
                         >
                           {(() => {
                             const SmartphoneIcon = getToolbarIcon("smartphone", pack);
@@ -727,7 +729,7 @@ export default function TemplatesView({
                       variant="ghost"
                       size="icon"
                       onClick={handleCopyPreview}
-                      className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:ring-0 focus-visible:outline-none focus:outline-none"
+                      className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus:outline-none"
                     >
                       {copied ? (
                         (() => {
@@ -760,7 +762,7 @@ export default function TemplatesView({
                         const colorVal = NOTE_TEMPLATE_METADATA[previewItem.type]?.iconColor || previewItem.color;
                         onCreateWithTemplate(previewItem.type, previewItem.format, iconVal, colorVal);
                       }}
-                      className="h-7 px-3 rounded-[10px] text-xs font-medium gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm cursor-pointer shrink-0"
+                      className="h-8 px-3 rounded-lg text-xs font-medium gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm cursor-pointer shrink-0"
                     >
                       {(() => {
                         const PlusIcon = getToolbarIcon("plus", pack);
@@ -780,7 +782,7 @@ export default function TemplatesView({
             <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4">
               {/* Template Info Section: Title, Format badge, Category badge & Description */}
               <div className="space-y-1.5 shrink-0 pb-1">
-                <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">
                     {isTh ? previewItem.titleTh : previewItem.titleEn}
                   </h1>
@@ -791,17 +793,17 @@ export default function TemplatesView({
                     {previewItem.category}
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                <p className="text-xs sm:text-[13px] text-muted-foreground leading-relaxed">
                   {isTh ? previewItem.descTh : previewItem.descEn}
                 </p>
               </div>
 
             {/* Main Preview Container */}
-            <div className="h-[520px] lg:h-[600px] rounded-xl border border-border/60 bg-background overflow-hidden flex flex-col relative shadow-sm shrink-0">
+            <div data-templates-preview="true" className="h-[480px] lg:h-[560px] rounded-xl border border-border/60 bg-background overflow-hidden flex flex-col relative shadow-sm shrink-0">
               {previewTab === "rendered" ? (
                 previewItem.format === "html" ? (
                   // Live HTML Webpage Preview with Simulated Browser Bar & Device Viewport
-                  <div className="w-full h-full flex flex-col bg-muted/20 overflow-hidden">
+                  <div className="w-full h-full flex flex-col bg-muted/35 overflow-hidden">
                     {/* Simulated Browser Bar */}
                     <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border/60 text-xs shrink-0 select-none">
                       <div className="flex items-center gap-1.5">
@@ -818,6 +820,7 @@ export default function TemplatesView({
                         <TooltipTrigger asChild>
                           <button
                             type="button"
+                            aria-label={t("webViewer.reload")}
                             onClick={() => setIframeKey((prev) => prev + 1)}
                             className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                           >
@@ -879,19 +882,12 @@ export default function TemplatesView({
                     </div>
                   </div>
                 ) : previewItem.format === "canvas" ? (
-                  <div className="w-full h-full flex items-center justify-center p-4 overflow-auto bg-muted/20">
-                    <img
-                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                        generateCanvasSvg(parseCanvasDocument(previewContent).doc, {
-                          isDark:
-                            typeof document !== "undefined" &&
-                            document.documentElement.classList.contains("dark"),
-                        })
-                      )}`}
-                      alt={t("canvas.boardPreview")}
-                      className="max-w-full max-h-full object-contain rounded-xl border border-border/60 shadow-sm"
-                    />
-                  </div>
+                  // 100% Editor-Matching Realistic Preview using live Canvas Editor Layers
+                  <CanvasEditorPreview
+                    content={previewContent}
+                    notes={notes}
+                    className="h-full"
+                  />
                 ) : (
                   // 100% Editor-Matching Realistic Preview using live TipTap Editor Renderer for Markdown and Plain Text (.txt)
                   <NoteEditorPreview
@@ -936,7 +932,7 @@ export default function TemplatesView({
             {/* 1. Header Section (Matching HomeView Style) */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
               <div className="space-y-0.5">
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
                   {t("templates.allTemplates")}
                 </h1>
                 <p className="text-xs text-muted-foreground">
@@ -945,8 +941,8 @@ export default function TemplatesView({
               </div>
 
               {/* Functional Search Input Box */}
-              <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 py-2 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
-                {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground group-focus-within:text-primary transition-colors")}
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
+                {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
                   data-templates-search="true"
@@ -1008,10 +1004,11 @@ export default function TemplatesView({
             </div>
 
             {/* 3. Main Templates Showcase */}
-            <div className={`space-y-5 ${allFiltered.length === 0 ? "flex-1 flex flex-col items-center justify-center min-h-[360px]" : ""}`}>
+            <div className={allFiltered.length === 0 ? "flex-1 flex flex-col items-center justify-center min-h-[240px]" : "space-y-5"}>
               {allFiltered.length === 0 ? (
                 <EmptyState
-                  icon={renderIcon("search", "h-6 w-6")}
+                  className="min-h-full"
+                  icon={renderIcon("search", "h-7 w-7")}
                   title={t("templates.noTemplatesFound")}
                   description={
                     t("templates.tryChangingYourSearchKeywords")
@@ -1101,6 +1098,5 @@ export default function TemplatesView({
           </div>
         )}
       </div>
-    </TooltipProvider>
   );
 }

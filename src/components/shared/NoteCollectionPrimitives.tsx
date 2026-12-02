@@ -23,6 +23,24 @@ const VALID_SORT_VALUES: readonly NoteCollectionSortBy[] = [
 
 const COLLECTION_IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 
+function getFileExtension(fileName?: string): string {
+  if (!fileName) return "";
+  const trimmed = fileName.trim();
+  const lastDot = trimmed.lastIndexOf(".");
+  if (lastDot <= 0 || lastDot === trimmed.length - 1) return "";
+  return trimmed.slice(lastDot + 1).toLowerCase();
+}
+
+export function isCollectionPdfNote(note: Pick<Note, "fileName" | "title">): boolean {
+  const fileName = (note.fileName || "").trim().toLowerCase();
+  if (fileName.endsWith(".pdf")) return true;
+  if (!fileName) {
+    const title = (note.title || "").trim().toLowerCase();
+    return title.endsWith(".pdf");
+  }
+  return false;
+}
+
 export function isCollectionImageNote(note: Pick<Note, "fileName" | "fileType">): boolean {
   const name = (note.fileName || "").toLowerCase();
   return note.fileType === "image" || COLLECTION_IMAGE_EXT_RE.test(name);
@@ -38,9 +56,21 @@ export function isCollectionHtmlNote(note: Pick<Note, "fileName" | "contentForma
   return name.endsWith(".html") || name.endsWith(".htm") || note.contentFormat === "html";
 }
 
-export function isCollectionTextNote(note: Pick<Note, "fileName" | "contentFormat">): boolean {
-  const name = (note.fileName || "").toLowerCase();
-  return name.endsWith(".txt") || note.contentFormat === "plain";
+export function isCollectionTextNote(note: Pick<Note, "fileName" | "title" | "fileType" | "contentFormat">): boolean {
+  const name = (note.fileName || "").trim().toLowerCase();
+  if (name.endsWith(".txt")) return true;
+  if (
+    note.fileType === "image" ||
+    note.fileType === "video" ||
+    note.fileType === "audio" ||
+    note.fileType === "binary" ||
+    isCollectionPdfNote(note)
+  ) {
+    return false;
+  }
+  const ext = getFileExtension(note.fileName);
+  if (ext) return false;
+  return note.contentFormat === "plain";
 }
 
 export function isCollectionCanvasNote(note: Pick<Note, "fileName" | "contentFormat">): boolean {
@@ -62,11 +92,15 @@ export function matchesNoteFormatFilter(note: Note, filter: string): boolean {
   return true;
 }
 
-export function getNoteFormatBadge(note: Pick<Note, "fileName" | "fileType" | "contentFormat">): "IMG" | "HTML" | "TXT" | "CANVAS" | "MD" {
+export function getNoteFormatBadge(note: Pick<Note, "fileName" | "title" | "fileType" | "contentFormat">): string {
+  if (isCollectionPdfNote(note)) return "PDF";
   if (isCollectionImageNote(note)) return "IMG";
   if (isCollectionCanvasNote(note)) return "CANVAS";
   if (isCollectionHtmlNote(note)) return "HTML";
   if (isCollectionTextNote(note)) return "TXT";
+  if (isCollectionMarkdownNote(note)) return "MD";
+  const ext = getFileExtension(note.fileName);
+  if (ext) return ext.toUpperCase();
   return "MD";
 }
 

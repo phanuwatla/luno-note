@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import type { CanvasNode, CanvasViewport } from "@/lib/canvas/canvasTypes";
 import { computeContentBounds, resolveCanvasColorToken } from "@/lib/canvas/canvasGeometry";
+import { buildCanvasShapeSvgSpec, isVectorCanvasShape } from "@/lib/canvas/canvasShapes";
 
 interface CanvasMinimapProps {
   nodes: CanvasNode[];
@@ -69,14 +70,16 @@ export const CanvasMinimap = React.memo(function CanvasMinimap({
   return (
     <div
       data-floating-window="true"
+      data-canvas-minimap="true"
       style={{ fontFamily: "var(--app-font-family, inherit)" }}
-      className="pointer-events-auto absolute bottom-3 right-3 z-20 hidden sm:block overflow-hidden rounded-lg border border-border/70 bg-card/90 shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute bottom-2.5 right-2.5 z-20 hidden sm:block overflow-hidden rounded-xl border border-border/70 bg-card/90 shadow-lg backdrop-blur-md"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <svg
+        data-canvas-minimap-svg="true"
         width={mapW}
         height={mapH}
-        className="block cursor-crosshair bg-background/60"
+        className="block cursor-crosshair bg-transparent"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           handleMinimapPointer(e);
@@ -93,21 +96,94 @@ export const CanvasMinimap = React.memo(function CanvasMinimap({
           const w = Math.max(3, node.width * minimapGeometry.scale);
           const h = Math.max(2, node.height * minimapGeometry.scale);
           const palette = resolveCanvasColorToken(node.color, isDark);
+          const hasExplicitNoFill = node.fillColor === "none";
+          const customFill =
+            node.fillColor && node.fillColor !== "none"
+              ? resolveCanvasColorToken(node.fillColor, isDark)?.accent || node.fillColor
+              : null;
+          const customBorder = node.borderColor
+            ? resolveCanvasColorToken(node.borderColor, isDark)?.accent || node.borderColor
+            : null;
+
+          const fill =
+            node.type === "group"
+              ? palette?.surface || "hsl(var(--muted) / 0.5)"
+              : hasExplicitNoFill
+              ? "none"
+              : customFill || palette?.accent || "hsl(var(--muted-foreground) / 0.55)";
+          const fillOpacity =
+            node.type === "group"
+              ? 0.55
+              : hasExplicitNoFill
+              ? 0
+              : customFill
+              ? Math.max(0.2, ((node.fillOpacity ?? 100) / 100) * 0.85)
+              : 0.8;
+          const stroke =
+            node.type === "group"
+              ? palette?.border || "hsl(var(--border))"
+              : node.noStroke && !hasExplicitNoFill
+              ? "none"
+              : customBorder ||
+                (hasExplicitNoFill
+                  ? palette?.accent || "hsl(var(--muted-foreground) / 0.75)"
+                  : "none");
+
+          if (node.type !== "group" && isVectorCanvasShape(node.shape)) {
+            const spec = buildCanvasShapeSvgSpec(node.shape, node.width, node.height, 0);
+            const sx = w / Math.max(1, node.width);
+            const sy = h / Math.max(1, node.height);
+            return (
+              <g
+                key={node.id}
+                data-minimap-node-id={node.id}
+                data-minimap-node-shape={node.shape}
+                transform={`translate(${x} ${y}) scale(${sx} ${sy})`}
+              >
+                <path
+                  d={spec.outlinePath}
+                  fill={fill}
+                  fillOpacity={fillOpacity}
+                  stroke={stroke}
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
+                  strokeLinejoin="round"
+                />
+                {spec.detailPaths.map((detailPath, idx) => (
+                  <path
+                    key={idx}
+                    d={detailPath}
+                    fill="none"
+                    stroke={stroke !== "none" ? stroke : "hsl(var(--background) / 0.55)"}
+                    strokeWidth={0.75}
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                  />
+                ))}
+              </g>
+            );
+          }
+
+          const rx =
+            node.shape === "pill"
+              ? Math.min(w, h) / 2
+              : node.shape === "rect"
+              ? 0.75
+              : 2;
+
           return (
             <rect
               key={node.id}
+              data-minimap-node-id={node.id}
+              data-minimap-node-shape={node.shape || "card"}
               x={x}
               y={y}
               width={w}
               height={h}
-              rx={2}
-              fill={
-                node.type === "group"
-                  ? palette?.surface || "hsl(var(--muted) / 0.5)"
-                  : palette?.accent || "hsl(var(--muted-foreground) / 0.55)"
-              }
-              fillOpacity={node.type === "group" ? 0.55 : 0.8}
-              stroke={node.type === "group" ? palette?.border || "hsl(var(--border))" : "none"}
+              rx={rx}
+              fill={fill}
+              fillOpacity={fillOpacity}
+              stroke={stroke}
               strokeWidth={1}
             />
           );

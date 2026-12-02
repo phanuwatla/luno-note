@@ -232,4 +232,46 @@ describe("RightPanel Component - File Type Specific Info Display", () => {
     const exportButton = screen.getByText(/Export|ส่งออก/i);
     expect(exportButton).toBeInTheDocument();
   });
+
+  it("renders Export action in RightPanel for Canvas files and invokes canvas export callbacks", () => {
+    const canvasNote: Note = {
+      id: "note-canvas",
+      title: "Architecture",
+      fileName: "architecture.canvas",
+      contentFormat: "canvas",
+      content: JSON.stringify({ nodes: [], edges: [] }),
+      createdAt: 1724119800000,
+      updatedAt: 1724120000000,
+    };
+
+    const mockExportPng = vi.fn();
+    const mockExportSvg = vi.fn();
+    const mockCopyJson = vi.fn();
+
+    renderWithProviders(
+      <RightPanel
+        isOpen={true}
+        onClose={vi.fn()}
+        note={canvasNote}
+        onExportCanvasPng={mockExportPng}
+        onExportCanvasSvg={mockExportSvg}
+        onCopyCanvasJson={mockCopyJson}
+      />
+    );
+
+    const exportButton = screen.getByRole("button", { name: /Export|ส่งออก/i });
+    expect(exportButton).toBeInTheDocument();
+
+    fireEvent.keyDown(exportButton, { key: "Enter", code: "Enter" });
+    fireEvent.click(screen.getByText(/Export as PNG|ส่งออกเป็น PNG/i));
+    expect(mockExportPng).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(exportButton, { key: "Enter", code: "Enter" });
+    fireEvent.click(screen.getByText(/Export as SVG|ส่งออกเป็น SVG/i));
+    expect(mockExportSvg).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(exportButton, { key: "Enter", code: "Enter" });
+    fireEvent.click(screen.getByText(/Copy JSON Canvas|คัดลอก JSON Canvas/i));
+    expect(mockCopyJson).toHaveBeenCalledTimes(1);
+  });
 });

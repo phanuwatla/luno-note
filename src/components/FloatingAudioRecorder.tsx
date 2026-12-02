@@ -732,7 +732,7 @@ export default function FloatingAudioRecorder({
       onFocusWindow={onFocusWindow}
       title={t("editor.recordAudio")}
       defaultPosition={{ top: "14%", right: "24%" }}
-      widthClassName="w-[320px]"
+      widthClassName="w-[308px]"
       minimizeTooltip={t("editor.minimize")}
       expandTooltip={t("editor.expand")}
       closeTooltip={t("editor.close")}
@@ -784,7 +784,7 @@ export default function FloatingAudioRecorder({
                   onClick={resumeRecording}
                   className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors cursor-pointer"
                 >
-                  <Play className="h-3 w-3 fill-current" />
+                  <Play className="h-3.5 w-3.5 fill-current" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">{t("editor.resumeRecording")}</TooltipContent>
@@ -798,7 +798,7 @@ export default function FloatingAudioRecorder({
                   onClick={stopRecording}
                   className="flex h-6 w-6 items-center justify-center rounded-full text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
                 >
-                  <Square className="h-3 w-3 fill-current" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">{t("editor.finishRecording")}</TooltipContent>
@@ -831,20 +831,20 @@ export default function FloatingAudioRecorder({
 
         {/* 1. IDLE STATE: Simple Tap to Record */}
         {recordingState === "idle" && (
-          <div className="flex flex-col items-center justify-center gap-2.5 py-3">
+          <div className="flex flex-col items-center justify-center gap-2.5 py-2.5">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
                   onClick={startRecording}
-                  className="group relative flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10 text-destructive hover:bg-destructive hover:text-white transition-all shadow-sm active:scale-90 cursor-pointer"
+                  className="group relative flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10 text-destructive hover:bg-destructive hover:text-white transition-all shadow-sm active:scale-90 cursor-pointer"
                 >
-                  <div className="h-8 w-8 rounded-full bg-destructive group-hover:bg-white transition-all" />
+                  <div className="h-7 w-7 rounded-full bg-destructive group-hover:bg-white transition-all" />
                 </button>
               </TooltipTrigger>
               <TooltipContent>{t("editor.startRecording")}</TooltipContent>
             </Tooltip>
-            <span className="text-[11.5px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {t("editor.readyToRecord")}
             </span>
           </div>
@@ -852,7 +852,7 @@ export default function FloatingAudioRecorder({
 
         {/* 2. RECORDING / PAUSED STATE: Timer & Simple Controls */}
         {(recordingState === "recording" || recordingState === "paused") && (
-          <div className="flex flex-col items-center justify-center gap-3 py-2">
+          <div className="flex flex-col items-center justify-center gap-2.5 py-1.5">
             {/* Pulsing Dot & Timer */}
             <div className="flex items-center gap-2">
               {recordingState === "recording" ? (
@@ -1110,13 +1110,13 @@ export default function FloatingAudioRecorder({
               </button>
             </div>
 
-            <div className="flex flex-col gap-2 max-h-48 overflow-y-auto no-scrollbar pr-0.5">
+            <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto no-scrollbar pr-0.5">
               {recordedClips.map((clip) => (
                 <div
                   key={clip.id}
                   className="flex items-center justify-between p-3 rounded-2xl bg-foreground/[0.03] hover:bg-foreground/[0.05] transition-colors border border-border/30 text-xs"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     {/* Play/Pause Button - Voice Player Style */}
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -1129,7 +1129,7 @@ export default function FloatingAudioRecorder({
                           {playingClipId === clip.id ? (
                             <Pause className="h-3.5 w-3.5 fill-current" />
                           ) : (
-                            <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
+                            <Play className="h-4 w-4 fill-current ml-0.5" />
                           )}
                         </Button>
                       </TooltipTrigger>
@@ -1156,14 +1156,14 @@ export default function FloatingAudioRecorder({
                           onBlur={() => handleSaveRename(clip.id)}
                           onClick={(e) => e.stopPropagation()}
                           onDoubleClick={(e) => e.stopPropagation()}
-                          className="w-full bg-background border border-primary rounded-md px-1.5 py-0.5 text-xs font-bold text-foreground outline-none shadow-sm focus:ring-1 focus:ring-primary"
+                          className="w-full bg-background border border-primary rounded-md px-1.5 py-0.5 text-xs font-bold text-foreground outline-none shadow-sm focus:border-primary focus-visible:border-primary focus-visible:ring-0"
                         />
                       ) : (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <div
                               onDoubleClick={(e) => handleStartRename(clip, e)}
-                              className="font-bold text-sm leading-tight text-foreground truncate cursor-text select-none hover:text-primary transition-colors"
+                              className="font-bold text-[13px] leading-tight text-foreground truncate cursor-text select-none hover:text-primary transition-colors"
                             >
                               {clip.title}
                             </div>
@@ -1174,7 +1174,7 @@ export default function FloatingAudioRecorder({
                           </TooltipContent>
                         </Tooltip>
                       )}
-                      <div className="text-xs text-muted-foreground tabular-nums mt-0.5">
+                      <div className="text-[11px] text-muted-foreground tabular-nums mt-0.5">
                         {playingClipId === clip.id
                           ? formatTime(Math.max(0, clip.duration - clipCurrentTime))
                           : formatTime(clip.duration)}
@@ -1182,7 +1182,7 @@ export default function FloatingAudioRecorder({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button

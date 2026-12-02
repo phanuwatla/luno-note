@@ -30,7 +30,7 @@ import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import { parseFrontmatterAndTags, isMarkdownNote } from "@/lib/frontmatter";
 import { getNotePreviewSnippet } from "@/lib/snippetUtils";
 import { getTagColorClass } from "@/lib/tagColors";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -279,13 +279,12 @@ export default function TagsTabView({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <div className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
-        <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-5 h-full min-h-0 overflow-hidden">
+      <div data-tags-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+        <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0 overflow-hidden">
           {/* 1. Header Section */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
                 {t("tags.tags")}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -295,8 +294,8 @@ export default function TagsTabView({
 
             {/* Functional Search Input Box & Controls */}
             <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 py-2 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
-                {renderIcon("search", "h-3.5 w-3.5 shrink-0 text-muted-foreground group-focus-within:text-primary transition-colors")}
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
+                {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
                   data-tags-search="true"
@@ -338,7 +337,8 @@ export default function TagsTabView({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className={`h-6 w-6 rounded-md shrink-0 transition-colors bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent ${
+                          aria-label={t("trash.filterTooltip")}
+                          className={`h-8 w-8 rounded-lg shrink-0 transition-colors bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent ${
                             filterType !== "all"
                               ? "text-primary hover:text-primary hover:bg-sidebar-accent/50"
                               : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent"
@@ -429,9 +429,10 @@ export default function TagsTabView({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent shrink-0 transition-colors"
+                          aria-label={t("sidebar.sort")}
+                          className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent shrink-0 transition-colors"
                         >
-                          <ArrowUpDown className="h-3.5 w-3.5" />
+                          <ArrowUpDown className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
                     </TooltipTrigger>
@@ -526,7 +527,7 @@ export default function TagsTabView({
                       variant="ghost"
                       size="icon"
                       onClick={() => handleViewModeChange(viewMode === "list" ? "card" : "list")}
-                      className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-transparent shrink-0 transition-colors"
+                      className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent bg-transparent focus:bg-transparent focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-transparent shrink-0 transition-colors"
                       aria-label={
                         viewMode === "list"
                           ? (t("favorites.switchToCardView"))
@@ -578,15 +579,23 @@ export default function TagsTabView({
               return (
                 <div
                   key={tag}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedTag(tag)}
-                  className={`group inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer border ${
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      setSelectedTag(tag);
+                    }
+                  }}
+                  className={`group inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer border focus:outline-none focus-visible:border-primary ${
                     isSelected
                       ? `${colorClass} font-semibold shadow-sm`
                       : "border-border bg-card/60 text-foreground/80 hover:text-foreground hover:border-foreground/30 hover:bg-muted/40"
                   }`}
                 >
                   <span>#{tag}</span>
-                  <span className="text-[10px] font-mono opacity-60 ml-1">({count})</span>
+                  <span className="text-[10px] font-mono opacity-80 ml-1">({count})</span>
                   {(onRenameTagGlobally || onDeleteTagGlobally) && (
                     <DropdownMenu
                       open={openMenuTag === tag}
@@ -599,7 +608,7 @@ export default function TagsTabView({
                           className={`transition-all duration-150 cursor-pointer shrink-0 flex items-center justify-center p-0 text-muted-foreground hover:text-foreground ${
                             openMenuTag === tag
                               ? "w-3.5 opacity-100 ml-1.5"
-                              : "w-0 opacity-0 overflow-hidden group-hover:w-3.5 group-hover:opacity-100 group-hover:ml-1.5"
+                              : "w-0 opacity-0 overflow-hidden group-hover:w-3.5 group-hover:opacity-100 group-hover:ml-1.5 group-focus-within:w-3.5 group-focus-within:opacity-100 group-focus-within:ml-1.5 focus-visible:w-3.5 focus-visible:opacity-100 focus-visible:ml-1.5"
                           }`}
                           aria-label={t("tags.tagOptions")}
                         >
@@ -650,10 +659,10 @@ export default function TagsTabView({
                 </div>
 
                 {/* Table Body (Scrollable rows matching TrashView) */}
-                <div className="no-scrollbar flex-1 overflow-y-auto divide-y divide-border/20 min-w-0">
+                <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto min-w-0 ${filteredNotes.length === 0 ? "flex flex-col" : "divide-y divide-border/20"}`}>
                   {filteredNotes.length === 0 ? (
                     <EmptyState
-                      className="h-full"
+                      className="min-h-full"
                       icon={tagStats.length === 0 ? <TagIcon /> : <Search />}
                       title={
                         tagStats.length === 0
@@ -682,8 +691,16 @@ export default function TagsTabView({
                     return (
                       <div
                         key={note.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => onOpenNote(note.id)}
-                        className="group flex items-center px-4 py-2.5 text-xs transition-all duration-150 active:scale-[0.995] cursor-pointer min-w-0 hover:bg-muted/30 text-foreground/90"
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            onOpenNote(note.id);
+                          }
+                        }}
+                        className="group flex items-center px-4 py-2.5 text-xs transition-all duration-150 active:scale-[0.995] cursor-pointer min-w-0 hover:bg-muted/30 text-foreground/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
                         {/* Star Toggle Button */}
                         <div className="w-8 flex items-center justify-center shrink-0">
@@ -782,7 +799,7 @@ export default function TagsTabView({
                         </div>
 
                         {/* Action Arrow */}
-                        <div className="w-8 px-1 flex justify-end shrink-0 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                        <div className="w-8 px-1 flex justify-end shrink-0 text-muted-foreground/65 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
                           <ArrowRight className="h-3.5 w-3.5" />
                         </div>
                       </div>
@@ -792,17 +809,17 @@ export default function TagsTabView({
               </div>
 
                 {/* Table Footer */}
-                <div className="flex items-center justify-between px-4 py-2.5 border-t border-border/50 text-xs text-muted-foreground shrink-0 min-w-0 bg-card">
+                <div data-table-footer="true" className="flex items-center justify-between px-4 py-2.5 border-t border-border/50 text-xs text-muted-foreground shrink-0 min-w-0 bg-muted/40">
                   <span className="text-[11.5px] text-muted-foreground font-medium">
                     {t("trash.items", { v0: filteredNotes.length })}
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto w-full pr-1">
+              <div className={`flex-1 min-h-0 overflow-y-auto w-full pr-1 ${filteredNotes.length === 0 ? "flex flex-col" : ""}`}>
                 {filteredNotes.length === 0 ? (
                   <EmptyState
-                    className="h-full"
+                    className="min-h-full"
                     icon={tagStats.length === 0 ? <TagIcon /> : <Search />}
                     title={
                       tagStats.length === 0
@@ -832,6 +849,8 @@ export default function TagsTabView({
                     return (
                       <motion.div
                         key={note.id}
+                        role="button"
+                        tabIndex={0}
                         layout
                         initial={{ opacity: 0, scale: 0.96 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -839,7 +858,13 @@ export default function TagsTabView({
                         whileHover={{ y: -2 }}
                         whileTap={{ scale: 0.98 }}
                         onClick={() => onOpenNote(note.id)}
-                        className="flex flex-col justify-between p-4 rounded-xl bg-card border-[1.5px] border-border/70 hover:border-primary/60 hover:bg-muted/40 transition-all group shadow-sm cursor-pointer relative text-left"
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            onOpenNote(note.id);
+                          }
+                        }}
+                        className="flex flex-col justify-between p-3.5 rounded-xl bg-card border-[1.5px] border-border/70 hover:border-primary/60 hover:bg-muted/40 focus:outline-none focus-visible:border-primary transition-all group shadow-sm cursor-pointer relative text-left"
                       >
                         {/* Top Row: Icon + Title + Format + Star Button */}
                         <div>
@@ -896,24 +921,31 @@ export default function TagsTabView({
                         <div className="mt-3 pt-2.5 border-t border-border/40 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] text-muted-foreground">
                           <div className="flex flex-wrap items-center gap-1 min-w-0 max-w-[65%]">
                             {displayTags && displayTags.length > 0 ? (
-                              displayTags.map((tag, idx) => (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedTag(tag);
-                                  }}
-                                  className={`px-1.5 py-0.5 rounded-md font-medium border text-[10px] truncate max-w-[100px] cursor-pointer hover:opacity-80 transition-opacity ${getTagColorClass(
-                                    tag,
-                                    settings.theme,
-                                    idx,
-                                    settings.tagColorStyle
-                                  )}`}
-                                >
-                                  #{tag}
-                                </button>
-                              ))
+                              <>
+                                {displayTags.slice(0, 2).map((tag, idx) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedTag(tag);
+                                    }}
+                                    className={`px-1.5 py-0.5 rounded-md font-medium border text-[10px] truncate max-w-[100px] cursor-pointer hover:opacity-80 transition-opacity ${getTagColorClass(
+                                      tag,
+                                      settings.theme,
+                                      idx,
+                                      settings.tagColorStyle
+                                    )}`}
+                                  >
+                                    #{tag}
+                                  </button>
+                                ))}
+                                {displayTags.length > 2 && (
+                                  <span className="text-[10px] font-medium text-muted-foreground/70">
+                                    +{displayTags.length - 2}
+                                  </span>
+                                )}
+                              </>
                             ) : note.folderPath ? (
                               <span className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
                                 {renderFolderIcon(note.folderPath, "h-3 w-3")}
@@ -948,7 +980,7 @@ export default function TagsTabView({
             </DialogHeader>
 
             <div className="py-1">
-              <label htmlFor="rename-tag-name" className="mb-2 block text-sm font-medium text-foreground">
+              <label htmlFor="rename-tag-name" className="mb-2 block text-[13px] font-medium text-foreground">
                 {t("tags.newTagName")}
               </label>
               <input
@@ -963,7 +995,7 @@ export default function TagsTabView({
                   }
                 }}
                 placeholder={tagToRename || "tag"}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
                 autoFocus
               />
             </div>
@@ -1007,6 +1039,5 @@ export default function TagsTabView({
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </TooltipProvider>
   );
 }

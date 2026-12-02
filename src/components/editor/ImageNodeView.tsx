@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { NodeViewWrapper, NodeViewProps } from "@tiptap/react";
 import { Maximize2, RotateCcw, X, ImageOff, Pencil, Copy, Scissors, Trash2, ExternalLink, FolderOpen, Download, Link as LinkIcon, FileText, Folder } from "lucide-react";
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -498,7 +498,7 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
             }`}>
               <ImageOff className="w-3.5 h-3.5 opacity-60 shrink-0" />
               <span className="truncate max-w-[280px]">
-                {alt || title || t("editor.imageLoadError") || "Image could not be loaded"}
+                {alt || title || t("editor.imageLoadError")}
               </span>
             </div>
           </ContextMenuTrigger>
@@ -754,36 +754,34 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
 
         {/* Resize Handle: Bottom Right with background matching video (Image 3) */}
         {(isHovered || selected || isResizing) && (
-          <TooltipProvider delayDuration={150}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div
-                  onPointerDown={handlePointerDown}
-                  onDoubleClick={handleResetSize}
-                  className={`absolute bottom-2 right-2 w-5 h-5 flex items-center justify-center rounded bg-background/90 text-muted-foreground hover:text-foreground border border-border shadow-sm cursor-nwse-resize z-30 backdrop-blur-sm transition-transform ${
-                    isResizing ? "scale-110 text-primary border-primary" : "hover:scale-105"
-                  }`}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div
+                onPointerDown={handlePointerDown}
+                onDoubleClick={handleResetSize}
+                className={`absolute bottom-2 right-2 w-5 h-5 flex items-center justify-center rounded bg-background/90 text-muted-foreground hover:text-foreground border border-border shadow-sm cursor-nwse-resize z-30 backdrop-blur-sm transition-transform ${
+                  isResizing ? "scale-110 text-primary border-primary" : "hover:scale-105"
+                }`}
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-3 h-3"
                 >
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="w-3 h-3"
-                  >
-                    <path d="M5 13h6a2 2 0 0 0 2-2V5" />
-                  </svg>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                {t("editor.imageResizeTooltip")}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+                  <path d="M5 13h6a2 2 0 0 0 2-2V5" />
+                </svg>
+              </div>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {t("editor.imageResizeTooltip")}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
       </ContextMenuTrigger>

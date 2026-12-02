@@ -8,10 +8,12 @@ import type {
   CanvasPoint,
   CanvasRect,
   CanvasStroke,
+  CanvasStrokeTool,
   CanvasViewport,
 } from "./canvasTypes";
 import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM } from "./canvasSchema";
 import { getShapeBorderAnchor } from "./canvasShapes";
+import { getContrastForeground } from "@/lib/colorContrast";
 
 export interface CanvasResolvedColor {
   border: string;
@@ -61,13 +63,12 @@ export function resolveCanvasColorToken(
       const r = parseInt(normalized.slice(0, 2), 16);
       const g = parseInt(normalized.slice(2, 4), 16);
       const b = parseInt(normalized.slice(4, 6), 16);
-      const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
       return {
         accent: `rgb(${r}, ${g}, ${b})`,
         border: `rgba(${r}, ${g}, ${b}, ${isDark ? 0.68 : 0.62})`,
         surface: `rgba(${r}, ${g}, ${b}, ${isDark ? 0.14 : 0.08})`,
         text: `rgb(${r}, ${g}, ${b})`,
-        badgeText: luminance > 0.72 ? "#0f172a" : "#ffffff",
+        badgeText: getContrastForeground(`#${normalized}`),
       };
     }
   }
@@ -77,7 +78,7 @@ export function resolveCanvasColorToken(
     border: hex,
     surface: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.03)",
     text: hex,
-    badgeText: "#ffffff",
+    badgeText: getContrastForeground(hex),
   };
 }
 
@@ -358,9 +359,35 @@ export function computeEdgeGeometry(
     const path = pts
       .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${Math.round(pt.x * 10) / 10} ${Math.round(pt.y * 10) / 10}`)
       .join(" ");
-    const midIdx = Math.floor(pts.length / 2);
-    const a = pts[midIdx - 1];
-    const b = pts[midIdx];
+
+    // Place label at true arc-length midpoint of the orthogonal polyline
+    let totalLen = 0;
+    const segLens: number[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const segLen = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      segLens.push(segLen);
+      totalLen += segLen;
+    }
+    let midPoint: CanvasPoint = {
+      x: (fromPoint.x + toPoint.x) / 2,
+      y: (fromPoint.y + toPoint.y) / 2,
+    };
+    if (totalLen > 0) {
+      let remaining = totalLen / 2;
+      for (let i = 0; i < segLens.length; i++) {
+        const segLen = segLens[i];
+        if (remaining <= segLen || i === segLens.length - 1) {
+          const t = segLen > 0 ? Math.max(0, Math.min(1, remaining / segLen)) : 0.5;
+          midPoint = {
+            x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+            y: pts[i].y + (pts[i + 1].y - pts[i].y) * t,
+          };
+          break;
+        }
+        remaining -= segLen;
+      }
+    }
+
     const toAngle = (Math.atan2(toPoint.y - p2.y, toPoint.x - p2.x) * 180) / Math.PI;
     const fromAngle = (Math.atan2(fromPoint.y - p1.y, fromPoint.x - p1.x) * 180) / Math.PI;
 
@@ -368,7 +395,7 @@ export function computeEdgeGeometry(
       path,
       fromPoint,
       toPoint,
-      midPoint: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      midPoint,
       fromAngleDeg: fromAngle,
       toAngleDeg: toAngle,
     };
@@ -418,6 +445,228 @@ export function rectsIntersect(a: CanvasRect, b: CanvasRect): boolean {
 /**
  * Returns non-group (or nested smaller group) nodes whose centers fall inside the target group.
  */
+export type CanvasGroupLayoutAction =
+  | "alignLeft"
+  | "alignCenter"
+  | "alignRight"
+  | "alignTop"
+  | "alignMiddle"
+  | "alignBottom"
+  | "arrangeRow"
+  | "arrangeColumn"
+  | "arrangeGrid"
+  | "distributeHorizontal"
+  | "distributeVertical"
+  | "justifyHorizontally"
+  | "justifyVertically";
+
+/**
+ * Aligns, arranges, distributes, or justifies all child nodes inside a Group node.
+ * Returns a new nodes array (or the original array if the group has no children).
+ */
+export function arrangeGroupChildren(
+  group: CanvasNode,
+  allNodes: CanvasNode[],
+  action: CanvasGroupLayoutAction
+): CanvasNode[] {
+  if (group.type !== "group") return allNodes;
+  const children = findNodesInsideGroup(group, allNodes);
+  if (children.length === 0) return allNodes;
+
+  const PAD = 24;
+  const GAP = 20;
+  const innerX = group.x + PAD;
+  const innerY = group.y + PAD;
+  const innerW = Math.max(80, group.width - PAD * 2);
+  const innerH = Math.max(60, group.height - PAD * 2);
+
+  const updates = new Map<string, Partial<CanvasNode>>();
+  let nextGroupWidth = group.width;
+  let nextGroupHeight = group.height;
+
+  switch (action) {
+    case "alignLeft":
+      for (const c of children) {
+        updates.set(c.id, { x: Math.round(innerX) });
+      }
+      break;
+
+    case "alignCenter":
+      for (const c of children) {
+        updates.set(c.id, { x: Math.round(group.x + (group.width - c.width) / 2) });
+      }
+      break;
+
+    case "alignRight":
+      for (const c of children) {
+        updates.set(c.id, { x: Math.round(group.x + group.width - PAD - c.width) });
+      }
+      break;
+
+    case "alignTop":
+      for (const c of children) {
+        updates.set(c.id, { y: Math.round(innerY) });
+      }
+      break;
+
+    case "alignMiddle":
+      for (const c of children) {
+        updates.set(c.id, { y: Math.round(group.y + (group.height - c.height) / 2) });
+      }
+      break;
+
+    case "alignBottom":
+      for (const c of children) {
+        updates.set(c.id, { y: Math.round(group.y + group.height - PAD - c.height) });
+      }
+      break;
+
+    case "arrangeRow": {
+      const sorted = [...children].sort((a, b) => a.x - b.x || a.y - b.y);
+      const maxH = Math.max(...sorted.map((c) => c.height));
+      let cursorX = innerX;
+      for (const c of sorted) {
+        updates.set(c.id, {
+          x: Math.round(cursorX),
+          y: Math.round(innerY + (maxH - c.height) / 2),
+        });
+        cursorX += c.width + GAP;
+      }
+      const totalW = cursorX - GAP - innerX;
+      nextGroupWidth = Math.max(group.width, Math.round(totalW + PAD * 2));
+      nextGroupHeight = Math.max(group.height, Math.round(maxH + PAD * 2));
+      break;
+    }
+
+    case "arrangeColumn": {
+      const sorted = [...children].sort((a, b) => a.y - b.y || a.x - b.x);
+      const maxW = Math.max(...sorted.map((c) => c.width));
+      let cursorY = innerY;
+      for (const c of sorted) {
+        updates.set(c.id, {
+          x: Math.round(innerX + (maxW - c.width) / 2),
+          y: Math.round(cursorY),
+        });
+        cursorY += c.height + GAP;
+      }
+      const totalH = cursorY - GAP - innerY;
+      nextGroupWidth = Math.max(group.width, Math.round(maxW + PAD * 2));
+      nextGroupHeight = Math.max(group.height, Math.round(totalH + PAD * 2));
+      break;
+    }
+
+    case "arrangeGrid": {
+      const sorted = [...children].sort(
+        (a, b) => Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x
+      );
+      const cols = Math.max(1, Math.ceil(Math.sqrt(sorted.length)));
+      const rows = Math.ceil(sorted.length / cols);
+      const colWidths = Array.from({ length: cols }, () => 0);
+      const rowHeights = Array.from({ length: rows }, () => 0);
+
+      sorted.forEach((c, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        colWidths[col] = Math.max(colWidths[col], c.width);
+        rowHeights[row] = Math.max(rowHeights[row], c.height);
+      });
+
+      const colStarts: number[] = [];
+      let cx = innerX;
+      for (let col = 0; col < cols; col++) {
+        colStarts.push(cx);
+        cx += colWidths[col] + GAP;
+      }
+
+      const rowStarts: number[] = [];
+      let cy = innerY;
+      for (let row = 0; row < rows; row++) {
+        rowStarts.push(cy);
+        cy += rowHeights[row] + GAP;
+      }
+
+      sorted.forEach((c, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        updates.set(c.id, {
+          x: Math.round(colStarts[col] + (colWidths[col] - c.width) / 2),
+          y: Math.round(rowStarts[row] + (rowHeights[row] - c.height) / 2),
+        });
+      });
+
+      const totalW = cx - GAP - innerX;
+      const totalH = cy - GAP - innerY;
+      nextGroupWidth = Math.max(group.width, Math.round(totalW + PAD * 2));
+      nextGroupHeight = Math.max(group.height, Math.round(totalH + PAD * 2));
+      break;
+    }
+
+    case "distributeHorizontal": {
+      if (children.length < 2) return allNodes;
+      const sorted = [...children].sort((a, b) => a.x - b.x || a.y - b.y);
+      const sumW = sorted.reduce((acc, c) => acc + c.width, 0);
+      if (sorted.length === 2) {
+        const gap = Math.max(GAP, (innerW - sumW) / 3);
+        updates.set(sorted[0].id, { x: Math.round(innerX + gap) });
+        updates.set(sorted[1].id, { x: Math.round(innerX + gap * 2 + sorted[0].width) });
+      } else {
+        const first = sorted[0];
+        const last = sorted[sorted.length - 1];
+        const span = Math.max(sumW, last.x + last.width - first.x);
+        const gap = (span - sumW) / (sorted.length - 1);
+        let cursorX = first.x;
+        for (const c of sorted) {
+          updates.set(c.id, { x: Math.round(cursorX) });
+          cursorX += c.width + gap;
+        }
+      }
+      break;
+    }
+
+    case "distributeVertical": {
+      if (children.length < 2) return allNodes;
+      const sorted = [...children].sort((a, b) => a.y - b.y || a.x - b.x);
+      const sumH = sorted.reduce((acc, c) => acc + c.height, 0);
+      if (sorted.length === 2) {
+        const gap = Math.max(GAP, (innerH - sumH) / 3);
+        updates.set(sorted[0].id, { y: Math.round(innerY + gap) });
+        updates.set(sorted[1].id, { y: Math.round(innerY + gap * 2 + sorted[0].height) });
+      } else {
+        const first = sorted[0];
+        const last = sorted[sorted.length - 1];
+        const span = Math.max(sumH, last.y + last.height - first.y);
+        const gap = (span - sumH) / (sorted.length - 1);
+        let cursorY = first.y;
+        for (const c of sorted) {
+          updates.set(c.id, { y: Math.round(cursorY) });
+          cursorY += c.height + gap;
+        }
+      }
+      break;
+    }
+
+    case "justifyHorizontally":
+      for (const c of children) {
+        updates.set(c.id, { x: Math.round(innerX), width: Math.round(innerW) });
+      }
+      break;
+
+    case "justifyVertically":
+      for (const c of children) {
+        updates.set(c.id, { y: Math.round(innerY), height: Math.round(innerH) });
+      }
+      break;
+  }
+
+  return allNodes.map((n) => {
+    if (n.id === group.id && (nextGroupWidth !== group.width || nextGroupHeight !== group.height)) {
+      return { ...n, width: nextGroupWidth, height: nextGroupHeight } as CanvasNode;
+    }
+    const patch = updates.get(n.id);
+    return patch ? ({ ...n, ...patch } as CanvasNode) : n;
+  });
+}
+
 export function findNodesInsideGroup(group: CanvasNode, allNodes: CanvasNode[]): CanvasNode[] {
   if (group.type !== "group") return [];
   return allNodes.filter((n) => {
@@ -529,40 +778,728 @@ export function computeSnapPosition(
   };
 }
 
+export type StrokeHandleName = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotate";
+
+export interface StrokeSelectionFrame {
+  box: CanvasRect;
+  center: CanvasPoint;
+  rotation: number;
+  stemStart: CanvasPoint;
+  handles: Record<StrokeHandleName, CanvasPoint>;
+}
+
 /**
- * Hit-tests a freehand stroke against a world coordinate point (used by stroke eraser).
+ * Rotates a 2D point around `center` by `deg` degrees clockwise (screen coordinates).
+ */
+export function rotatePoint(pt: CanvasPoint, center: CanvasPoint, deg: number): CanvasPoint {
+  if (Math.abs(deg) < 0.001) return { x: pt.x, y: pt.y };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = pt.x - center.x;
+  const dy = pt.y - center.y;
+  return {
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
+  };
+}
+
+function pointToSegmentDistSq(pt: CanvasPoint, a: CanvasPoint, b: CanvasPoint): number {
+  const segDx = b.x - a.x;
+  const segDy = b.y - a.y;
+  const lenSq = segDx * segDx + segDy * segDy;
+  let t = 0;
+  if (lenSq > 0) {
+    t = Math.max(0, Math.min(1, ((pt.x - a.x) * segDx + (pt.y - a.y) * segDy) / lenSq));
+  }
+  const projX = a.x + t * segDx;
+  const projY = a.y + t * segDy;
+  const dx = pt.x - projX;
+  const dy = pt.y - projY;
+  return dx * dx + dy * dy;
+}
+
+/**
+ * Computes the unrotated local bounding box of a freehand stroke or vector shape.
+ */
+export function getStrokeLocalBounds(stroke: CanvasStroke): CanvasRect | null {
+  const pts = stroke.points;
+  if (pts.length === 0) return null;
+  if ((stroke.tool === "rectangle" || stroke.tool === "circle") && pts.length >= 2) {
+    const x = Math.min(pts[0].x, pts[1].x);
+    const y = Math.min(pts[0].y, pts[1].y);
+    const w = Math.abs(pts[1].x - pts[0].x);
+    const h = Math.abs(pts[1].y - pts[0].y);
+    return { x, y, width: Math.max(2, w), height: Math.max(2, h) };
+  }
+  let minX = pts[0].x;
+  let maxX = pts[0].x;
+  let minY = pts[0].y;
+  let maxY = pts[0].y;
+  for (let i = 1; i < pts.length; i++) {
+    const pt = pts[i];
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+  const pad = Math.max(3, stroke.width / 2);
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: Math.max(pad * 2, maxX - minX + pad * 2),
+    height: Math.max(pad * 2, maxY - minY + pad * 2),
+  };
+}
+
+/**
+ * Computes the world-space axis-aligned bounding box of a stroke (accounting for rotation).
+ */
+export function getStrokeBounds(stroke: CanvasStroke): CanvasRect | null {
+  const local = getStrokeLocalBounds(stroke);
+  if (!local) return null;
+  const rot = stroke.rotation || 0;
+  if (Math.abs(rot) < 0.01) return local;
+  const center = { x: local.x + local.width / 2, y: local.y + local.height / 2 };
+  const corners = [
+    rotatePoint({ x: local.x, y: local.y }, center, rot),
+    rotatePoint({ x: local.x + local.width, y: local.y }, center, rot),
+    rotatePoint({ x: local.x + local.width, y: local.y + local.height }, center, rot),
+    rotatePoint({ x: local.x, y: local.y + local.height }, center, rot),
+  ];
+  let minX = corners[0].x;
+  let maxX = corners[0].x;
+  let minY = corners[0].y;
+  let maxY = corners[0].y;
+  for (let i = 1; i < corners.length; i++) {
+    if (corners[i].x < minX) minX = corners[i].x;
+    if (corners[i].x > maxX) maxX = corners[i].x;
+    if (corners[i].y < minY) minY = corners[i].y;
+    if (corners[i].y > maxY) maxY = corners[i].y;
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(2, maxX - minX),
+    height: Math.max(2, maxY - minY),
+  };
+}
+
+/**
+ * Computes the snug selection frame, 8 resize handles, and top rotation handle
+ * matching PDF Editor's selection frame (`g = 2`, stem `14px`).
+ */
+export function getStrokeSelectionFrame(
+  stroke: CanvasStroke,
+  zoom: number
+): StrokeSelectionFrame | null {
+  const local = getStrokeLocalBounds(stroke);
+  if (!local) return null;
+  const safeZoom = Math.max(0.15, zoom);
+  const pad = 4 / safeZoom;
+  const box: CanvasRect = {
+    x: local.x - pad,
+    y: local.y - pad,
+    width: local.width + pad * 2,
+    height: local.height + pad * 2,
+  };
+  const center: CanvasPoint = {
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+  };
+  const rotation = stroke.rotation || 0;
+  const stemLen = 16 / safeZoom;
+  const localHandles: Record<StrokeHandleName, CanvasPoint> = {
+    nw: { x: box.x, y: box.y },
+    n: { x: box.x + box.width / 2, y: box.y },
+    ne: { x: box.x + box.width, y: box.y },
+    e: { x: box.x + box.width, y: box.y + box.height / 2 },
+    se: { x: box.x + box.width, y: box.y + box.height },
+    s: { x: box.x + box.width / 2, y: box.y + box.height },
+    sw: { x: box.x, y: box.y + box.height },
+    w: { x: box.x, y: box.y + box.height / 2 },
+    rotate: { x: box.x + box.width / 2, y: box.y - stemLen },
+  };
+  const handles = {} as Record<StrokeHandleName, CanvasPoint>;
+  (Object.keys(localHandles) as StrokeHandleName[]).forEach((name) => {
+    handles[name] = rotatePoint(localHandles[name], center, rotation);
+  });
+  return {
+    box,
+    center,
+    rotation,
+    stemStart: rotatePoint(localHandles.n, center, rotation),
+    handles,
+  };
+}
+
+/**
+ * Applies subtle magnetic angle snapping around cardinal (0/90/180/270°) and diagonal
+ * (45/135/225/315°) angles during free rotation, or strict 15° snapping while holding Shift.
+ */
+export function snapRotationAngle(angleDeg: number, shiftKey: boolean): number {
+  if (shiftKey) {
+    return Math.round(angleDeg / 15) * 15;
+  }
+  const nearest45 = Math.round(angleDeg / 45) * 45;
+  const isCardinal = ((nearest45 % 90) + 90) % 90 === 0;
+  const threshold = isCardinal ? 4.5 : 3;
+  if (Math.abs(angleDeg - nearest45) <= threshold) {
+    return nearest45;
+  }
+  return angleDeg;
+}
+
+/**
+ * Hit-tests the 8 resize handles and Figma-style outer-corner rotation zones of a selected stroke.
+ * Directly over a corner handle triggers resize; slightly outside a corner triggers rotate.
+ */
+export function hitTestStrokeHandle(
+  stroke: CanvasStroke,
+  worldPt: CanvasPoint,
+  zoom: number
+): StrokeHandleName | null {
+  const frame = getStrokeSelectionFrame(stroke, zoom);
+  if (!frame) return null;
+  const safeZoom = Math.max(0.15, zoom);
+  const r = 7 / safeZoom;
+  const rSq = r * r;
+  const resizeOrder: Exclude<StrokeHandleName, "rotate">[] = [
+    "nw",
+    "ne",
+    "se",
+    "sw",
+    "n",
+    "e",
+    "s",
+    "w",
+  ];
+  for (const name of resizeOrder) {
+    const pt = frame.handles[name];
+    const dx = worldPt.x - pt.x;
+    const dy = worldPt.y - pt.y;
+    if (dx * dx + dy * dy <= rSq) {
+      return name;
+    }
+  }
+
+  // Figma-style outer-corner rotate zones (slightly outside the 4 corners)
+  const localPt = rotatePoint(worldPt, frame.center, -frame.rotation);
+  const { box } = frame;
+  const isOutsideBox =
+    localPt.x < box.x ||
+    localPt.x > box.x + box.width ||
+    localPt.y < box.y ||
+    localPt.y > box.y + box.height;
+  if (isOutsideBox) {
+    const rotOuterR = 22 / safeZoom;
+    const rotOuterRSq = rotOuterR * rotOuterR;
+    const corners: CanvasPoint[] = [
+      { x: box.x, y: box.y },
+      { x: box.x + box.width, y: box.y },
+      { x: box.x + box.width, y: box.y + box.height },
+      { x: box.x, y: box.y + box.height },
+    ];
+    for (const c of corners) {
+      const dx = localPt.x - c.x;
+      const dy = localPt.y - c.y;
+      if (dx * dx + dy * dy <= rotOuterRSq) {
+        return "rotate";
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether a world point falls inside a selected stroke's (possibly rotated) selection box.
+ */
+export function isPointInStrokeSelectionBox(
+  stroke: CanvasStroke,
+  worldPt: CanvasPoint,
+  zoom: number
+): boolean {
+  const frame = getStrokeSelectionFrame(stroke, zoom);
+  if (!frame) return false;
+  const localPt = rotatePoint(worldPt, frame.center, -frame.rotation);
+  const margin = 4 / Math.max(0.15, zoom);
+  return (
+    localPt.x >= frame.box.x - margin &&
+    localPt.x <= frame.box.x + frame.box.width + margin &&
+    localPt.y >= frame.box.y - margin &&
+    localPt.y <= frame.box.y + frame.box.height + margin
+  );
+}
+
+/**
+ * Returns a translated copy of a freehand stroke shifted by `(dx, dy)` in world coordinates.
+ */
+export function translateStroke(stroke: CanvasStroke, dx: number, dy: number): CanvasStroke {
+  return {
+    ...stroke,
+    points: stroke.points.map((pt) => ({
+      ...pt,
+      x: Math.round((pt.x + dx) * 100) / 100,
+      y: Math.round((pt.y + dy) * 100) / 100,
+    })),
+  };
+}
+
+/**
+ * Resizes a stroke or drawn shape from one of the 8 selection handles, matching PDF Editor's
+ * axis-aware edge stretching (`n`/`s`/`e`/`w`) and proportional corner scaling (`nw`/`ne`/`se`/`sw`).
+ */
+export function scaleStrokeFromHandle(
+  initialStroke: CanvasStroke,
+  handle: Exclude<StrokeHandleName, "rotate">,
+  startWorld: CanvasPoint,
+  currentWorld: CanvasPoint
+): CanvasStroke {
+  const local = getStrokeLocalBounds(initialStroke);
+  if (!local) return initialStroke;
+  const rot = initialStroke.rotation || 0;
+  const center = { x: local.x + local.width / 2, y: local.y + local.height / 2 };
+
+  const startLocal = rotatePoint(startWorld, center, -rot);
+  const currLocal = rotatePoint(currentWorld, center, -rot);
+
+  let anchorLocal: CanvasPoint;
+  switch (handle) {
+    case "nw":
+      anchorLocal = { x: local.x + local.width, y: local.y + local.height };
+      break;
+    case "n":
+      anchorLocal = { x: center.x, y: local.y + local.height };
+      break;
+    case "ne":
+      anchorLocal = { x: local.x, y: local.y + local.height };
+      break;
+    case "w":
+      anchorLocal = { x: local.x + local.width, y: center.y };
+      break;
+    case "e":
+      anchorLocal = { x: local.x, y: center.y };
+      break;
+    case "sw":
+      anchorLocal = { x: local.x + local.width, y: local.y };
+      break;
+    case "s":
+      anchorLocal = { x: center.x, y: local.y };
+      break;
+    case "se":
+      anchorLocal = { x: local.x, y: local.y };
+      break;
+  }
+
+  let sx = 1;
+  let sy = 1;
+  if (handle === "e" || handle === "w") {
+    const baseW = Math.max(4, Math.abs(startLocal.x - anchorLocal.x));
+    const curW = Math.max(4, Math.abs(currLocal.x - anchorLocal.x));
+    sx = Math.min(20, Math.max(0.08, curW / baseW));
+  } else if (handle === "n" || handle === "s") {
+    const baseH = Math.max(4, Math.abs(startLocal.y - anchorLocal.y));
+    const curH = Math.max(4, Math.abs(currLocal.y - anchorLocal.y));
+    sy = Math.min(20, Math.max(0.08, curH / baseH));
+  } else {
+    const baseD = Math.max(4, Math.hypot(startLocal.x - anchorLocal.x, startLocal.y - anchorLocal.y));
+    const curD = Math.max(4, Math.hypot(currLocal.x - anchorLocal.x, currLocal.y - anchorLocal.y));
+    const uniform = Math.min(20, Math.max(0.08, curD / baseD));
+    sx = uniform;
+    sy = uniform;
+  }
+
+  if (Math.abs(rot) < 0.01) {
+    return {
+      ...initialStroke,
+      points: initialStroke.points.map((pt) => ({
+        ...pt,
+        x: Math.round((anchorLocal.x + (pt.x - anchorLocal.x) * sx) * 100) / 100,
+        y: Math.round((anchorLocal.y + (pt.y - anchorLocal.y) * sy) * 100) / 100,
+      })),
+    };
+  }
+
+  // For rotated rectangle/circle, keep the anchor point pinned in world space
+  const anchorWorldBefore = rotatePoint(anchorLocal, center, rot);
+  const scaledLocalPts = initialStroke.points.map((pt) => ({
+    ...pt,
+    x: anchorLocal.x + (pt.x - anchorLocal.x) * sx,
+    y: anchorLocal.y + (pt.y - anchorLocal.y) * sy,
+  }));
+  const newMinX = Math.min(...scaledLocalPts.map((p) => p.x));
+  const newMaxX = Math.max(...scaledLocalPts.map((p) => p.x));
+  const newMinY = Math.min(...scaledLocalPts.map((p) => p.y));
+  const newMaxY = Math.max(...scaledLocalPts.map((p) => p.y));
+  const newCenter = { x: (newMinX + newMaxX) / 2, y: (newMinY + newMaxY) / 2 };
+  const anchorWorldAfter = rotatePoint(anchorLocal, newCenter, rot);
+  const shiftX = anchorWorldBefore.x - anchorWorldAfter.x;
+  const shiftY = anchorWorldBefore.y - anchorWorldAfter.y;
+
+  return {
+    ...initialStroke,
+    points: scaledLocalPts.map((pt) => ({
+      ...pt,
+      x: Math.round((pt.x + shiftX) * 100) / 100,
+      y: Math.round((pt.y + shiftY) * 100) / 100,
+    })),
+  };
+}
+
+/**
+ * Rotates a stroke or vector shape around `center` by `deltaDeg` degrees.
+ * Stores `rotation` on the stroke so the selection frame and 8 resize handles rotate
+ * smoothly together with the stroke across all tools (pen, highlighter, line, arrow, shapes).
+ */
+export function rotateStrokeByDelta(
+  initialStroke: CanvasStroke,
+  _center: CanvasPoint,
+  deltaDeg: number
+): CanvasStroke {
+  const nextRot = ((((initialStroke.rotation || 0) + deltaDeg) % 360) + 360) % 360;
+  return {
+    ...initialStroke,
+    rotation: Math.round(nextRot * 100) / 100,
+  };
+}
+
+/**
+ * Constrains end point while holding Shift, matching PDF Editor's exact constraints:
+ * - rectangle / circle: equal width & height (square / circle)
+ * - highlighter: horizontal or vertical snap
+ * - pen / line / arrow: 45° angle increments
+ */
+export function constrainDrawPoint(
+  start: CanvasPoint,
+  current: CanvasPoint,
+  tool: CanvasStrokeTool,
+  isShift: boolean
+): CanvasPoint {
+  if (!isShift) return current;
+  const dx = current.x - start.x;
+  const dy = current.y - start.y;
+  if (tool === "rectangle" || tool === "circle") {
+    const size = Math.max(Math.abs(dx), Math.abs(dy));
+    return {
+      x: start.x + (dx >= 0 ? size : -size),
+      y: start.y + (dy >= 0 ? size : -size),
+    };
+  }
+  if (tool === "highlighter") {
+    return Math.abs(dx) >= Math.abs(dy)
+      ? { x: current.x, y: start.y }
+      : { x: start.x, y: current.y };
+  }
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.001) return current;
+  const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x: Math.round((start.x + Math.cos(snappedAngle) * dist) * 100) / 100,
+    y: Math.round((start.y + Math.sin(snappedAngle) * dist) * 100) / 100,
+  };
+}
+
+/**
+ * Computes arrowhead wing endpoints for a vector arrow, matching PDF Editor proportions.
+ */
+export function computeArrowHeadPoints(
+  start: CanvasPoint,
+  end: CanvasPoint,
+  strokeWidth: number
+): { wing1: CanvasPoint; wing2: CanvasPoint } | null {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 2) return null;
+  const headLen = Math.min(Math.max(10, strokeWidth * 3.5), dist * 0.65);
+  const ang = Math.atan2(dy, dx);
+  const wa = Math.PI / 6.5;
+  return {
+    wing1: {
+      x: end.x - headLen * Math.cos(ang - wa),
+      y: end.y - headLen * Math.sin(ang - wa),
+    },
+    wing2: {
+      x: end.x - headLen * Math.cos(ang + wa),
+      y: end.y - headLen * Math.sin(ang + wa),
+    },
+  };
+}
+
+/**
+ * Hit-tests a freehand stroke or drawn vector shape against a world coordinate point
+ * (used by selection & eraser).
  */
 export function hitTestStroke(stroke: CanvasStroke, point: CanvasPoint, tolerance = 10): boolean {
-  const r = tolerance + stroke.width / 2;
-  const rSq = r * r;
   const pts = stroke.points;
   if (pts.length === 0) return false;
+
+  if ((stroke.tool === "rectangle" || stroke.tool === "circle") && pts.length >= 2) {
+    const local = getStrokeLocalBounds(stroke);
+    if (!local) return false;
+    const center = { x: local.x + local.width / 2, y: local.y + local.height / 2 };
+    const testPt = rotatePoint(point, center, -(stroke.rotation || 0));
+    const edgeTol = tolerance + (stroke.noStroke ? 0 : stroke.width / 2);
+    const hasFill = Boolean(stroke.fillColor && stroke.fillColor !== "none");
+
+    if (stroke.tool === "rectangle") {
+      if (
+        hasFill &&
+        testPt.x >= local.x - edgeTol &&
+        testPt.x <= local.x + local.width + edgeTol &&
+        testPt.y >= local.y - edgeTol &&
+        testPt.y <= local.y + local.height + edgeTol
+      ) {
+        return true;
+      }
+      const tl = { x: local.x, y: local.y };
+      const tr = { x: local.x + local.width, y: local.y };
+      const br = { x: local.x + local.width, y: local.y + local.height };
+      const bl = { x: local.x, y: local.y + local.height };
+      const rSq = edgeTol * edgeTol;
+      return (
+        pointToSegmentDistSq(testPt, tl, tr) <= rSq ||
+        pointToSegmentDistSq(testPt, tr, br) <= rSq ||
+        pointToSegmentDistSq(testPt, br, bl) <= rSq ||
+        pointToSegmentDistSq(testPt, bl, tl) <= rSq
+      );
+    }
+
+    // Ellipse hit test
+    const rx = Math.max(1, local.width / 2);
+    const ry = Math.max(1, local.height / 2);
+    const nx = (testPt.x - center.x) / (rx + edgeTol);
+    const ny = (testPt.y - center.y) / (ry + edgeTol);
+    const outer = nx * nx + ny * ny;
+    if (outer > 1) return false;
+    if (hasFill) return true;
+    const innerRx = Math.max(0.5, rx - edgeTol);
+    const innerRy = Math.max(0.5, ry - edgeTol);
+    if (rx <= edgeTol || ry <= edgeTol) return true;
+    const inx = (testPt.x - center.x) / innerRx;
+    const iny = (testPt.y - center.y) / innerRy;
+    return inx * inx + iny * iny >= 1;
+  }
+
+  let testPoint = point;
+  const strokeRot = stroke.rotation || 0;
+  if (Math.abs(strokeRot) > 0.01) {
+    const local = getStrokeLocalBounds(stroke);
+    if (local) {
+      const center = { x: local.x + local.width / 2, y: local.y + local.height / 2 };
+      testPoint = rotatePoint(point, center, -strokeRot);
+    }
+  }
+
+  const r = tolerance + stroke.width / 2;
+  const rSq = r * r;
   if (pts.length === 1) {
-    const dx = point.x - pts[0].x;
-    const dy = point.y - pts[0].y;
+    const dx = testPoint.x - pts[0].x;
+    const dy = testPoint.y - pts[0].y;
     return dx * dx + dy * dy <= rSq;
+  }
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (pointToSegmentDistSq(testPoint, pts[i], pts[i + 1]) <= rSq) {
+      return true;
+    }
+  }
+
+  if (stroke.tool === "arrow" && pts.length >= 2) {
+    const head = computeArrowHeadPoints(pts[0], pts[pts.length - 1], stroke.width);
+    if (head) {
+      const tip = pts[pts.length - 1];
+      if (
+        pointToSegmentDistSq(testPoint, head.wing1, tip) <= rSq ||
+        pointToSegmentDistSq(testPoint, head.wing2, tip) <= rSq
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Partial-path splitting eraser matching PDF Editor's eraser behavior:
+ * - For `pen` / `highlighter`: clips out ONLY the portions touched by the eraser capsule
+ *   `(segA -> segB, radius)` and splits remaining untouched sections into separate strokes.
+ * - For vector shapes (`rectangle` / `circle` / `line` / `arrow`): removes the shape when hit.
+ * Returns `[stroke]` (same reference) when untouched so callers can skip commits cleanly.
+ */
+export function eraseStrokeByCapsule(
+  stroke: CanvasStroke,
+  segA: CanvasPoint,
+  segB: CanvasPoint,
+  radius: number
+): CanvasStroke[] {
+  const pts = stroke.points;
+  if (pts.length === 0) return [];
+
+  // Broadphase AABB check for fast rejection
+  const bounds = getStrokeBounds(stroke);
+  if (bounds) {
+    const pad = radius + stroke.width / 2 + 2;
+    const minEx = Math.min(segA.x, segB.x) - pad;
+    const maxEx = Math.max(segA.x, segB.x) + pad;
+    const minEy = Math.min(segA.y, segB.y) - pad;
+    const maxEy = Math.max(segA.y, segB.y) + pad;
+    if (
+      bounds.x + bounds.width < minEx ||
+      bounds.x > maxEx ||
+      bounds.y + bounds.height < minEy ||
+      bounds.y > maxEy
+    ) {
+      return [stroke];
+    }
+  }
+
+  // Vector shapes erase as whole objects when intersected (exact PDF Editor behavior)
+  if (
+    stroke.tool === "rectangle" ||
+    stroke.tool === "circle" ||
+    stroke.tool === "line" ||
+    stroke.tool === "arrow"
+  ) {
+    const capsuleLen = Math.hypot(segB.x - segA.x, segB.y - segA.y);
+    const steps = Math.max(1, Math.ceil(capsuleLen / Math.max(4, radius * 0.5)));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const sample = { x: segA.x + (segB.x - segA.x) * t, y: segA.y + (segB.y - segA.y) * t };
+      if (hitTestStroke(stroke, sample, radius)) {
+        return [];
+      }
+    }
+    return [stroke];
+  }
+
+  const strokeRot = stroke.rotation || 0;
+  const hasRot = Math.abs(strokeRot) > 0.01;
+  const localForRot = hasRot ? getStrokeLocalBounds(stroke) : null;
+  const rotCenter = localForRot
+    ? { x: localForRot.x + localForRot.width / 2, y: localForRot.y + localForRot.height / 2 }
+    : null;
+  const localSegA = rotCenter ? rotatePoint(segA, rotCenter, -strokeRot) : segA;
+  const localSegB = rotCenter ? rotatePoint(segB, rotCenter, -strokeRot) : segB;
+
+  const eraseR = radius + stroke.width * 0.35;
+  const eraseRSq = eraseR * eraseR;
+  const isPointErased = (pt: CanvasPoint) => pointToSegmentDistSq(pt, localSegA, localSegB) <= eraseRSq;
+
+  if (pts.length === 1) {
+    return pointToSegmentDistSq(pts[0], localSegA, localSegB) <= (radius + stroke.width / 2) ** 2
+      ? []
+      : [stroke];
+  }
+
+  // Sample each polyline segment finely enough that thin eraser sweeps cleanly split long lines
+  const stepLen = Math.max(1.5, Math.min(4, radius * 0.35));
+  let anyErased = false;
+  const pieces: CanvasPoint[][] = [];
+  let currentPiece: CanvasPoint[] = [];
+
+  const pushPoint = (pt: CanvasPoint) => {
+    const prev = currentPiece[currentPiece.length - 1];
+    if (!prev || (prev.x - pt.x) ** 2 + (prev.y - pt.y) ** 2 >= 0.25) {
+      currentPiece.push({
+        x: Math.round(pt.x * 100) / 100,
+        y: Math.round(pt.y * 100) / 100,
+        ...(pt.p !== undefined ? { p: pt.p } : {}),
+      });
+    }
+  };
+
+  const refineBoundary = (
+    a: CanvasPoint,
+    b: CanvasPoint,
+    aErased: boolean
+  ): CanvasPoint => {
+    let lo = 0;
+    let hi = 1;
+    for (let iter = 0; iter < 6; iter++) {
+      const mid = (lo + hi) / 2;
+      const midPt = { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid };
+      if (isPointErased(midPt) === aErased) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const t = aErased ? hi : lo;
+    return {
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+      p: a.p !== undefined && b.p !== undefined ? a.p + (b.p - a.p) * t : a.p ?? b.p,
+    };
+  };
+
+  let prevPt = pts[0];
+  let prevErased = isPointErased(prevPt);
+  if (prevErased) {
+    anyErased = true;
+  } else {
+    pushPoint(prevPt);
   }
 
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
-    const segDx = b.x - a.x;
-    const segDy = b.y - a.y;
-    const lenSq = segDx * segDx + segDy * segDy;
-    let t = 0;
-    if (lenSq > 0) {
-      t = Math.max(0, Math.min(1, ((point.x - a.x) * segDx + (point.y - a.y) * segDy) / lenSq));
-    }
-    const projX = a.x + t * segDx;
-    const projY = a.y + t * segDy;
-    const dx = point.x - projX;
-    const dy = point.y - projY;
-    if (dx * dx + dy * dy <= rSq) {
-      return true;
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    const subSteps = Math.max(1, Math.ceil(segLen / stepLen));
+
+    for (let s = 1; s <= subSteps; s++) {
+      const t = s / subSteps;
+      const sample: CanvasPoint = {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        p: a.p !== undefined && b.p !== undefined ? a.p + (b.p - a.p) * t : a.p ?? b.p,
+      };
+      const erased = isPointErased(sample);
+      if (erased) anyErased = true;
+
+      if (!prevErased && !erased) {
+        if (s === subSteps) pushPoint(b);
+      } else if (!prevErased && erased) {
+        const cutPt = refineBoundary(prevPt, sample, false);
+        pushPoint(cutPt);
+        if (currentPiece.length >= 2) {
+          pieces.push(currentPiece);
+        }
+        currentPiece = [];
+      } else if (prevErased && !erased) {
+        const resumePt = refineBoundary(prevPt, sample, true);
+        pushPoint(resumePt);
+        if (s === subSteps) pushPoint(b);
+      }
+
+      prevPt = sample;
+      prevErased = erased;
     }
   }
 
-  return false;
+  if (currentPiece.length >= 2) {
+    pieces.push(currentPiece);
+  }
+
+  if (!anyErased) return [stroke];
+
+  return pieces.map((piecePoints, idx) => ({
+    ...stroke,
+    id: idx === 0 ? stroke.id : `${stroke.id}-s${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    rotation: rotCenter ? undefined : stroke.rotation,
+    points: rotCenter
+      ? piecePoints.map((pt) => {
+          const rotated = rotatePoint(pt, rotCenter, strokeRot);
+          return {
+            ...pt,
+            x: Math.round(rotated.x * 100) / 100,
+            y: Math.round(rotated.y * 100) / 100,
+          };
+        })
+      : piecePoints,
+  }));
 }
 
 const TARGET_MIN_WEB_WIDTH_PX = 500;

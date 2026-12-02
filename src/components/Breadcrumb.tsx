@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { ChevronRight, ChevronDown, Home, Folder, FolderOpen, FileText, FileImage, FileCode, File, FolderArchive, CheckCircle2, Share2, Bell, History, MoreHorizontal, MoreVertical, Cloud, Globe, ArrowDown, Star } from "lucide-react";
+import { ChevronRight, ChevronDown, Home, Folder, FolderOpen, FileText, FileImage, FileCode, File, FolderArchive, CheckCircle2, Share2, Bell, History, MoreHorizontal, MoreVertical, Cloud, Globe, Star } from "lucide-react";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettings } from "@/hooks/useAppSettings";
@@ -7,6 +7,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { getToolbarIcon, renderCustomIcon, IconPack } from "@/lib/iconPacks";
 import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
 import lunoLogo from "@/assets/luno-logo.png";
 import {
   DropdownMenu,
@@ -40,27 +41,6 @@ interface TreeNode {
 
 function NoteIcon({ note, active = false }: { note: Note; active?: boolean }) {
   return <SharedNoteIcon note={note} className="h-3.5 w-3.5" active={active} />;
-}
-
-function MarkdownIndicator({ active, className = "" }: { active: boolean; className?: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className={`flex shrink-0 items-center justify-end gap-[1px] text-[10px] font-bold leading-none select-none cursor-default ${
-            active ? "text-primary opacity-90" : "text-muted-foreground/70"
-          } ${className}`}
-          aria-label="Markdown"
-        >
-          <span>M</span>
-          <ArrowDown className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="text-xs">
-        Markdown
-      </TooltipContent>
-    </Tooltip>
-  );
 }
 
 function getFileIcon(fileName?: string, fileType?: Note["fileType"], active = false, pack: IconPack = "lucide") {
@@ -164,9 +144,6 @@ function BreadcrumbTreeView({
   const renderNoteItem = (note: Note, depth: number) => {
     const fileName = getNoteDisplayName(note, settings.showFileExtensions !== false, t("editor.untitled"));
     const isActive = activeNoteId === note.id;
-    const isMarkdownNote = note.fileName
-      ? note.fileName.endsWith(".md") || note.fileName.endsWith(".markdown")
-      : false;
 
     return (
       <button
@@ -176,8 +153,8 @@ function BreadcrumbTreeView({
           onSelectNote?.(note.id);
         }}
         className={`relative flex w-full items-center gap-1.5 px-3 ${
-          settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13px]"
-        } text-left transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none cursor-pointer ${
+          settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
+        } text-left transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none cursor-pointer ${
           isActive
             ? "bg-sidebar-accent text-foreground font-semibold"
             : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
@@ -195,7 +172,7 @@ function BreadcrumbTreeView({
         <NoteIcon note={note} active={isActive} />
         <span className={`truncate flex-1 ${isActive ? "font-semibold text-primary" : "font-normal"}`}>{fileName}</span>
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          {isMarkdownNote && <MarkdownIndicator active={isActive} />}
+          <NoteFormatIndicator note={note} active={isActive} tooltipSide="bottom" />
           {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
         </div>
       </button>
@@ -222,8 +199,8 @@ function BreadcrumbTreeView({
             toggleFolder(node.path);
           }}
           className={`relative flex w-full items-center gap-1.5 px-3 ${
-            settings.sidebarDensity === "compact" ? "py-1 text-[12.5px]" : "py-1.5 text-[13.5px]"
-          } font-medium text-left transition-colors rounded-lg outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 select-none cursor-pointer text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
+            settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"
+          } font-medium text-left transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none cursor-pointer text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/40`}
           style={{ paddingLeft: `${12 + depth * 14}px` }}
         >
           {settings.showGuideLines && Array.from({ length: depth }).map((_, i) => (
@@ -245,7 +222,7 @@ function BreadcrumbTreeView({
           )}
           <span className="truncate flex-1 text-left font-semibold text-foreground/90">{node.name}</span>
           {hasContent && (
-            <span className="ml-auto shrink-0 text-[10px] opacity-50">{totalCount}</span>
+            <span className="ml-auto shrink-0 text-[10px] opacity-75">{totalCount}</span>
           )}
         </button>
         {isOpen && (
@@ -264,7 +241,7 @@ function BreadcrumbTreeView({
 
   if (isEmpty) {
     return (
-      <div className="px-3 py-2 text-xs text-muted-foreground opacity-70 italic select-none">
+      <div className="flex items-center justify-center px-3 py-4 text-center text-xs text-muted-foreground opacity-85 select-none">
         {t("sidebar.noNotes")}
       </div>
     );
@@ -305,7 +282,10 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
   const isSplitPane = paneId !== "main";
 
   return (
-    <div className="flex items-center justify-between bg-background px-3.5 h-[34px] text-[12px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40">
+    <div
+      data-breadcrumb="true"
+      className="flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40"
+    >
       <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden py-0.5">
         {isSplitPane ? (
           <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none flex items-center gap-1.5">
@@ -328,7 +308,8 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors outline-none shrink-0"
+                        aria-label={rootFolderName || t("rightPanel.root")}
+                        className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
                       >
                         {settings.showFileIcons !== false && (
                           isCloudWorkspace || rootFolderName === "Google Drive" ? (
@@ -344,7 +325,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                       </button>
                     </DropdownMenuTrigger>
                   </TooltipTrigger>
-                  <TooltipContent>{rootFolderName || "Root Folder"}</TooltipContent>
+                  <TooltipContent>{rootFolderName || t("rightPanel.root")}</TooltipContent>
                 </Tooltip>
                 <DropdownMenuContent align="start" className="w-64 rounded-xl p-1.5 shadow-xl max-h-[28rem] overflow-y-auto z-[60] bg-sidebar text-sidebar-foreground border border-sidebar-border">
                   <BreadcrumbTreeView notes={notes} baseFolderPath="" activeNoteId={note?.id ?? null} onSelectNote={onSelectNote} />
@@ -355,12 +336,12 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                 const ChevRight = getToolbarIcon("chevronRight", settings.iconPack);
                 return (
                   <span key={seg.path || i} className="flex items-center gap-1 shrink-0">
-                    <ChevRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
+                    <ChevRight className="h-3.5 w-3.5 text-muted-foreground/75 shrink-0" />
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors outline-none text-muted-foreground/90 leading-none max-w-[120px] truncate"
+                          className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground/90 leading-none max-w-[120px] truncate"
                         >
                           <span className="truncate">{seg.label}</span>
                         </button>
@@ -375,7 +356,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
 
               {(() => {
                 const ChevRight = getToolbarIcon("chevronRight", settings.iconPack);
-                return <ChevRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />;
+                return <ChevRight className="h-3.5 w-3.5 text-muted-foreground/75 shrink-0" />;
               })()}
               <span className="flex items-center gap-1.5 min-w-[40px] px-0.5 leading-none shrink truncate font-semibold text-foreground">
                 <NoteIcon note={note} active={false} />
@@ -386,7 +367,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-[11.5px] pl-1">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs pl-1">
         <div id={`breadcrumb-save-status-${paneId}`} className="flex items-center gap-1.5 shrink-0" />
         <div id={`breadcrumb-editor-actions-${paneId}`} className="flex items-center gap-1.5 shrink-0" />
         {onOpenRightPanel && (
@@ -397,7 +378,8 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                 variant="ghost"
                 size="icon"
                 onClick={onOpenRightPanel}
-                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:ring-0 focus-visible:outline-none focus:outline-none"
+                aria-label={t("rightPanel.togglePanel")}
+                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
               >
                 {(() => {
                   const MoreIcon = getToolbarIcon("moreHorizontal", settings.iconPack);
@@ -448,7 +430,9 @@ function areBreadcrumbPropsEqual(prevProps: BreadcrumbProps, nextProps: Breadcru
         pNotes[i].id !== nNotes[i].id ||
         pNotes[i].fileName !== nNotes[i].fileName ||
         pNotes[i].folderPath !== nNotes[i].folderPath ||
-        pNotes[i].title !== nNotes[i].title
+        pNotes[i].title !== nNotes[i].title ||
+        pNotes[i].contentFormat !== nNotes[i].contentFormat ||
+        pNotes[i].isFavorite !== nNotes[i].isFavorite
       ) {
         return false;
       }

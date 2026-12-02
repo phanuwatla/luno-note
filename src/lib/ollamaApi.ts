@@ -1268,35 +1268,46 @@ async function requestOllamaChatStream(
   }
 }
 
-export async function runOllamaAction(
-  baseUrl: string,
-  action: AiActionType,
-  text: string,
-  lang: AppLanguage = "th",
-  configuredModel: string = "auto"
-): Promise<GeminiActionResult> {
-  const normalizedUrl = normalizeOllamaBaseUrl(baseUrl);
+async function executeOllamaSingleChat(params: {
+  baseUrl: string;
+  prompt: string;
+  lang: AppLanguage;
+  configuredModel?: string;
+  preferSmallestFast?: boolean;
+  options: Record<string, number>;
+  signal?: AbortSignal;
+}): Promise<GeminiActionResult> {
+  const normalizedUrl = normalizeOllamaBaseUrl(params.baseUrl);
   if (!normalizedUrl) {
-    throw new Error(translate(lang, "settings.ollamaInvalidUrlError"));
+    throw new Error(translate(params.lang, "settings.ollamaInvalidUrlError"));
+  }
+  if (params.signal?.aborted) {
+    throw createOllamaAbortError();
   }
 
-  const prompt = buildAiActionPrompt(action, text);
-  const targetModel = await resolveOllamaTargetModel(normalizedUrl, configuredModel, lang);
+  const targetModel = await resolveOllamaTargetModel(
+    normalizedUrl,
+    params.configuredModel || "auto",
+    params.lang,
+    Boolean(params.preferSmallestFast)
+  );
+  if (params.signal?.aborted) {
+    throw createOllamaAbortError();
+  }
 
   const res = await requestOllamaEndpoint(normalizedUrl, "/api/chat", {
     model: targetModel,
     stream: false,
     keep_alive: "15m",
-    messages: [{ role: "user", content: prompt }],
-    options: {
-      temperature: 0.3,
-      num_ctx: prompt.length <= 2400 ? 2048 : 4096,
-      num_predict: 1024,
-    },
+    messages: [{ role: "user", content: params.prompt }],
+    options: params.options,
   }, 300000);
 
+  if (params.signal?.aborted) {
+    throw createOllamaAbortError();
+  }
   if (!res.ok) {
-    throw formatOllamaError(normalizedUrl, res.status, res.error, lang, targetModel);
+    throw formatOllamaError(normalizedUrl, res.status, res.error, params.lang, targetModel);
   }
 
   const rawContent =
@@ -1308,7 +1319,7 @@ export async function runOllamaAction(
 
   const withoutThink = stripReasoningThinkBlocks(rawContent);
   if (!withoutThink) {
-    throw new Error(translate(lang, "settings.ollamaEmptyResponseError"));
+    throw new Error(translate(params.lang, "settings.ollamaEmptyResponseError"));
   }
 
   const sanitized = cleanAiOutputText(withoutThink);
@@ -1316,6 +1327,52 @@ export async function runOllamaAction(
     result: sanitized || withoutThink,
     modelUsed: targetModel,
   };
+}
+
+export async function runOllamaAction(
+  baseUrl: string,
+  action: AiActionType,
+  text: string,
+  lang: AppLanguage = "th",
+  configuredModel: string = "auto"
+): Promise<GeminiActionResult> {
+  const prompt = buildAiActionPrompt(action, text);
+  return executeOllamaSingleChat({
+    baseUrl,
+    prompt,
+    lang,
+    configuredModel,
+    options: {
+      temperature: 0.3,
+      num_ctx: prompt.length <= 2400 ? 2048 : 4096,
+      num_predict: 1024,
+    },
+  });
+}
+
+/**
+ * Generates a concise chat session title via local Ollama using the fastest available model.
+ */
+export async function runOllamaTitleGeneration(
+  baseUrl: string,
+  titlePrompt: string,
+  lang: AppLanguage = "th",
+  configuredModel: string = "auto",
+  signal?: AbortSignal
+): Promise<GeminiActionResult> {
+  return executeOllamaSingleChat({
+    baseUrl,
+    prompt: titlePrompt,
+    lang,
+    configuredModel,
+    preferSmallestFast: true,
+    options: {
+      temperature: 0.3,
+      num_ctx: 1024,
+      num_predict: 512,
+    },
+    signal,
+  });
 }
 
 export async function runOllamaChatHistory(

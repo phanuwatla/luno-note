@@ -155,7 +155,7 @@ describe("StatusZoomControl", () => {
       </AppSettingsProvider>
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Privacy|ความเป็นส่วนตัว/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Privacy|ความเป็นส่วนตัว/i }));
 
     const trigger = screen.getByTestId("status-zoom-trigger");
     expect(trigger).toHaveTextContent("100%");

@@ -297,7 +297,7 @@ output {
 .toolbar .delete-btn.svelte-fwvfpg:hover:not(:disabled) {
   background: var(--luno-destructive) !important;
   border-color: var(--luno-destructive) !important;
-  color: #ffffff !important;
+  color: var(--luno-destructive-foreground, #ffffff) !important;
 }
 
 /* ==========================================================================
@@ -472,7 +472,7 @@ aside.outline-panel {
 .thumbnail-container.svelte-w5ul4i:focus-visible {
   outline: none !important;
   border-color: var(--luno-primary) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--luno-primary) 20%, transparent) !important;
+  box-shadow: none !important;
 }
 
 /* ==========================================================================
@@ -506,7 +506,7 @@ aside.outline-panel {
 .pdf-search-bar input.svelte-16aw3il:focus-visible {
   outline: none !important;
   border-color: var(--luno-primary) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--luno-primary) 20%, transparent) !important;
+  box-shadow: none !important;
 }
 
 .pdf-search-bar output.svelte-16aw3il {
@@ -890,7 +890,7 @@ dialog.overlay-dialog,
   max-height: none !important;
   width: auto !important;
   height: auto !important;
-  z-index: 99999 !important;
+  z-index: 60 !important;
 }
 
 dialog.overlay-dialog::backdrop {
@@ -960,5 +960,160 @@ dialog.overlay-dialog::backdrop {
   color: transparent !important;
   opacity: 0 !important;
 }
+
+/* ==========================================================================
+   Luno Appearance Style Overrides (All 8 Styles, Light & Dark)
+   ========================================================================== */
+:root[data-app-style]:not([data-app-style="default"]) .scroll-page-container.svelte-1n4mkoh,
+:root[data-app-style]:not([data-app-style="default"]) .scroll-page-container.svelte-1n4mkoh:focus,
+:root[data-app-style]:not([data-app-style="default"]) .scroll-page-container.svelte-1n4mkoh:focus-visible,
+:root[data-app-style]:not([data-app-style="default"]) .scroll-page-container.svelte-1n4mkoh:focus-within,
+:root[data-app-style]:not([data-app-style="default"]) .thumbnail-container,
+:root[data-app-style]:not([data-app-style="default"]) .thumbnail-container.svelte-w5ul4i,
+:root[data-app-style]:not([data-app-style="default"]) .pdf-search-bar.svelte-16aw3il,
+:root[data-app-style]:not([data-app-style="default"]) .tool-sheet.svelte-4ivet9,
+:root[data-app-style]:not([data-app-style="default"]) .outline-panel.svelte-x5fhuu,
+:root[data-app-style]:not([data-app-style="default"]) .user-canvas-data-list.svelte-12tttnt,
+:root[data-app-style]:not([data-app-style="default"]) .input-container.svelte-1gqxnj5 {
+  border-radius: var(--luno-radius) !important;
+}
+
+/* Glassmorphism: Frosted translucent sidebar, cards & popovers */
+:root[data-app-style="glass"] .thumbnail-sidebar,
+:root[data-app-style="glass"] .thumbnail-sidebar.svelte-1j3q3im {
+  background-color: var(--color-surface-thumbnail, rgba(255, 255, 255, 0.55)) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
+}
+
+.dark:root[data-app-style="glass"] .thumbnail-sidebar,
+.dark:root[data-app-style="glass"] .thumbnail-sidebar.svelte-1j3q3im {
+  background-color: rgba(15, 23, 42, 0.55) !important;
+}
+
+:root[data-app-style="glass"] .thumbnail-container,
+:root[data-app-style="glass"] .thumbnail-container.svelte-w5ul4i {
+  background-color: var(--color-surface-thumbnail, var(--luno-card)) !important;
+  backdrop-filter: blur(12px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
+}
+
+:root[data-app-style="glass"] .tool-sheet.svelte-4ivet9,
+:root[data-app-style="glass"] .outline-panel.svelte-x5fhuu,
+:root[data-app-style="glass"] .user-canvas-data-list.svelte-12tttnt {
+  backdrop-filter: blur(24px) saturate(180%) brightness(1.05) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) brightness(1.05) !important;
+}
+
+/* Midnight OLED: Crisp flat architectural corners */
+:root[data-app-style="midnight"] .thumbnail-content,
+:root[data-app-style="midnight"] .thumbnail-content.svelte-w5ul4i,
+:root[data-app-style="midnight"] .outline-entry.svelte-x5fhuu,
+:root[data-app-style="midnight"] .width-btn-sheet.svelte-4ivet9 {
+  border-radius: 0.125rem !important;
+}
+
+:root[data-app-style="midnight"]:not(.dark) .tool-sheet.svelte-4ivet9,
+:root[data-app-style="midnight"]:not(.dark) .outline-panel.svelte-x5fhuu,
+:root[data-app-style="midnight"]:not(.dark) .user-canvas-data-list.svelte-12tttnt {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08) !important;
+}
+
+/* Cyberpunk: Angular frame & dual-layer neon glow */
+:root[data-app-style="cyberpunk"] .thumbnail-content,
+:root[data-app-style="cyberpunk"] .thumbnail-content.svelte-w5ul4i,
+:root[data-app-style="cyberpunk"] .outline-entry.svelte-x5fhuu,
+:root[data-app-style="cyberpunk"] .width-btn-sheet.svelte-4ivet9 {
+  border-radius: 0.1875rem !important;
+}
+
+:root[data-app-style="cyberpunk"] .tool-sheet.svelte-4ivet9,
+:root[data-app-style="cyberpunk"] .outline-panel.svelte-x5fhuu,
+:root[data-app-style="cyberpunk"] .user-canvas-data-list.svelte-12tttnt {
+  border-color: color-mix(in srgb, var(--luno-primary) 55%, transparent) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--luno-primary) 30%, transparent),
+    0 0 16px color-mix(in srgb, var(--luno-primary) 22%, transparent) !important;
+}
+
+:root[data-app-style="cyberpunk"] .thumbnail-container.active,
+:root[data-app-style="cyberpunk"] .thumbnail-container.active.svelte-w5ul4i {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--luno-primary) 28%, transparent) !important;
+}
+
+/* Neumorphism: Extruded soft surfaces & inset active cards */
+:root[data-app-style="neumorphism"]:not(.dark) .thumbnail-container,
+:root[data-app-style="neumorphism"]:not(.dark) .thumbnail-container.svelte-w5ul4i {
+  background-color: var(--color-surface-thumbnail, #e5e9ef) !important;
+  border-color: rgba(255, 255, 255, 0.65) !important;
+  box-shadow:
+    4px 4px 10px rgba(163, 170, 181, 0.38),
+    -4px -4px 10px rgba(255, 255, 255, 0.80) !important;
+}
+
+.dark:root[data-app-style="neumorphism"] .thumbnail-container,
+.dark:root[data-app-style="neumorphism"] .thumbnail-container.svelte-w5ul4i {
+  background-color: var(--color-surface-thumbnail, #242831) !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
+  box-shadow:
+    4px 4px 10px rgba(0, 0, 0, 0.45),
+    -4px -4px 10px rgba(255, 255, 255, 0.03) !important;
+}
+
+:root[data-app-style="neumorphism"]:not(.dark) .thumbnail-container.active,
+:root[data-app-style="neumorphism"]:not(.dark) .thumbnail-container.active.svelte-w5ul4i {
+  box-shadow:
+    inset 2px 2px 5px rgba(163, 170, 181, 0.45),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.80) !important;
+}
+
+.dark:root[data-app-style="neumorphism"] .thumbnail-container.active,
+.dark:root[data-app-style="neumorphism"] .thumbnail-container.active.svelte-w5ul4i {
+  box-shadow:
+    inset 2px 2px 5px rgba(0, 0, 0, 0.55),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-app-style="neumorphism"]:not(.dark) .tool-sheet.svelte-4ivet9,
+:root[data-app-style="neumorphism"]:not(.dark) .outline-panel.svelte-x5fhuu,
+:root[data-app-style="neumorphism"]:not(.dark) .user-canvas-data-list.svelte-12tttnt {
+  box-shadow:
+    8px 8px 18px rgba(163, 170, 181, 0.45),
+    -8px -8px 18px rgba(255, 255, 255, 0.85) !important;
+}
+
+.dark:root[data-app-style="neumorphism"] .tool-sheet.svelte-4ivet9,
+.dark:root[data-app-style="neumorphism"] .outline-panel.svelte-x5fhuu,
+.dark:root[data-app-style="neumorphism"] .user-canvas-data-list.svelte-12tttnt {
+  box-shadow:
+    8px 8px 18px rgba(0, 0, 0, 0.55),
+    -8px -8px 18px rgba(255, 255, 255, 0.04) !important;
+}
+
+/* Paper, Nord & Catppuccin: Synchronized card surfaces & gentle warmth/frost */
+:root[data-app-style="paper"] .thumbnail-container,
+:root[data-app-style="nord"] .thumbnail-container,
+:root[data-app-style="catppuccin"] .thumbnail-container {
+  background-color: var(--luno-card) !important;
+}
+
+/* Custom Editor Background Image: Keep PDF viewport transparent so host background shows through */
+:root[data-editor-bg="true"],
+:root[data-editor-bg="true"] body,
+:root[data-editor-bg="true"] #app,
+:root[data-editor-bg="true"] .pdf-viewer-container.svelte-rgy47c,
+:root[data-editor-bg="true"] .scroll-viewer.svelte-1n4mkoh {
+  background-color: transparent !important;
+  background: transparent !important;
+}
+
+:root[data-editor-bg="true"] .thumbnail-sidebar,
+:root[data-editor-bg="true"] .thumbnail-sidebar.svelte-1j3q3im {
+  background-color: color-mix(in srgb, var(--luno-background) 78%, transparent) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+
 
 
