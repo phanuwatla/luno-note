@@ -38,21 +38,26 @@ jobs:
           VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
         run: npm run build
 
-      - name: Build and Publish Release
+      - name: Build Installer
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID || '727855294809-prjiqishk6f42d485dg4d9moa06vpdsr.apps.googleusercontent.com' }}
           VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
-        run: npx electron-builder --win --publish always
+        run: npx electron-builder --win --publish never
 
       - name: Ensure GitHub Release Is Published
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          RAW_REF="${{ github.ref_name }}"
+          if [[ "$RAW_REF" == v* ]]; then
+            TAG="$RAW_REF"
+          else
+            TAG="v$(node -p 'require("./package.json").version')"
+          fi
+          VERSION="${TAG#v}"
+          export TAG VERSION
+
           if [ -f release-notes.md ]; then
-            TAG="${{ github.ref_name }}"
-            TAG="${TAG:-v$(node -p 'require("./package.json").version')}"
-            export TAG
             node -e '
               const fs = require("fs");
               const tag = process.env.TAG || "";
@@ -63,9 +68,44 @@ jobs:
               const section = match ? match[0].trim() : raw.split(/\r?\n---\r?\n/)[0].trim();
               fs.writeFileSync(".release-notes-extracted.md", section + "\n");
             '
-            gh release edit "$TAG" --draft=false --title "Luno Note $TAG" --notes-file .release-notes-extracted.md || true
-            rm -f .release-notes-extracted.md
           else
-            gh release edit "${{ github.ref_name }}" --draft=false || true
+            echo "Luno Note $TAG" > .release-notes-extracted.md
           fi
+
+          COMPLETE_EXISTING=false
+          if RELEASE_JSON=$(gh release view "$TAG" --json isDraft,assets 2>/dev/null); then
+            export RELEASE_JSON
+            COMPLETE_EXISTING=$(node -e '
+              const data = JSON.parse(process.env.RELEASE_JSON || "{}");
+              const names = new Set((data.assets || []).map((a) => a.name));
+              const v = process.env.VERSION || "";
+              const hasAll = !data.isDraft
+                && names.has("latest.yml")
+                && names.has(`luno-note-setup-${v}.exe`)
+                && names.has(`luno-note-setup-${v}.exe.blockmap`);
+              console.log(hasAll ? "true" : "false");
+            ')
+          fi
+
+          if [ "$COMPLETE_EXISTING" = "true" ]; then
+            echo "Release $TAG is already published with complete assets; preserving existing binaries."
+            gh release edit "$TAG" --draft=false --title "Luno Note $TAG" --notes-file .release-notes-extracted.md || true
+          else
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --draft --target "${{ github.sha }}" --title "Luno Note $TAG" --notes-file .release-notes-extracted.md
+            fi
+            FILES=("release/latest.yml" "release/luno-note-setup-${VERSION}.exe" "release/luno-note-setup-${VERSION}.exe.blockmap")
+            EXISTING_FILES=()
+            for f in "${FILES[@]}"; do
+              if [ -f "$f" ]; then
+                EXISTING_FILES+=("$f")
+              fi
+            done
+            if [ ${#EXISTING_FILES[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${EXISTING_FILES[@]}" --clobber
+            fi
+            gh release edit "$TAG" --draft=false --title "Luno Note $TAG" --notes-file .release-notes-extracted.md
+          fi
+
+          rm -f .release-notes-extracted.md
         shell: bash
