@@ -362,16 +362,16 @@ describe("Sidebar Layout Modes", () => {
       expect(screen.getByText("ProjectX")).toBeDefined();
       expect(screen.getByText("Personal")).toBeDefined();
 
-      // Before expanding, "Work_Note.md" shouldn't be rendered in the tag tree
-      expect(screen.queryByText("Work_Note.md")).toBeNull();
+      // Before expanding, "Work_Note" shouldn't be rendered in the tag tree
+      expect(screen.queryByText("Work_Note")).toBeNull();
 
       // Click on ProjectX tag row to expand it
       const projectXRow = screen.getByText("ProjectX").closest("button");
       expect(projectXRow).toBeDefined();
       if (projectXRow) {
         fireEvent.click(projectXRow);
-        // Now "Work_Note.md" is expanded and visible
-        expect(screen.getByText("Work_Note.md")).toBeDefined();
+        // Now "Work_Note" is expanded and visible
+        expect(screen.getByText("Work_Note")).toBeDefined();
 
         // Check tag count number has plain text styling (no background badge)
         const countSpan = projectXRow.querySelector("span.text-muted-foreground:last-child");
@@ -380,7 +380,7 @@ describe("Sidebar Layout Modes", () => {
 
         // Click again to collapse
         fireEvent.click(projectXRow);
-        expect(screen.queryByText("Work_Note.md")).toBeNull();
+        expect(screen.queryByText("Work_Note")).toBeNull();
       }
     }
   });
@@ -432,11 +432,11 @@ describe("Sidebar Layout Modes", () => {
       expect(screen.getByText(/Trash\s*\(2\)/i)).toBeDefined();
 
       // Trash items rendered
-      expect(screen.getByText("Deleted_Doc.md")).toBeDefined();
-      expect(screen.getByText("Old_Notes.txt")).toBeDefined();
+      expect(screen.getByText("Deleted_Doc")).toBeDefined();
+      expect(screen.getByText("Old_Notes")).toBeDefined();
 
       // Click on row to toggle checkbox selection
-      const docRow = screen.getByText("Deleted_Doc.md").closest("div[role='button']");
+      const docRow = screen.getByText("Deleted_Doc").closest("div[role='button']");
       expect(docRow).toBeDefined();
       if (docRow) {
         fireEvent.click(docRow);

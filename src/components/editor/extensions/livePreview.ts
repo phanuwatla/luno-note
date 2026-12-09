@@ -12,6 +12,12 @@ import {
 import { AttrStep, DocAttrStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { lowlight } from "@/lib/syntaxHighlighter";
 import { isAudioMedia, isVideoMedia } from "@/lib/webmClassifier";
+import {
+  extractHighlightColorFromAttrsString,
+  formatHighlightBackgroundCss,
+  isNonTransparentBgValue,
+  normalizeHighlightColor,
+} from "@/lib/tiptapCustomMarks";
 
 const MAX_LIVE_HISTORY_DEPTH = 100;
 const LIVE_HISTORY_GROUP_DELAY_MS = 500;
@@ -850,8 +856,13 @@ export function serializeInlineNodesToRawMarkdown(
     const isLinkStart = Boolean(currLinkHref && currLinkHref !== prevLinkHref);
     const isLinkEnd = Boolean(currLinkHref && currLinkHref !== nextLinkHref);
 
-    const hasMdDelimMarks = marks.some((m) =>
-      ["bold", "strong", "italic", "em", "strike", "highlight"].includes(m.type.name)
+    const highlightMark = marks.find((m) => m.type.name === "highlight");
+    const highlightCustomColor = normalizeHighlightColor(highlightMark?.attrs?.color);
+
+    const hasMdDelimMarks = marks.some(
+      (m) =>
+        ["bold", "strong", "italic", "em", "strike"].includes(m.type.name) ||
+        (m.type.name === "highlight" && !highlightCustomColor)
     );
     const leadWS = hasMdDelimMarks ? text.match(/^(\s*)/)?.[1] || "" : "";
     const trailWS = hasMdDelimMarks ? text.slice(leadWS.length).match(/(\s*)$/)?.[1] || "" : "";
@@ -905,9 +916,20 @@ export function serializeInlineNodesToRawMarkdown(
       close = `</span>${close}`;
     }
 
-    if (marks.some((m) => m.type.name === "highlight")) {
-      open += "==";
-      close = `==${close}`;
+    if (highlightMark) {
+      if (highlightCustomColor) {
+        const bgCss = formatHighlightBackgroundCss(highlightCustomColor);
+        if (bgCss) {
+          open += `<mark style="background-color: ${bgCss}">`;
+          close = `</mark>${close}`;
+        } else {
+          open += "==";
+          close = `==${close}`;
+        }
+      } else {
+        open += "==";
+        close = `==${close}`;
+      }
     }
     if (marks.some((m) => m.type.name === "strike")) {
       open += "~~";
@@ -1083,6 +1105,44 @@ function findBalancedSpanMatch(
           index: startIndex,
           length: fullEnd - startIndex,
           styleStr: openMatch[1],
+          inner: input.slice(contentStart, contentEnd),
+        };
+      }
+    } else {
+      depth++;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the first `<mark ...>...</mark>` block (with or without `style`/`data-color` attributes)
+ * using balanced tag depth tracking so colored highlights round-trip cleanly in Live Preview.
+ */
+function findBalancedMarkMatch(
+  input: string
+): { index: number; length: number; attrsStr: string; inner: string } | null {
+  const openRegex = /<mark(\s+[^>]*)?>/i;
+  const openMatch = openRegex.exec(input);
+  if (!openMatch) return null;
+
+  const startIndex = openMatch.index;
+  const contentStart = startIndex + openMatch[0].length;
+  const tagScanner = /<(\/?)mark(?:\s[^>]*)?>/gi;
+  tagScanner.lastIndex = contentStart;
+
+  let depth = 1;
+  let scanMatch: RegExpExecArray | null;
+  while ((scanMatch = tagScanner.exec(input)) !== null) {
+    if (scanMatch[1] === "/") {
+      depth--;
+      if (depth === 0) {
+        const contentEnd = scanMatch.index;
+        const fullEnd = contentEnd + scanMatch[0].length;
+        return {
+          index: startIndex,
+          length: fullEnd - startIndex,
+          attrsStr: openMatch[1] || "",
           inner: input.slice(contentStart, contentEnd),
         };
       }
@@ -1289,8 +1349,8 @@ function findNextInlineTokenMatch(
     });
   }
 
-  // 11. HTML inline tags: <u>, <sup>, <sub>, <kbd>, <mark>
-  const htmlTagMatch = /<(u|sup|sub|kbd|mark)>([\s\S]+?)<\/\1>/i.exec(remaining);
+  // 11. HTML inline tags: <u>, <sup>, <sub>, <kbd>
+  const htmlTagMatch = /<(u|sup|sub|kbd)>([\s\S]+?)<\/\1>/i.exec(remaining);
   if (htmlTagMatch) {
     const tag = htmlTagMatch[1].toLowerCase();
     const inner = htmlTagMatch[2];
@@ -1301,9 +1361,7 @@ function findNextInlineTokenMatch(
         ? schema.marks.superscript
         : tag === "sub"
         ? schema.marks.subscript
-        : tag === "kbd"
-        ? schema.marks.kbd
-        : schema.marks.highlight;
+        : schema.marks.kbd;
     if (markType) {
       candidates.push({
         index: htmlTagMatch.index,
@@ -1312,6 +1370,24 @@ function findNextInlineTokenMatch(
           parseInlineMarkdownToProseMirrorNodes(inner, schema, addMark(activeMarks, markType.create())),
       });
     }
+  }
+
+  // 11b. HTML <mark> / <mark style="background-color: ...">...</mark>
+  const markMatch = findBalancedMarkMatch(remaining);
+  if (markMatch && schema.marks.highlight) {
+    const { attrsStr, inner } = markMatch;
+    candidates.push({
+      index: markMatch.index,
+      length: markMatch.length,
+      buildNodes: () => {
+        const hlColor = extractHighlightColorFromAttrsString(attrsStr);
+        return parseInlineMarkdownToProseMirrorNodes(
+          inner,
+          schema,
+          addMark(activeMarks, schema.marks.highlight.create(hlColor ? { color: hlColor } : undefined))
+        );
+      },
+    });
   }
 
   // 12. Styled <span style="...">...</span> (balanced matcher supporting both nested and combined spans)
@@ -1337,6 +1413,17 @@ function findNextInlineTokenMatch(
         const sizeMatch = styleStr.match(/(?:^|;)\s*font-size\s*:\s*([^;]+)/i);
         if (sizeMatch && schema.marks.fontSize) {
           marks = addMark(marks, schema.marks.fontSize.create({ fontSize: sizeMatch[1].trim() }));
+        }
+        const bgMatch = styleStr.match(/(?:^|;)\s*background-color\s*:\s*([^;]+)/i);
+        if (bgMatch && schema.marks.highlight) {
+          const rawBg = bgMatch[1].trim();
+          if (isNonTransparentBgValue(rawBg)) {
+            const hlColor = normalizeHighlightColor(rawBg);
+            marks = addMark(
+              marks,
+              schema.marks.highlight.create(hlColor ? { color: hlColor } : undefined)
+            );
+          }
         }
         return parseInlineMarkdownToProseMirrorNodes(inner, schema, marks);
       },
@@ -2872,15 +2959,15 @@ export const LivePreview = Extension.create<LivePreviewOptions>({
   },
 
   addExtensions() {
-    const parentExtension = this;
+    const extensionOptions = this.options;
     const isEnabled = (): boolean =>
-      typeof parentExtension.options.enabled === "function"
-        ? Boolean(parentExtension.options.enabled())
-        : Boolean(parentExtension.options.enabled);
+      typeof extensionOptions.enabled === "function"
+        ? Boolean(extensionOptions.enabled())
+        : Boolean(extensionOptions.enabled);
     const hasTitleH1 = (): boolean =>
-      typeof parentExtension.options.hasTitleH1 === "function"
-        ? Boolean(parentExtension.options.hasTitleH1())
-        : Boolean(parentExtension.options.hasTitleH1);
+      typeof extensionOptions.hasTitleH1 === "function"
+        ? Boolean(extensionOptions.hasTitleH1())
+        : Boolean(extensionOptions.hasTitleH1);
 
     // Lower priority (50 < 100) so TipTap command merging overrides StarterKit's UndoRedo commands
     // for editor.commands.undo(), editor.commands.redo(), editor.can().undo(), editor.can().redo(),
@@ -2912,24 +2999,24 @@ export const LivePreview = Extension.create<LivePreviewOptions>({
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const extensionOptions = this.options;
 
     const isEnabled = (): boolean => {
-      return typeof extension.options.enabled === "function"
-        ? Boolean(extension.options.enabled())
-        : Boolean(extension.options.enabled);
+      return typeof extensionOptions.enabled === "function"
+        ? Boolean(extensionOptions.enabled())
+        : Boolean(extensionOptions.enabled);
     };
 
     const hasTitleH1 = (): boolean => {
-      if (extension.options.hasTitleH1 === undefined) return false;
-      return typeof extension.options.hasTitleH1 === "function"
-        ? Boolean(extension.options.hasTitleH1())
-        : Boolean(extension.options.hasTitleH1);
+      if (extensionOptions.hasTitleH1 === undefined) return false;
+      return typeof extensionOptions.hasTitleH1 === "function"
+        ? Boolean(extensionOptions.hasTitleH1())
+        : Boolean(extensionOptions.hasTitleH1);
     };
 
     const isSlashMenuOpen = (): boolean => {
-      return typeof extension.options.isSlashMenuOpen === "function"
-        ? Boolean(extension.options.isSlashMenuOpen())
+      return typeof extensionOptions.isSlashMenuOpen === "function"
+        ? Boolean(extensionOptions.isSlashMenuOpen())
         : false;
     };
 

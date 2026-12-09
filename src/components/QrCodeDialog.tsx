@@ -426,7 +426,7 @@ export function QrCodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-[624px] rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-[680px] rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <DialogHeader>
           <DialogTitle>
@@ -654,9 +654,9 @@ export function QrCodeDialog({
               </div>
 
               {/* Background & ECC Selectors */}
-              <div className="grid grid-cols-2 gap-2.5 pt-0.5 min-w-0">
-                <div className="space-y-1.5 min-w-0">
-                  <Label className="text-xs font-semibold text-foreground">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-end gap-3 pt-0.5 min-w-0">
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <Label className="text-xs font-semibold text-foreground leading-snug">
                     {t("editor.qrBgColor")}
                   </Label>
                   <Select
@@ -680,8 +680,8 @@ export function QrCodeDialog({
                   </Select>
                 </div>
 
-                <div className="space-y-1.5 min-w-0">
-                  <Label className="text-xs font-semibold text-foreground">
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <Label className="text-xs font-semibold text-foreground leading-snug">
                     {t("editor.qrErrorCorrection")}
                   </Label>
                   <Select

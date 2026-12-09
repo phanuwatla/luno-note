@@ -1,6 +1,10 @@
 import TurndownService from "turndown";
 import { escapeHtml } from "@/lib/htmlUtils";
 import { extractLunoAssetPath } from "@/lib/urlUtils";
+import {
+  extractHighlightColorFromElement,
+  formatHighlightBackgroundCss,
+} from "@/lib/tiptapCustomMarks";
 
 export function createTurndownService(assetBlobUrlMap?: Map<string, string>): TurndownService {
   const td = new TurndownService({
@@ -160,17 +164,24 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
     replacement: (content) => `<u>${content}</u>`,
   });
 
-  // Convert <mark> or .luno-highlight to ==text== in markdown
+  // Convert <mark> or .luno-highlight to ==text== (default) or <mark style="background-color: ...">text</mark> (custom color)
   td.addRule("highlight", {
     filter: (node) =>
       node.nodeName.toUpperCase() === "MARK" ||
       (node.nodeName.toUpperCase() === "SPAN" && (node as HTMLElement).classList?.contains("luno-highlight")),
-    replacement: (content) => {
+    replacement: (content, node) => {
       if (!content || !content.trim()) return content;
       const leadingSpace = content.match(/^(\s*)/)?.[1] || "";
       const trailingSpace = content.match(/(\s*)$/)?.[1] || "";
       const trimmed = content.slice(leadingSpace.length, content.length - trailingSpace.length);
       if (!trimmed) return content;
+      const customColor = extractHighlightColorFromElement(node as HTMLElement);
+      if (customColor) {
+        const bgCss = formatHighlightBackgroundCss(customColor);
+        if (bgCss) {
+          return `${leadingSpace}<mark style="background-color: ${bgCss}">${trimmed}</mark>${trailingSpace}`;
+        }
+      }
       return `${leadingSpace}==${trimmed}==${trailingSpace}`;
     },
   });
@@ -680,42 +691,100 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
     },
   });
 
-  // Convert HTML tables back into clean GFM Markdown tables unless originally HTML or using merged cells
+  // Convert HTML tables back into clean GFM Markdown tables unless originally HTML, using merged cells, or headerless
   td.addRule("table", {
     filter: "table",
     replacement: (_content, node) => {
       const table = node as HTMLElement;
 
-      const hasSpans = Boolean(table.querySelector('[colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"])'));
-      const isOriginalHtmlTable = table.getAttribute("data-original-html-table") === "true";
+      const directRows = Array.from(table.querySelectorAll("tr")).filter(
+        (row) => row.closest("table") === table
+      );
+      if (directRows.length === 0) return "";
 
-      if (isOriginalHtmlTable || hasSpans) {
+      const hasSpans = Boolean(
+        table.querySelector('[colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"])')
+      );
+      const isOriginalHtmlTable = table.getAttribute("data-original-html-table") === "true";
+      const firstRowCells = Array.from(directRows[0].children).filter(
+        (el) => el.nodeName === "TH" || el.nodeName === "TD"
+      );
+      const hasHeaderRow = firstRowCells.some((el) => el.nodeName === "TH");
+      const hasBodyHeaderCol = directRows.slice(1).some((row) =>
+        Array.from(row.children).some((el) => el.nodeName === "TH")
+      );
+
+      if (isOriginalHtmlTable || hasSpans || !hasHeaderRow || hasBodyHeaderCol) {
         const clone = table.cloneNode(true) as HTMLElement;
         clone.removeAttribute("data-original-html-table");
-        return `\n${clone.outerHTML}\n`;
+        return `\n\n${clone.outerHTML}\n\n`;
       }
 
-      const rows = Array.from(table.querySelectorAll("tr"));
-      if (rows.length === 0) return "";
+      const BR_TOKEN = "__LUNO_TABLE_BR__";
+      const serializeCell = (cell: Element): string => {
+        const clone = cell.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll("br.ProseMirror-trailingBreak").forEach((br) => br.remove());
+        clone.querySelectorAll("br").forEach((br) => {
+          br.replaceWith(clone.ownerDocument.createTextNode(BR_TOKEN));
+        });
+
+        const directBlocks = Array.from(clone.children).filter((child) =>
+          /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE)$/i.test(child.tagName)
+        );
+        const onlyDirectBlocks =
+          directBlocks.length > 0 &&
+          Array.from(clone.childNodes).every(
+            (n) =>
+              (n.nodeType === 3 && !(n.textContent || "").trim()) ||
+              directBlocks.includes(n as Element)
+          );
+
+        let raw = "";
+        if (onlyDirectBlocks) {
+          const parts = directBlocks.map((block) => {
+            const blockHtml =
+              block.tagName === "P" || block.tagName === "DIV" ? block.innerHTML : block.outerHTML;
+            return td
+              .turndown(blockHtml)
+              .replace(/<!--luno:blank-->/g, "")
+              .replace(/\r?\n+/g, BR_TOKEN)
+              .trim();
+          });
+          while (parts.length > 1 && parts[parts.length - 1] === "") {
+            parts.pop();
+          }
+          raw = parts.join(BR_TOKEN);
+        } else {
+          raw = td
+            .turndown(clone.innerHTML)
+            .replace(/<!--luno:blank-->/g, "")
+            .replace(/\r?\n+/g, BR_TOKEN)
+            .trim();
+        }
+
+        let text = raw
+          .replace(new RegExp(`(?:${BR_TOKEN})+`, "g"), "<br>")
+          .replace(/^(?:<br>)+|(?:<br>)+$/g, "")
+          .trim();
+        text = text
+          .replace(/\\\|/g, "___PIPE_TEMP___")
+          .replace(/\|/g, "\\|")
+          .replace(/___PIPE_TEMP___/g, "\\|");
+        return text;
+      };
 
       const matrix: string[][] = [];
       let maxCols = 0;
 
-      rows.forEach((row) => {
-        const cells = Array.from(row.querySelectorAll("th, td"));
+      directRows.forEach((row) => {
+        const cells = Array.from(row.children).filter(
+          (el) => el.nodeName === "TH" || el.nodeName === "TD"
+        );
         if (cells.length === 0) return;
-        const rowData = cells.map((cell) => {
-          let text = td.turndown(cell.innerHTML).replace(/\n+/g, " ").trim();
-          text = text.replace(/\\\|/g, "___PIPE_TEMP___").replace(/\|/g, "\\|").replace(/___PIPE_TEMP___/g, "\\|");
-          return text;
-        });
+        const rowData = cells.map((cell) => serializeCell(cell));
         if (rowData.length > maxCols) maxCols = rowData.length;
         matrix.push(rowData);
       });
-
-      while (matrix.length > 1 && matrix[matrix.length - 1].every((cell) => !cell.trim())) {
-        matrix.pop();
-      }
 
       if (matrix.length === 0 || maxCols === 0) return "";
 
@@ -723,16 +792,22 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       while (header.length < maxCols) header.push("");
       const headerLine = `| ${header.join(" | ")} |`;
 
-      // Determine column alignments from table header and cells
+      // Determine column alignments from table header, cells, and inner paragraph alignment
       const colAlignments: string[] = [];
       for (let c = 0; c < maxCols; c++) {
         let align = "";
-        for (const row of rows) {
-          const cell = row.querySelectorAll("th, td")[c];
+        for (const row of directRows) {
+          const cells = Array.from(row.children).filter(
+            (el) => el.nodeName === "TH" || el.nodeName === "TD"
+          );
+          const cell = cells[c] as HTMLElement | undefined;
           if (cell) {
-            const a = cell.getAttribute("align") || (cell as HTMLElement).style?.textAlign;
-            if (a) {
-              align = a.toLowerCase();
+            const cellAlign = cell.getAttribute("align") || cell.style?.textAlign;
+            const innerBlock = cell.querySelector("p, h1, h2, h3, h4, h5, h6") as HTMLElement | null;
+            const innerAlign = innerBlock?.style?.textAlign || innerBlock?.getAttribute("align");
+            const candidate = (cellAlign || innerAlign || "").toLowerCase();
+            if (candidate === "center" || candidate === "right" || candidate === "left") {
+              align = candidate;
               break;
             }
           }

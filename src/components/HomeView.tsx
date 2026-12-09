@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -52,6 +52,183 @@ interface HomeViewProps {
   onViewAllNotes?: () => void;
   onViewAllFavorites?: () => void;
   onViewAllTemplates?: () => void;
+}
+
+const DEFAULT_HOME_CARD_ITEMS = 6;
+
+interface FitMeasurementState {
+  items: unknown;
+  width: number;
+  height: number;
+  depsKey: string;
+  testedUpTo: number;
+  overflowConfirmed: boolean;
+}
+
+/**
+ * Dynamically calculates how many list items fit cleanly inside a card container
+ * without overflowing or rendering the entire backing list.
+ */
+function useFitCardItemCount(
+  listEl: HTMLDivElement | null,
+  totalCount: number,
+  itemsIdentity: readonly unknown[],
+  enabled: boolean,
+  depsKey: string
+): number {
+  const [visibleCount, setVisibleCount] = useState<number>(DEFAULT_HOME_CARD_ITEMS);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number; epoch: number }>({
+    width: 0,
+    height: 0,
+    epoch: 0,
+  });
+  const wasHiddenRef = useRef(false);
+  const probedRef = useRef<FitMeasurementState>({
+    items: null,
+    width: 0,
+    height: 0,
+    depsKey: "",
+    testedUpTo: 0,
+    overflowConfirmed: false,
+  });
+
+  useEffect(() => {
+    if (!enabled || !listEl) {
+      wasHiddenRef.current = false;
+      return;
+    }
+
+    const syncSize = () => {
+      const h = listEl.clientHeight;
+      const w = Math.round(listEl.getBoundingClientRect().width);
+      if (h <= 0 || w <= 0) {
+        wasHiddenRef.current = true;
+        return;
+      }
+      const wokeFromHidden = wasHiddenRef.current;
+      wasHiddenRef.current = false;
+      setContainerSize((prev) =>
+        !wokeFromHidden && prev.width === w && prev.height === h
+          ? prev
+          : { width: w, height: h, epoch: prev.epoch + 1 }
+      );
+    };
+
+    syncSize();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      syncSize();
+    });
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [enabled, listEl]);
+
+  useLayoutEffect(() => {
+    if (!enabled || !listEl || totalCount <= 0) return;
+
+    const containerHeight = listEl.clientHeight;
+    const containerRect = listEl.getBoundingClientRect();
+    const containerWidth = Math.round(containerRect.width);
+    if (containerHeight <= 0 || containerWidth <= 0 || containerRect.height <= 0) {
+      return;
+    }
+
+    const children = Array.from(listEl.children) as HTMLElement[];
+    if (children.length === 0) return;
+
+    const styles = window.getComputedStyle(listEl);
+    const paddingTop = parseFloat(styles.paddingTop) || 0;
+    const paddingBottom = parseFloat(styles.paddingBottom) || 0;
+    const visibleBottom = containerRect.top + containerHeight - paddingBottom;
+
+    let fittingCount = 0;
+    let firstTop: number | null = null;
+    let lastFittingBottom: number | null = null;
+
+    for (let i = 0; i < children.length; i++) {
+      const rect = children[i].getBoundingClientRect();
+      if (rect.height <= 0) {
+        return;
+      }
+      if (firstTop === null) {
+        firstTop = rect.top;
+      }
+      if (rect.bottom <= visibleBottom + 0.1) {
+        fittingCount = i + 1;
+        lastFittingBottom = rect.bottom;
+      } else {
+        break;
+      }
+    }
+
+    const hasOverflow = fittingCount < children.length;
+    const allRendered = children.length >= totalCount;
+    const prev = probedRef.current;
+    const measureMatches =
+      prev.items === itemsIdentity &&
+      prev.width === containerWidth &&
+      prev.height === containerHeight &&
+      prev.depsKey === depsKey;
+
+    if (hasOverflow || allRendered) {
+      const exactCount = Math.max(1, Math.min(totalCount, fittingCount));
+      probedRef.current = {
+        items: itemsIdentity,
+        width: containerWidth,
+        height: containerHeight,
+        depsKey,
+        testedUpTo: children.length,
+        overflowConfirmed: hasOverflow,
+      };
+      if (exactCount !== visibleCount) {
+        setVisibleCount(exactCount);
+      }
+      return;
+    }
+
+    if (measureMatches && prev.overflowConfirmed) {
+      return;
+    }
+
+    const lastBottom = lastFittingBottom ?? containerRect.top + paddingTop;
+    const remainingSpace = visibleBottom - lastBottom;
+    const fontSize = parseFloat(styles.fontSize) || 12;
+    const minPossibleItemHeight = Math.max(14, fontSize * 1.8);
+
+    if (remainingSpace < minPossibleItemHeight) {
+      probedRef.current = {
+        items: itemsIdentity,
+        width: containerWidth,
+        height: containerHeight,
+        depsKey,
+        testedUpTo: children.length,
+        overflowConfirmed: true,
+      };
+      return;
+    }
+
+    const usedSpan =
+      firstTop !== null && lastFittingBottom !== null ? Math.max(1, lastFittingBottom - firstTop) : 0;
+    const avgStep = usedSpan > 0 ? usedSpan / children.length : 38;
+    const conservativeStep = Math.max(18, Math.min(avgStep * 0.8, 32));
+    const extra = Math.max(2, Math.ceil(remainingSpace / conservativeStep) + 1);
+    const nextProbeCount = Math.min(totalCount, children.length + extra);
+
+    if (nextProbeCount > children.length && (!measureMatches || children.length > prev.testedUpTo)) {
+      probedRef.current = {
+        items: itemsIdentity,
+        width: containerWidth,
+        height: containerHeight,
+        depsKey,
+        testedUpTo: children.length,
+        overflowConfirmed: false,
+      };
+      setVisibleCount(nextProbeCount);
+    }
+  }, [enabled, listEl, totalCount, itemsIdentity, visibleCount, containerSize, depsKey]);
+
+  return visibleCount;
 }
 
 export default function HomeView({
@@ -137,56 +314,81 @@ export default function HomeView({
   };
 
   const normalizedQuery = query.toLowerCase().trim();
+  const isSearching = normalizedQuery.length > 0;
 
-  // Recent notes (sorted by updatedAt descending)
+  const sortedRecentNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => !isVirtualTab(n))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    [notes]
+  );
+
+  const sortedFavoriteNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => {
+          if (isVirtualTab(n)) return false;
+          if (n.isFavorite) return true;
+          if (isMarkdownNote(n) && n.content) {
+            const parsed = parseFrontmatterAndTags(n.content);
+            if (parsed.frontmatterData?.favorite !== undefined) {
+              return Boolean(parsed.frontmatterData.favorite);
+            }
+          }
+          return false;
+        })
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+    [notes]
+  );
+
+  const [recentListEl, setRecentListEl] = useState<HTMLDivElement | null>(null);
+  const [favoriteListEl, setFavoriteListEl] = useState<HTMLDivElement | null>(null);
+
+  const fitDepsKey = `${settings.fontFamily || ""}|${settings.interfaceScale || 100}|${settings.showFileIcons}|${settings.showFileExtensions}|${settings.language}|${settings.dateFormat}|${settings.timeFormat}`;
+
+  const recentVisibleCount = useFitCardItemCount(
+    recentListEl,
+    sortedRecentNotes.length,
+    sortedRecentNotes,
+    !isSearching && sortedRecentNotes.length > 0,
+    fitDepsKey
+  );
+
+  const favoriteVisibleCount = useFitCardItemCount(
+    favoriteListEl,
+    sortedFavoriteNotes.length,
+    sortedFavoriteNotes,
+    !isSearching && sortedFavoriteNotes.length > 0,
+    fitDepsKey
+  );
+
+  // Recent notes (fitted to card height when browsing, full matches when searching)
+  const matchesHomeQuery = (n: Note) => {
+    const titleMatch = (n.title || "").toLowerCase().includes(normalizedQuery);
+    const fileMatch = (n.fileName || "").toLowerCase().includes(normalizedQuery);
+    const contentMatch = (n.content || "").toLowerCase().includes(normalizedQuery);
+    const tags = getNoteTags(n);
+    const tagMatch = tags.some((tag) => tag.toLowerCase().includes(normalizedQuery));
+    return titleMatch || fileMatch || contentMatch || tagMatch;
+  };
+
   const recentNotes = useMemo(() => {
-    const all = [...notes].filter((n) => !isVirtualTab(n));
-
-    if (!normalizedQuery) {
-      return all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
+    if (!isSearching) {
+      return sortedRecentNotes.slice(0, recentVisibleCount);
     }
 
-    return all
-      .filter((n) => {
-        const titleMatch = (n.title || "").toLowerCase().includes(normalizedQuery);
-        const fileMatch = (n.fileName || "").toLowerCase().includes(normalizedQuery);
-        const contentMatch = (n.content || "").toLowerCase().includes(normalizedQuery);
-        const tags = getNoteTags(n);
-        const tagMatch = tags.some((t) => t.toLowerCase().includes(normalizedQuery));
-        return titleMatch || fileMatch || contentMatch || tagMatch;
-      })
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  }, [notes, normalizedQuery]);
+    return sortedRecentNotes.filter(matchesHomeQuery);
+  }, [sortedRecentNotes, isSearching, normalizedQuery, recentVisibleCount]);
 
-  // Favorite notes
+  // Favorite notes (fitted to card height when browsing, full matches when searching)
   const favoriteNotes = useMemo(() => {
-    const allFav = [...notes].filter((n) => {
-      if (isVirtualTab(n)) return false;
-      if (n.isFavorite) return true;
-      if (isMarkdownNote(n) && n.content) {
-        const parsed = parseFrontmatterAndTags(n.content);
-        if (parsed.frontmatterData?.favorite !== undefined) {
-          return Boolean(parsed.frontmatterData.favorite);
-        }
-      }
-      return false;
-    });
-
-    if (!normalizedQuery) {
-      return allFav.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
+    if (!isSearching) {
+      return sortedFavoriteNotes.slice(0, favoriteVisibleCount);
     }
 
-    return allFav
-      .filter((n) => {
-        const titleMatch = (n.title || "").toLowerCase().includes(normalizedQuery);
-        const fileMatch = (n.fileName || "").toLowerCase().includes(normalizedQuery);
-        const contentMatch = (n.content || "").toLowerCase().includes(normalizedQuery);
-        const tags = getNoteTags(n);
-        const tagMatch = tags.some((t) => t.toLowerCase().includes(normalizedQuery));
-        return titleMatch || fileMatch || contentMatch || tagMatch;
-      })
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  }, [notes, normalizedQuery]);
+    return sortedFavoriteNotes.filter(matchesHomeQuery);
+  }, [sortedFavoriteNotes, isSearching, normalizedQuery, favoriteVisibleCount]);
 
   const getNoteIcon = (note: Note) => <SharedNoteIcon note={note} className="h-4 w-4" iconPack={pack} />;
 
@@ -579,7 +781,11 @@ export default function HomeView({
                 </p>
               </div>
             ) : (
-              <div className="space-y-0.5 overflow-y-auto pr-1 pt-1 flex-1 min-h-0">
+              <div
+                ref={setRecentListEl}
+                data-home-recent-list="true"
+                className={`space-y-0.5 ${isSearching ? "overflow-y-auto" : "overflow-hidden"} pr-1 pt-1 flex-1 min-h-0`}
+              >
                 {recentNotes.map((note) => {
                   const tags = getNoteTags(note).slice(0, 2);
                   const formattedDate = formatRelativeDateTime(
@@ -605,7 +811,7 @@ export default function HomeView({
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
+                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                         </span>
                         {tags.map((tag) => (
                           <span
@@ -662,7 +868,11 @@ export default function HomeView({
                 </p>
               </div>
             ) : (
-              <div className="space-y-0.5 overflow-y-auto pr-1 pt-1 flex-1 min-h-0">
+              <div
+                ref={setFavoriteListEl}
+                data-home-favorite-list="true"
+                className={`space-y-0.5 ${isSearching ? "overflow-y-auto" : "overflow-hidden"} pr-1 pt-1 flex-1 min-h-0`}
+              >
                 {favoriteNotes.map((note) => {
                   const tags = getNoteTags(note).slice(0, 2);
 
@@ -682,7 +892,7 @@ export default function HomeView({
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
+                          {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                         </span>
                         {tags.map((tag) => (
                           <span

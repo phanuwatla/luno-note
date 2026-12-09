@@ -51,6 +51,7 @@ export interface DirectoryFileItem {
 export interface ClipboardImageResult {
   hasImage: boolean;
   dataUrl: string | null;
+  fileName?: string;
   width?: number;
   height?: number;
 }
@@ -70,6 +71,7 @@ export interface GlobalFixLanguageStatus {
 
 export interface GlobalFixLanguageConfig {
   enabled?: boolean;
+  shortcut?: string;
   backgroundHelper?: boolean;
   switchKeyboardLayout?: boolean;
   language?: "en" | "th";
@@ -211,6 +213,7 @@ export interface ElectronAPI {
 
   // Clipboard
   readClipboardText?: () => Promise<string>;
+  readClipboardHtml?: () => Promise<string>;
   writeClipboardText?: (text: string) => Promise<boolean>;
   writeClipboardImage?: (dataUrl: string) => Promise<boolean>;
   readClipboardImage?: () => Promise<ClipboardImageResult>;

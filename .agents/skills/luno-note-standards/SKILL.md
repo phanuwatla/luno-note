@@ -11,7 +11,7 @@ description: >-
 
 Use this skill as the mandatory operating guide for all work in **Luno Note** (`e:\luno-note`).
 For full rule details and examples, read the authoritative documents in `docs/standards/`:
-- [Engineering Standards (`LN-UI-01`..`LN-BC-01`)](../../../docs/standards/engineering-standards.md)
+- [Engineering Standards (`LN-UI-01`..`LN-LOCK-01`)](../../../docs/standards/engineering-standards.md)
 - [UI/UX Design Standards](../../../docs/standards/ui-ux-standards.md)
 - [Coding Convention](../../../docs/standards/coding-convention.md)
 - [Architecture Guidelines](../../../docs/standards/architecture-guidelines.md)
@@ -41,6 +41,7 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - Use semantic CSS variables (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`, `bg-destructive`) — never hardcoded light/dark palette colors for surfaces or text.
    - Keep `rounded-2xl` on dialogs, floating windows, and settings cards; `rounded-xl` on buttons, inputs, menus, and toasts; `rounded-full` on pills.
    - Keep crisp input borders (`focus:border-primary`, no fuzzy ring glow).
+   - **Standard Tooltips Only (No Native `title` Attributes)**: Whenever an interactive element (button, icon button, input, pill, control) needs a hover label or hint, **ALWAYS** use Luno Note's standard Radix `<Tooltip><TooltipTrigger asChild>...</TooltipTrigger><TooltipContent>...</TooltipContent></Tooltip>` from `src/components/ui/tooltip.tsx` (matching the system-wide tooltip style at `z-[70]`) — **NEVER** use raw HTML `title="..."` attributes on interactive UI controls.
    - Keep toasts neutral (`bg-card` + `text-foreground` title) with semantic status color on the **icon** only. Every toast (`toast({ title, description })` and custom `<Toast>` items) **MUST** include a clear, localized `description` (`<ToastDescription>`) — never title-only (enforced by required `description` in `src/hooks/use-toast.ts`).
    - Use `bg-destructive text-destructive-foreground hover:bg-destructive/90` for destructive actions (never hardcoded `bg-red-600`).
 3. **Tailwind CSS v3.4 Validity Only**:
@@ -59,7 +60,7 @@ For full rule details and examples, read the authoritative documents in `docs/st
 
 ---
 
-## B. Coding Standards (`LN-TS-01`, `LN-PERF-01`, `LN-PERF-02`, `LN-SEC-01`, `LN-SEC-02`)
+## B. Coding Standards (`LN-TS-01`, `LN-PERF-01`, `LN-PERF-02`, `LN-SEC-01`, `LN-SEC-02`, `LN-LOCK-01`)
 
 1. **Strict Electron IPC Contract & Symlink-Aware Confinement**:
    - Every IPC handler in `electron/main.js` touching the filesystem MUST check `isPathAllowedForIpc()`, which validates both lexical and real filesystem paths (`resolveExistingRealPath` via `fs.realpathSync.native`) to block `../` traversal and symlink/Windows junction escapes, and blocks sensitive system/credential paths (`isCriticalSystemPath`: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `AppData`, `/etc`, `/var`, `/usr`, etc.).
@@ -80,6 +81,7 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - Hidden `BrowserWindow`s (`print-content`, `export-pdf`) MUST enable `sandbox: true`, deny `setWindowOpenHandler`, and block `will-navigate`. `<webview>` and fallback `<iframe>`s must block `javascript:`/`vbscript:`, verify `file://` targets with `isPathAllowedForIpc`, and omit `allow-same-origin` on `data:`/`blob:`/`file:` iframe sandboxes.
    - Validate clipboard image payloads (`^data:image\/[a-z0-9.+-]+;base64,...`) in `write-clipboard-image` before constructing HTML clipboard markup.
    - Never store locked note plaintext in `localStorage` recovery backups (`if (!note.isLocked)`).
+   - **Creatable File PIN Locking Parity (`LN-LOCK-01`)**: Every file type that can be created inside Luno Note (`.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.css`, `.js`, `.mjs`, `.cjs`, `.canvas`, and any future creatable format) MUST be lockable with 6-digit PIN encryption (`CREATABLE_LOCKABLE_EXTENSIONS` / `CREATABLE_LOCKABLE_CONTENT_FORMATS` in `src/lib/noteCrypto.ts`). Non-creatable binary/media/system files remain non-lockable.
    - Never persist `userName`, `geminiApiKey`, `googleDriveClientId`, or `ollamaBaseUrl` in `.luno/settings.json` or Drive sync.
    - Send Gemini API keys via `x-goog-api-key` header (never URL `?key=`). Restrict `ollama-request` IPC strictly to allowlisted endpoints (`/api/tags`, `/api/chat`, `/api/generate`, `/api/version`) with SSRF host validation and no redirect following.
    - Never auto-share uploaded Google Drive attachments (`anyone: reader`).
@@ -95,7 +97,20 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - React components use `const { t } = useTranslation();`.
    - Non-React helpers/services use `translate(lang, key, vars)` + `getActiveAppLanguage()` from `src/translation/translate.ts`.
    - Add every new key to BOTH `src/translation/en.ts` and `src/translation/th.ts` (`th: TranslationSchema`) with identical `{placeholder}` tokens.
-2. **Forbidden Patterns** (enforced automatically by `src/translation/translations.test.ts`):
+2. **Concise Thai Copy — No Unnecessary Parenthetical English**:
+   - In `src/translation/th.ts` and all Thai user-facing data modules (`templateDefinitions.ts`, `templates.ts`, `canvasTemplates.ts`, `tips.ts`, `welcomeNote.ts`, `WhatsNewView.tsx`, `inkoPdfBridge.ts`), **NEVER append redundant English translations/glosses in parentheses** when the Thai phrase is already clear (e.g., use `"ทำซ้ำ"`, `"เขียวมรกต"`, `"สีเน้น"`, `"เต็มพื้นที่"`, `"แผนผังความคิด"`, `"ถังขยะ"` — NOT `"ทำซ้ำ (Duplicate)"`, `"เขียวมรกต (Emerald)"`, `"สีเน้น (Accent Color)"`, `"เต็มพื้นที่ (Cover)"`, `"แผนผังความคิด (Mind Map)"`, `"ถังขยะ (Trash)"`). Also avoid reversed `English (คำแปลไทย)` labels when a clean Thai label works (e.g., `"แบ่งหน้าต่างทำงาน"`, not `"Split View (แบ่งหน้าต่างทำงาน)"`).
+   - When an industry acronym adds distinct meaning, integrate it inline without parentheses (`"วิเคราะห์ SWOT"`, `"แผนภาพฐานข้อมูล ER"`, `"เอกสารสเปก API"`). Bilingual search does NOT need parenthetical English (`settingsSearch.ts` and `TemplatesView.tsx` already index both `en` and `th`).
+   - **Allowed parentheses only when genuinely functional/non-redundant**: keyboard shortcuts (`(Ctrl+F)`, `(V)`), file extensions/formats & exact filename patterns (`(.md)`, `(.canvas)`, `(ZIP)`, `(Welcome.md)`, `(Note_YYYY-MM-DD)`), protocols/heading tags/math symbols (`(HTTPS)`, `(H1–H6)`, `(x²)`), dimensions/units/counts (`(640px)`, `({count})`), concrete examples (`(เช่น https://example.com)`), and rare technical terms/proper identifiers where omitting English would cause genuine ambiguity.
+3. **Uniform Settings-Grade Register, Tone & Terminology (System-Wide)**:
+   - Every user-facing string across the entire app (settings, banners, notices, toasts, dialogs, empty states, errors, tooltips, browser UI, AI messages, help) MUST match the **calm, neutral-polite, clear product tone** of Luno Note's Settings pages (`settings.*` in `src/translation/th.ts` & `src/translation/en.ts`).
+   - **Thai register**:
+     - Use polished, consistent product terms: `"ลงชื่อเข้าใช้"` / `"เข้าสู่ระบบ"` (never casual `"ล็อกอิน"`), `"เบราว์เซอร์ในตัว"` & `"เบราว์เซอร์ภายนอก"` / `"เบราว์เซอร์หลักของเครื่อง"` (never `"เบราว์เซอร์ฝังตัว"` / `"เว็บวิว"`), `"ไม่สามารถ...ได้"` / `"จำกัดการ..."` (avoid harsh/blunt `"บล็อก..."`).
+     - Phrase guidance politely and clearly (`"สามารถ...เพื่อดำเนินการต่อ"`, `"กรุณาลองใหม่อีกครั้ง"`, calm parenthetical notes like `"(บัญชีองค์กรหรือสถานศึกษายังใช้งานได้ตามปกติ)"` matching `globalFixLanguageConflict` / `cloudSyncActiveDesc`).
+     - Avoid leaking developer jargon (`SSO`, `WebView`, `OAuth`, `IPC`, raw domains like `@gmail.com`) into everyday UI messages unless the feature/setting explicitly configures that technical parameter.
+   - **English register**:
+     - Match the same calm, concise desktop-app voice: `"built-in browser"` / `"external browser"` (not `"embedded browser"` / `"webview"`), `"Sign-in unavailable..."` / `"Could not..."` / `"restricts..."` (not harsh `"blocked"` or internal jargon).
+   - Always inspect existing `settings.*` and `webViewer.*` entries in `th.ts`/`en.ts` before authoring new copy so vocabulary and register stay unified.
+4. **Forbidden Patterns** (enforced automatically by `src/translation/translations.test.ts`):
    - NO inline `isTh ? "ไทย" : "EN"` or `language === "th" ? ... : ...` ternaries in UI components.
    - NO dead `t("existing.key") || "Fallback"` fallbacks.
    - NO hardcoded Thai or English user-facing strings in toasts, aria-labels, tooltips, or modals.
@@ -118,7 +133,7 @@ Always check and reuse these canonical shared modules first:
   - `MediaLightbox` — accessible full-screen media preview overlay
   - `FloatingWindow` & `FloatingWidgetsHost` — draggable floating tool shell & root singleton host
   - `useMarkdownCodeCopyTooltip` & `MarkdownFloatingTooltip` — AI markdown code copy & tooltips
-  - `ShortcutsSection` & `AboutUpdateCard` — shared Settings/Help cards
+  - `ShortcutsSection`, `ShortcutKeyRecorder`, & `AboutUpdateCard` — shared Settings/Help cards and customizable shortcut recorder
   - `NoteCollectionPrimitives` — shared sort/filter/badge/view-mode hooks & helpers
   - `EditorCheckbox` — accessible task-style checkbox
   - `EditorBackgroundLayer` — shared non-interactive background image layer rendered behind all editors (Markdown, Plain Text, CodeMirror, Canvas, PDF, Media)
@@ -126,7 +141,7 @@ Always check and reuse these canonical shared modules first:
   - `ColorPickerPanel` — unified 60fps custom SV/Hue/HEX/EyeDropper/Presets color picker panel across Settings, Editor, PDF, Canvas, Code Editor, Icon Picker, and QR Code Dialog (never use native `<input type="color">`)
   - `AppTabs` — unified accessible tab bar primitive (`underline` for navigation/panel headers and any tablist with ≥ 4 tabs; `segmented` strictly for 2–3 mode/source options inside dialogs/cards)
 - **Editor Shared Modules** (`src/components/editor/`): `WorkspaceMediaPickerShell`, `TableInteractiveOverlay`, `slashItems.tsx`, `turndownService.ts`, `extensions/editorExtensions.ts`.
-- **Shared Utilities** (`src/lib/`): `annotationPresets.ts` (`ANNOTATION_STROKE_COLORS`, `ANNOTATION_HIGHLIGHT_COLORS`, `ANNOTATION_FONT_SIZES`, `ANNOTATION_TOOL_DEFAULTS`, `ANNOTATION_TOOL_RANGES`), `colorUtils.ts` (`hsvToHex`, `hexToHsv`, `parseColorToHex`, `normalizeHexColor`), `storageUtils.ts` (`safeSetLocalStorageItem`, `pruneEvictableLocalStorage`, `saveNoteRecoveryBackup`, `clearNoteRecoveryBackup`, `trimSnapshotListForLocalStorage`), `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
+- **Shared Utilities** (`src/lib/`): `shortcuts.ts` (`SHORTCUT_DEFINITIONS`, `matchesActionShortcut`, `getEffectiveShortcut`, `getShortcutDisplay`, `toElectronAccelerator`, `validateShortcutBinding`, `findShortcutConflict`, `setShortcutRecordingActive`, `isShortcutRecordingActive`), `annotationPresets.ts` (`ANNOTATION_STROKE_COLORS`, `ANNOTATION_HIGHLIGHT_COLORS`, `ANNOTATION_FONT_SIZES`, `ANNOTATION_TOOL_DEFAULTS`, `ANNOTATION_TOOL_RANGES`), `colorUtils.ts` (`hsvToHex`, `hexToHsv`, `parseColorToHex`, `normalizeHexColor`), `storageUtils.ts` (`safeSetLocalStorageItem`, `pruneEvictableLocalStorage`, `saveNoteRecoveryBackup`, `clearNoteRecoveryBackup`, `trimSnapshotListForLocalStorage`), `motion.ts` (`LUNO_EASE`, `LUNO_SPRING_SNAPPY`, `LUNO_SPRING_SOFT`, `areAnimationsEnabled`, `useAnimationsEnabled`, `getScrollBehavior`, `resolveTransition`), `htmlUtils.ts` (`escapeHtml`), `systemTabs.ts` (`isSystemTab`, `isWebViewerTab`, `isVirtualTab`), `fileIconUtils.ts` (`formatFileSize`), `dateTimeFormatter.ts`, `fixLanguageSystem.ts` (`triggerInAppFixLanguage`, `FIX_LANGUAGE_EVENT`), `aiProvider.ts` (`executeAiAction`, `executeAiChatHistory`, `isAiProviderConfigured`), `ollamaApi.ts` (`fetchOllamaModels`, `normalizeOllamaBaseUrl`, `warmUpOllamaModel`), `lunoKnowledge.ts` (`LUNO_COMPACT_PRODUCT_IDENTITY`, `LUNO_SECURITY_AND_IP_GUARDRAIL`, `getRelevantLunoKnowledge`).
 
 ---
 
@@ -135,6 +150,7 @@ Always check and reuse these canonical shared modules first:
 1. **Audit & Reuse**: Search `src/components/shared/`, `src/components/ui/`, `src/components/editor/`, and `src/lib/` before writing new code.
 2. **Integrate Properly**:
    - New system tab → register in `src/lib/systemTabs.ts`, `src/components/shared/NoteIcon.tsx`, and `renderPaneViews()` in `src/pages/Index.tsx` (never duplicate across split/single panes).
+   - New creatable file format (`LN-LOCK-01`) → register its extension(s) and `contentFormat` in `CREATABLE_LOCKABLE_EXTENSIONS` / `CREATABLE_LOCKABLE_CONTENT_FORMATS` (`src/lib/noteCrypto.ts`), gate rendering behind `<LockedNoteViewer />` when locked, expose `onRelockNote` when decrypted, flush/encrypt cleanly on save & lock without plaintext recovery/version/history leaks (`clearNoteEditorHistory`), mask locked previews/snippets/search/graph, and verify the automated `LN-LOCK-01` guard in `src/lib/securityAndIntegrity.test.ts`.
    - New floating utility → wrap with `<FloatingWindow>` and register inside `FloatingWidgetsHost.tsx`.
    - New Electron IPC → add path confinement in `electron/main.js`, expose in `electron/preload.js`, type in `src/vite-env.d.ts`.
    - Preserve Breadcrumb portal IDs (`#breadcrumb-save-status-${paneId}`, `#breadcrumb-editor-actions-${paneId}`) and `luno:breadcrumb-mounted` events.
@@ -148,9 +164,9 @@ Always check and reuse these canonical shared modules first:
 Before finishing ANY code task in Luno Note, verify every item:
 - [ ] **Strict Scope Audit**: Reviewed `git diff` — zero unrequested changes to visual design, styling, layout, canvas rendering, behavior, defaults, copy, or unrelated files outside the direct impact of the user's request.
 - [ ] Reused existing `shared/` / `ui/` / `lib/` primitives where applicable (no copy-paste duplication).
-- [ ] All Tailwind classes are valid v3.4 utilities; Z-index strictly follows the 7-tier scale; overlays match their intent tier (`AlertDialog` vs `Dialog` vs `MediaLightbox` vs `FloatingWindow`); every toast includes a localized `description`.
-- [ ] All UI text exists in BOTH `src/translation/en.ts` and `src/translation/th.ts` with matching `{placeholders}`, zero inline `isTh?` ternaries, and zero dead `t() || ...` fallbacks.
-- [ ] No wildcard icon imports (`import * as ...`), no new `ElectronAPI` `any`/`Function` casts, no leaked secrets/locked-note backups.
+- [ ] All Tailwind classes are valid v3.4 utilities; Z-index strictly follows the 7-tier scale; overlays match their intent tier (`AlertDialog` vs `Dialog` vs `MediaLightbox` vs `FloatingWindow`); every hover label/hint uses Radix `<Tooltip>` (`src/components/ui/tooltip.tsx`) rather than native HTML `title`; every toast includes a localized `description`.
+- [ ] All UI text exists in BOTH `src/translation/en.ts` and `src/translation/th.ts` with matching `{placeholders}`, zero inline `isTh?` ternaries, zero dead `t() || ...` fallbacks, **zero unnecessary parenthetical English** in Thai copy, and **consistent Settings-grade register, tone, and terminology** across the entire app.
+- [ ] No wildcard icon imports (`import * as ...`), no new `ElectronAPI` `any`/`Function` casts, no leaked secrets/locked-note backups, and every creatable file type supports PIN locking (`LN-LOCK-01`).
 - [ ] All verification gates executed and passing:
   - `npx tsc --noEmit` (Exit 0)
   - `npm test` (100% passing, including `translations.test.ts` & `securityAndIntegrity.test.ts`)

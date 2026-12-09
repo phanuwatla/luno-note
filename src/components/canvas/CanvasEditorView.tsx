@@ -33,6 +33,13 @@ import type { Note } from "@/hooks/useNotes";
 import { FONT_FAMILY_CSS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { getToolbarIcon } from "@/lib/iconPacks";
+import {
+  formatShortcutCompact,
+  getEffectiveShortcut,
+  isShortcutRecordingActive,
+  matchesActionShortcut,
+  type ShortcutActionId,
+} from "@/lib/shortcuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -1482,8 +1489,10 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     const hasNativeTextSelection = () =>
       Boolean(typeof window !== "undefined" && window.getSelection()?.toString());
 
+    const customShortcuts = settings.customShortcuts;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      if (isShortcutRecordingActive()) return;
       if (!canHandleCanvasEvent(e.target as HTMLElement | null)) return;
 
       if (e.code === "Space" && !e.repeat) {
@@ -1541,12 +1550,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         setSelectedEdgeId(null);
         return;
       }
-      if (isMod && (key === "d" || code === "KeyD" || key === "ก")) {
+      if (matchesActionShortcut(e, "canvasDuplicate", customShortcuts)) {
         e.preventDefault();
         handleDuplicateSelection();
         return;
       }
-      if (isMod && (key === "0" || code === "Digit0" || code === "Numpad0")) {
+      if (matchesActionShortcut(e, "canvasFitToScreen", customShortcuts)) {
         e.preventDefault();
         handleFitToScreen();
         return;
@@ -1566,6 +1575,28 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         e.preventDefault();
         handleZoomOut();
         return;
+      }
+
+      // Customizable tool switching (supports single keys or custom modifier combos, English & Thai layouts)
+      const canvasToolActions: Array<[ShortcutActionId, CanvasTool]> = [
+        ["canvasSelect", "select"],
+        ["canvasHand", "hand"],
+        ["canvasTextCard", "text"],
+        ["canvasSticky", "sticky"],
+        ["canvasGroup", "group"],
+        ["canvasPen", "pen"],
+        ["canvasHighlighter", "highlighter"],
+        ["canvasEraser", "eraser"],
+      ];
+      for (const [actionId, targetTool] of canvasToolActions) {
+        if (matchesActionShortcut(e, actionId, customShortcuts)) {
+          if (readOnly && targetTool !== "select" && targetTool !== "hand") {
+            return;
+          }
+          e.preventDefault();
+          handleSelectTool(targetTool);
+          return;
+        }
       }
 
       if (isMod || e.altKey) return;
@@ -1640,47 +1671,6 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           return;
         }
       }
-
-      // Single-key tool switching (English & Thai Kedmanee layouts, aligned with PDF Editor)
-      if (!e.shiftKey) {
-        const toolByCodeMap: Record<string, CanvasTool> = {
-          KeyV: "select",
-          KeyH: "hand",
-          KeyT: "text",
-          KeyS: "sticky",
-          KeyG: "group",
-          KeyP: "pen",
-          KeyM: "highlighter",
-          KeyE: "eraser",
-        };
-        const toolByKeyMap: Record<string, CanvasTool> = {
-          v: "select",
-          h: "hand",
-          t: "text",
-          s: "sticky",
-          g: "group",
-          p: "pen",
-          m: "highlighter",
-          e: "eraser",
-          // Thai Kedmanee layout mappings
-          "อ": "select",
-          "้": "hand",
-          "ะ": "text",
-          "ห": "sticky",
-          "เ": "group",
-          "ย": "pen",
-          "ท": "highlighter",
-          "ำ": "eraser",
-        };
-        const targetTool = toolByCodeMap[code] || toolByKeyMap[key];
-        if (targetTool) {
-          if (readOnly && targetTool !== "select" && targetTool !== "hand") {
-            return;
-          }
-          e.preventDefault();
-          handleSelectTool(targetTool);
-        }
-      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1749,6 +1739,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     handleZoomOut,
     handleDeleteSelection,
     openEditLinkDialog,
+    settings.customShortcuts,
   ]);
 
   // Pointer interaction refs
@@ -2375,7 +2366,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         activeTool === "highlighter" ||
         activeTool === "eraser" ||
         activeTool === "shape" ||
-        activeTool === "sticky"
+        activeTool === "sticky" ||
+        activeTool === "group"
       ) {
         return;
       }
@@ -2949,25 +2941,30 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     const screenPt = getLocalScreenPoint(e);
     setIsViewportInteracting(true);
 
+    const deltaMultiplier = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    const deltaX = e.deltaX * deltaMultiplier;
+    const deltaY = e.deltaY * deltaMultiplier;
+
     let nextVp: CanvasViewport;
-    if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      nextVp = {
-        ...viewportRef.current,
-        x: viewportRef.current.x - e.deltaY,
-        y: viewportRef.current.y - e.deltaX,
-      };
-    } else if (Math.abs(e.deltaX) > 0 && Math.abs(e.deltaY) === 0 && !e.ctrlKey && !e.metaKey) {
-      nextVp = {
-        ...viewportRef.current,
-        x: viewportRef.current.x - e.deltaX,
-      };
-    } else {
-      const zoomFactor = Math.exp(-e.deltaY * 0.0015);
+    if (e.ctrlKey || e.metaKey) {
+      const zoomFactor = Math.exp(-deltaY * 0.0015);
       nextVp = zoomViewportAtPoint(
         viewportRef.current,
         viewportRef.current.zoom * zoomFactor,
         screenPt
       );
+    } else if (e.shiftKey) {
+      const horizontalDelta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+      nextVp = {
+        ...viewportRef.current,
+        x: viewportRef.current.x - horizontalDelta,
+      };
+    } else {
+      nextVp = {
+        ...viewportRef.current,
+        x: viewportRef.current.x - deltaX,
+        y: viewportRef.current.y - deltaY,
+      };
     }
 
     viewportRef.current = nextVp;
@@ -3880,7 +3877,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     );
   };
 
-  // Native SVG cursors for Eraser (PDF Editor parity) and Sticky Note placement
+  // Native SVG cursors for Eraser (PDF Editor parity), Sticky Note, and Group placement
   const eraserCursorStyle = useMemo<React.CSSProperties | undefined>(() => {
     if (spacePressed || readOnly) {
       return hoverCursor ? { cursor: hoverCursor } : undefined;
@@ -3889,6 +3886,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       const stickySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M6 1v10M1 6h10" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/><path d="M6 1v10M1 6h10" stroke="#ffffff" stroke-width="1.25" stroke-linecap="round"/><path d="M11 10h13a1.5 1.5 0 0 1 1.5 1.5v10.5L21 26.5H11A1.5 1.5 0 0 1 9.5 25V11.5A1.5 1.5 0 0 1 11 10Z" fill="#fef08a" stroke="#ca8a04" stroke-width="1.35" stroke-linejoin="round"/><path d="M21 26.5V22h4.5" fill="#fde047" stroke="#ca8a04" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
       return {
         cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(stickySvg)}") 6 6, crosshair`,
+      };
+    }
+    if (activeTool === "group") {
+      const groupFill = isDark ? "#164e63" : "#cffafe";
+      const groupSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M6 1v10M1 6h10" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/><path d="M6 1v10M1 6h10" stroke="#ffffff" stroke-width="1.25" stroke-linecap="round"/><rect x="9.5" y="10" width="8.5" height="3.5" rx="1.25" fill="#06b6d4"/><rect x="9.5" y="15" width="16.5" height="11.5" rx="2.2" fill="${groupFill}" stroke="#06b6d4" stroke-width="1.4"/></svg>`;
+      return {
+        cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(groupSvg)}") 6 6, crosshair`,
       };
     }
     if (activeTool !== "eraser") {
@@ -3902,14 +3906,15 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     return {
       cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${half} ${half}, crosshair`,
     };
-  }, [activeTool, spacePressed, readOnly, hoverCursor, eraserWidth, viewport.zoom]);
+  }, [activeTool, spacePressed, readOnly, hoverCursor, eraserWidth, viewport.zoom, isDark]);
 
   const cursorClass = spacePressed || activeTool === "hand"
     ? "cursor-grab active:cursor-grabbing"
     : activeTool === "pen" ||
       activeTool === "highlighter" ||
       activeTool === "shape" ||
-      activeTool === "sticky"
+      activeTool === "sticky" ||
+      activeTool === "group"
     ? "cursor-crosshair"
     : activeTool === "text"
     ? "cursor-text"
@@ -4170,7 +4175,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                     activeTool === "highlighter" ||
                     activeTool === "eraser" ||
                     activeTool === "shape" ||
-                    activeTool === "sticky"
+                    activeTool === "sticky" ||
+                    activeTool === "group"
                       ? "pointer-events-none"
                       : "pointer-events-auto"
                   }
@@ -4273,7 +4279,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                         >
                           <CopyPlus className="h-4 w-4 shrink-0 text-muted-foreground" />
                           <span>{t("canvas.duplicate")}</span>
-                          <ContextMenuShortcut>Ctrl+D</ContextMenuShortcut>
+                          <ContextMenuShortcut>
+                            {formatShortcutCompact(getEffectiveShortcut("canvasDuplicate", settings.customShortcuts))}
+                          </ContextMenuShortcut>
                         </ContextMenuItem>
                       </>
                     )}
@@ -4394,7 +4402,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             >
               <Maximize2 className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span>{t("canvas.fitToScreen")}</span>
-              <ContextMenuShortcut>Ctrl+0</ContextMenuShortcut>
+              <ContextMenuShortcut>
+                {formatShortcutCompact(getEffectiveShortcut("canvasFitToScreen", settings.customShortcuts))}
+              </ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuItem
               onClick={() => void handleExportPng()}

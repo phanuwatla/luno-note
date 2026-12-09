@@ -99,9 +99,9 @@ export function AboutUpdateCard({
                 type="button"
                 onClick={appUpdate.downloadUpdate}
                 disabled={appUpdate.isDownloading}
-                className="w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="min-w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium whitespace-nowrap hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
-                <Download className="h-4 w-4" />
+                <Download className="h-4 w-4 shrink-0" />
                 <span>{t("settings.downloadUpdate")}</span>
               </button>
             )}
@@ -110,9 +110,9 @@ export function AboutUpdateCard({
               <button
                 type="button"
                 onClick={appUpdate.quitAndInstall}
-                className="w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="min-w-48 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-[13px] font-medium whitespace-nowrap hover:bg-primary/90 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw className="h-4 w-4 shrink-0" />
                 <span>{t("settings.installAndRestart")}</span>
               </button>
             )}
@@ -122,12 +122,12 @@ export function AboutUpdateCard({
                 type="button"
                 onClick={() => appUpdate.checkForUpdates(true)}
                 disabled={appUpdate.isChecking || appUpdate.isDownloading}
-                className="w-48 h-9 px-3.5 rounded-xl border border-input bg-background/80 hover:bg-muted text-foreground text-[13px] font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="min-w-48 h-9 px-3.5 rounded-xl border border-input bg-background/80 hover:bg-muted text-foreground text-[13px] font-medium whitespace-nowrap transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {appUpdate.isChecking ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
                 ) : (
-                  <RefreshCw className="h-4 w-4 text-muted-foreground" />
+                  <RefreshCw className="h-4 w-4 shrink-0 text-muted-foreground" />
                 )}
                 <span>
                   {appUpdate.isChecking

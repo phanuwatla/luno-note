@@ -105,7 +105,7 @@ describe("templates.ts", () => {
 
     const journalTxtTh = getNoteTemplateContent("journal", "th", "plain");
     expect(journalTxtTh).toContain("ไดอารี่และบันทึกประจำวัน");
-    expect(journalTxtTh).toContain("Highlights & Gratitude");
+    expect(journalTxtTh).toContain("สิ่งดีๆ & เรื่องที่รู้สึกขอบคุณวันนี้");
 
     // 6. Work Log
     const workLogTxt = getNoteTemplateContent("work-log", "en", "plain");
@@ -161,7 +161,7 @@ describe("templates.ts", () => {
 
     const recipeTxtTh = getNoteTemplateContent("recipe-txt", "th", "plain");
     expect(recipeTxtTh).toContain("สูตรอาหาร: พาสต้าเส้นสดซอสเห็ดทรัฟเฟิล");
-    expect(recipeTxtTh).toContain("ขั้นตอนการทำ (Step-by-Step Instructions)");
+    expect(recipeTxtTh).toContain("ขั้นตอนการทำ");
   });
 
   it("generates Markdown templates correctly including new additions", () => {
@@ -193,7 +193,7 @@ describe("templates.ts", () => {
 
     const cornellTh = getNoteTemplateContent("cornell-notes", "th", "markdown");
     expect(cornellTh).toContain("บันทึกการเรียนแบบคอร์เนลล์");
-    expect(cornellTh).toContain("คำถามและประเด็นสำคัญ (Cue Column)");
+    expect(cornellTh).toContain("คำถามและประเด็นสำคัญ");
 
     // 4. Content Planner
     const contentPlanner = getNoteTemplateContent("content-planner", "en", "markdown");

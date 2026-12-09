@@ -157,7 +157,7 @@ const VideoPlayerComponent: React.FC<VideoPlayerProps> = ({
 }) => {
   const { t } = useTranslation();
   const appSettings = useAppSettingsSafe();
-  const showFileExtensions = appSettings?.settings?.showFileExtensions !== false;
+  const showFileExtensions = appSettings?.settings?.showFileExtensions === true;
   const formattedTitle = title ? formatDisplayFileName(title, showFileExtensions) : title;
 
   const onLoadedMetadataRef = useRef(onLoadedMetadata);

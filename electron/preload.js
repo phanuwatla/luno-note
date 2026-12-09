@@ -89,6 +89,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
       return "";
     }
   },
+  readClipboardHtml: async () => {
+    try {
+      if (clipboard && typeof clipboard.readHTML === "function") {
+        const val = clipboard.readHTML();
+        if (val) return val;
+      }
+    } catch {}
+    try {
+      return await ipcRenderer.invoke("read-clipboard-html");
+    } catch (e) {
+      console.warn("readClipboardHtml error:", e);
+      return "";
+    }
+  },
   writeClipboardText: async (text) => {
     try {
       if (clipboard && typeof clipboard.writeText === "function") {

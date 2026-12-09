@@ -1,6 +1,7 @@
 import HtmlCodeEditor, { HtmlCodeEditorHandle } from "@/components/HtmlCodeEditor";
 import { PdfEditorView, PdfEditorViewHandle, clearPdfEditorDraft, pdfDraftBookmarksMap, pdfSessionCleanBase64Map } from "@/components/PdfEditorView";
 import { loadPersistedCanvasMinimapOpen, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
+import { clearCanvasHistorySession } from "@/lib/canvas/canvasHistory";
 import type { CanvasEditorViewHandle, CanvasViewerLiveState } from "@/components/canvas/CanvasEditorView";
 import {
   getElectronCleanBasePdfPath,
@@ -56,6 +57,7 @@ import {
   Moon,
   MoreHorizontal,
   ClipboardList,
+  ClipboardType,
   Pen,
   Plus,
   Square,
@@ -197,8 +199,9 @@ import {
   ANNOTATION_TOOL_DEFAULTS,
   ANNOTATION_TOOL_RANGES,
 } from "@/lib/annotationPresets";
+import { parseColorToHex } from "@/lib/colorUtils";
 import { formatDisplayFileName, getNoteDefaultIconKey, getNoteDisplayName, formatFileSize } from "@/lib/fileIconUtils";
-import { copyToClipboard } from "@/lib/clipboardUtils";
+import { copyToClipboard, readTextFromClipboard, readHtmlFromClipboard } from "@/lib/clipboardUtils";
 import { escapeHtml } from "@/lib/htmlUtils";
 export { escapeHtml };
 import { docxToHtml } from "@/lib/docxUtils";
@@ -215,16 +218,24 @@ import {
   applyKeyboardSwitchAfterFix,
   type FixLanguageEventDetail,
 } from "@/lib/fixLanguageSystem";
+import {
+  SHORTCUT_DEFINITION_MAP,
+  isShortcutCustomized,
+  isShortcutRecordingActive,
+  matchesActionShortcut,
+  matchesShortcutEvent,
+  type ShortcutActionId,
+} from "@/lib/shortcuts";
 import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
-import { type AiActionType } from "@/lib/geminiApi";
+import { formatModelName, type AiActionType } from "@/lib/geminiApi";
 import { executeAiAction, isAiProviderConfigured } from "@/lib/aiProvider";
 export type { AiActionType };
 import { EditorContent, ReactNodeViewRenderer, useEditor, Editor as TiptapEditor } from "@tiptap/react";
 import { Extension, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
 import { EditorState, Selection, TextSelection, Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { InputRule, inputRules } from "@tiptap/pm/inputrules";
-import { DOMSerializer } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment as PMFragment, Slice } from "@tiptap/pm/model";
 import Image from "@tiptap/extension-image";
 import ImageNodeView, { dataUrlToBlobUrl, asyncDataUrlToBlobUrl, imageLocalCache } from "@/components/editor/ImageNodeView";
 import Link from "@tiptap/extension-link";
@@ -245,7 +256,20 @@ import { countWords, countCharacters } from "@/lib/wordCount";
 import { formatDateForFileName, formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import HeadingToggle, { headingTogglePluginKey } from "@/lib/headingToggle";
 export { HeadingToggle, headingTogglePluginKey };
-import { Underline, Highlight, Superscript, Subscript, Kbd, TextColor, FontFamily, FontSize, TextAlign } from "@/lib/tiptapCustomMarks";
+import {
+  Underline,
+  Highlight,
+  Superscript,
+  Subscript,
+  Kbd,
+  TextColor,
+  FontFamily,
+  FontSize,
+  TextAlign,
+  applyEditorHighlightColor,
+  removeEditorHighlight,
+  toggleEditorHighlight,
+} from "@/lib/tiptapCustomMarks";
 import {
   hashtagPluginKey,
   HashtagDecoration,
@@ -279,6 +303,16 @@ import {
   type LivePreviewOptions,
 } from "@/components/editor/extensions/editorExtensions";
 import {
+  EditorSearch,
+  clearEditorSearch,
+  findNextEditorSearchMatch,
+  findPrevEditorSearchMatch,
+  getSelectedEditorSearchText,
+  scrollEditorSearchMatchIntoView,
+  setEditorSearchQuery as setProseMirrorSearchQuery,
+  type EditorSearchStats,
+} from "@/components/editor/extensions/editorSearch";
+import {
   SLASH_ITEMS,
   insertFootnoteAtSelection,
   slashMenuStateRef,
@@ -286,6 +320,23 @@ import {
   type SlashMenuItem,
 } from "@/components/editor/slashItems";
 import { TableInteractiveOverlay } from "@/components/editor/TableInteractiveOverlay";
+import { TableInsertPicker } from "@/components/editor/TableInsertPicker";
+import {
+  clearActiveTableCellContents,
+  duplicateActiveTableColumn,
+  duplicateActiveTableRow,
+  exitTableBelow,
+  findGfmTableLineIndices,
+  focusEditorBottomArea,
+  getActiveTableColumnAlignment,
+  insertSmartTable,
+  isCursorTrappedAtTableBottom,
+  isSlashTableQueryInProgress,
+  isStandaloneMarkdownTableText,
+  parseSlashTableQuery,
+  setTableColumnAlignment,
+  tryConvertGfmTableOnEnter,
+} from "@/components/editor/tableUtils";
 import { createTurndownService } from "@/components/editor/turndownService";
 import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePickerDialog";
 import { WorkspaceVideoPickerDialog } from "@/components/editor/WorkspaceVideoPickerDialog";
@@ -295,6 +346,7 @@ import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
 import { EditorBackgroundLayer } from "@/components/shared/EditorBackgroundLayer";
 import { encryptNoteContent, isEncryptedNote } from "@/lib/noteCrypto";
 import { canUseNativeFileSystem, getStoredFileHandle, removeStoredFileHandle, setStoredFileHandle, requestPermissionIfAvailable, isNoteDeleted, isRelativePathDeleted, type CreateNoteOptions, type OpenFolderPending } from "@/lib/fileHandles";
+import { hasFileNameCollision, isNumberedCollisionVariant } from "@/lib/fileNameCollision";
 import { rewriteHtmlForPreview } from "@/lib/htmlPreview";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
@@ -317,6 +369,9 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Heading1Icon } from "@/components/icons/Heading1Icon";
@@ -331,6 +386,53 @@ import { PanelRightCloseIcon } from "@/components/icons/PanelRightCloseIcon";
 import { DeleteRowIcon } from "@/components/icons/DeleteRowIcon";
 import { DeleteColumnIcon } from "@/components/icons/DeleteColumnIcon";
 import { DeleteTableIcon } from "@/components/icons/DeleteTableIcon";
+
+/**
+ * Inserts plain text directly into a ProseMirror EditorView without preserving
+ * any clipboard HTML/rich formatting and without triggering image paste handlers.
+ */
+export function insertPlainTextIntoView(view: EditorView, text: string): boolean {
+  if (!view || !view.editable) return false;
+  const normalized = text.replace(/\r\n?/g, "\n");
+  if (!normalized) return false;
+
+  const { state } = view;
+  const isInsideCodeBlock = Boolean(state.selection.$from.parent.type.spec.code);
+
+  if (isInsideCodeBlock || !normalized.includes("\n")) {
+    const tr = state.tr
+      .insertText(normalized)
+      .scrollIntoView()
+      .setMeta("paste", true)
+      .setMeta("uiEvent", "paste");
+    view.dispatch(tr);
+    return true;
+  }
+
+  const paragraphType = state.schema.nodes.paragraph;
+  if (paragraphType) {
+    const lines = normalized.split("\n");
+    const nodes = lines.map((line) =>
+      line.length > 0 ? paragraphType.create(null, state.schema.text(line)) : paragraphType.create()
+    );
+    const slice = new Slice(PMFragment.from(nodes), 1, 1);
+    const tr = state.tr
+      .replaceSelection(slice)
+      .scrollIntoView()
+      .setMeta("paste", true)
+      .setMeta("uiEvent", "paste");
+    view.dispatch(tr);
+    return true;
+  }
+
+  const tr = state.tr
+    .insertText(normalized)
+    .scrollIntoView()
+    .setMeta("paste", true)
+    .setMeta("uiEvent", "paste");
+  view.dispatch(tr);
+  return true;
+}
 
 export {
   HashtagDecoration,
@@ -443,6 +545,7 @@ export function clearNoteEditorHistory(noteId: string) {
   codeEditorContentMap.delete(noteId);
   noteScrollPositionMap.delete(noteId);
   clearPdfEditorDraft(noteId);
+  clearCanvasHistorySession(noteId);
   try {
     sessionStorage.removeItem(`luno_scroll_${noteId}`);
     clearNoteRecoveryBackup(noteId);
@@ -626,7 +729,12 @@ export function normalizeSerializedMarkdown(markdown: string): string {
   });
 
   clean = clean.replace(/<!--luno:blank-->/g, "");
-  clean = clean.replace(/\n[ \t]*\|[ \t|]*\n/g, "\n\n");
+  // Strip stray pipe-only artifact lines ONLY outside valid GFM tables so empty table rows (`|  |  |  |`) are preserved
+  const normLines = clean.split("\n");
+  const gfmTableLines = findGfmTableLineIndices(normLines);
+  clean = normLines
+    .map((line, idx) => (!gfmTableLines.has(idx) && /^[ \t]*\|[ \t|]*$/.test(line) ? "" : line))
+    .join("\n");
   clean = clean.replace(/[ \t]+(?=\n)/g, "");
   clean = clean.replace(/^\n+|\n+$/g, "");
 
@@ -665,6 +773,11 @@ export function parseFootnoteInlineMarkdown(content: string): string {
 export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boolean = false): string {
   if (!markdown) return "";
   const lines = markdown.split("\n");
+  const gfmTableLines = findGfmTableLineIndices(lines);
+  const isBlankOrStrayPipeLine = (idx: number): boolean => {
+    const candidate = lines[idx];
+    return !candidate.trim() || (!gfmTableLines.has(idx) && /^\s*\|[\s|]*$/.test(candidate));
+  };
   let inFencedCode = false;
   let fenceChar = "";
   let fenceLength = 0;
@@ -742,7 +855,7 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
     }
 
     // Handle empty or blank lines (Obsidian compatibility: every blank line becomes an editable empty paragraph)
-    if (!line.trim() || /^\s*\|[\s|]*$/.test(line)) {
+    if (isBlankOrStrayPipeLine(i)) {
       inList = false;
       if (isReadingMode && justStrippedFootnote) {
         // Skip blank lines immediately following a stripped footnote definition in reading mode
@@ -752,7 +865,7 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
 
       // Find the next non-empty line to check if it's an indented list / continuation block
       let nextNonEmptyIdx = i + 1;
-      while (nextNonEmptyIdx < lines.length && (!lines[nextNonEmptyIdx].trim() || /^\s*\|[\s|]*$/.test(lines[nextNonEmptyIdx]))) {
+      while (nextNonEmptyIdx < lines.length && isBlankOrStrayPipeLine(nextNonEmptyIdx)) {
         nextNonEmptyIdx++;
       }
       const nextNonEmptyLine = nextNonEmptyIdx < lines.length ? lines[nextNonEmptyIdx] : "";
@@ -766,7 +879,7 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
 
       // Count consecutive blank lines (cap at 50 to prevent freezing on massive corrupted whitespace files)
       let blankCount = 1;
-      while (i + 1 < lines.length && (!lines[i + 1].trim() || /^\s*\|[\s|]*$/.test(lines[i + 1]))) {
+      while (i + 1 < lines.length && isBlankOrStrayPipeLine(i + 1)) {
         const nextCandidate = lines[i + 1];
         if (nextCandidate.length > 0 && /^[ \t]{2,}/.test(nextCandidate)) {
           break;
@@ -1060,10 +1173,10 @@ export function hasReadingModeFootnotesDoc(doc: any): boolean {
 }
 
 export const EDITOR_CLASSES =
-  "w-full max-w-full break-words [word-break:normal] outline-none text-foreground cursor-text [&_.is-empty::before]:pointer-events-none [&_.is-empty::before]:float-left [&_.is-empty::before]:h-0 [&_.is-empty::before]:text-muted-foreground/40 [&_.is-empty::before]:content-[attr(data-placeholder)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>h1:first-child]:text-2xl [&>h1:first-child]:font-semibold [&>h1:first-child]:leading-tight [&>h1:first-child]:md:text-3xl [&>h1:first-child]:mb-6 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_a]:cursor-pointer [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_h1]:text-2xl [&_h1]:font-semibold [&_h1]:md:text-3xl [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-foreground [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:text-base [&_h4]:font-semibold [&_h5]:text-sm [&_h5]:font-semibold [&_h6]:text-xs [&_h6]:font-semibold [&_h6]:text-muted-foreground [&_img]:my-0 [&_img]:h-auto [&_img]:max-w-full [&_ol]:my-0 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-0 [&_ul]:my-0 [&_ul]:list-disc [&_ul]:pl-6 [&_details]:my-0 [&_details]:py-0 [&_details_summary]:my-0 [&_details_summary]:py-0" +
-  " [&_ul[data-type='taskList']]:list-none [&_ul[data-type='taskList']]:pl-0 [&_ul[data-type='taskList']_li]:flex [&_ul[data-type='taskList']_li]:items-start [&_ul[data-type='taskList']_li]:gap-0 [&_ul[data-type='taskList']_li_label]:w-6 [&_ul[data-type='taskList']_li_label]:h-7 [&_ul[data-type='taskList']_li_label]:shrink-0 [&_ul[data-type='taskList']_li_label]:flex [&_ul[data-type='taskList']_li_label]:items-center [&_ul[data-type='taskList']_li_label]:justify-center [&_ul[data-type='taskList']_li_label_input]:h-[14px] [&_ul[data-type='taskList']_li_label_input]:w-[14px] [&_ul[data-type='taskList']_li_label_input]:bg-transparent [&_ul[data-type='taskList']_li_label_input]:rounded-[3px] [&_ul[data-type='taskList']_li_label_input]:border [&_ul[data-type='taskList']_li_label_input]:border-muted-foreground/50 [&_ul[data-type='taskList']_li_label_input]:cursor-pointer [&_ul[data-type='taskList']_li_label_input]:accent-primary [&_ul[data-type='taskList']_li_>_div]:flex-1 [&_ul[data-type='taskList']_li_>_div_p]:my-0 [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:line-through [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:text-muted-foreground/90" +
+  "w-full max-w-full break-words [word-break:normal] outline-none text-editor-foreground cursor-text [&_.is-empty::before]:pointer-events-none [&_.is-empty::before]:float-left [&_.is-empty::before]:h-0 [&_.is-empty::before]:text-editor-muted-foreground/40 [&_.is-empty::before]:content-[attr(data-placeholder)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>h1:first-child]:text-2xl [&>h1:first-child]:font-semibold [&>h1:first-child]:leading-tight [&>h1:first-child]:md:text-3xl [&>h1:first-child]:mb-6 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_a]:cursor-pointer [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_h1]:text-2xl [&_h1]:font-semibold [&_h1]:md:text-3xl [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-editor-foreground [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:text-base [&_h4]:font-semibold [&_h5]:text-sm [&_h5]:font-semibold [&_h6]:text-xs [&_h6]:font-semibold [&_h6]:text-editor-muted-foreground [&_img]:my-0 [&_img]:h-auto [&_img]:max-w-full [&_ol]:my-0 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-0 [&_ul]:my-0 [&_ul]:list-disc [&_ul]:pl-6 [&_details]:my-0 [&_details]:py-0 [&_details_summary]:my-0 [&_details_summary]:py-0" +
+  " [&_ul[data-type='taskList']]:list-none [&_ul[data-type='taskList']]:pl-0 [&_ul[data-type='taskList']_li]:flex [&_ul[data-type='taskList']_li]:items-start [&_ul[data-type='taskList']_li]:gap-0 [&_ul[data-type='taskList']_li_label]:w-6 [&_ul[data-type='taskList']_li_label]:h-7 [&_ul[data-type='taskList']_li_label]:shrink-0 [&_ul[data-type='taskList']_li_label]:flex [&_ul[data-type='taskList']_li_label]:items-center [&_ul[data-type='taskList']_li_label]:justify-center [&_ul[data-type='taskList']_li_label_input]:h-[14px] [&_ul[data-type='taskList']_li_label_input]:w-[14px] [&_ul[data-type='taskList']_li_label_input]:bg-transparent [&_ul[data-type='taskList']_li_label_input]:rounded-[3px] [&_ul[data-type='taskList']_li_label_input]:border [&_ul[data-type='taskList']_li_label_input]:border-muted-foreground/50 [&_ul[data-type='taskList']_li_label_input]:cursor-pointer [&_ul[data-type='taskList']_li_label_input]:accent-primary [&_ul[data-type='taskList']_li_>_div]:flex-1 [&_ul[data-type='taskList']_li_>_div_p]:my-0 [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:line-through [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:text-editor-muted-foreground/90" +
   " [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:max-w-full [&_.tableWrapper]:my-4 [&_table]:my-0 [&_table]:w-[70%] max-md:[&_table]:w-full [&_td]:border [&_td]:border-border/60 [&_td]:py-2 [&_td]:px-3 [&_td]:relative [&_th]:border [&_th]:border-border/60 [&_th]:py-2 [&_th]:px-3 [&_th]:bg-muted [&_th]:font-semibold [&_th]:text-left [&_td_p]:my-0 [&_td_p]:leading-normal [&_th_p]:my-0 [&_th_p]:leading-normal" +
-  " [&_.footnote-ref]:text-primary [&_.footnote-ref]:no-underline hover:[&_.footnote-ref]:underline [&_.footnote-ref]:font-medium [&_.footnote-ref]:cursor-pointer [&_sup]:text-[0.75em] [&_sup]:leading-none [&_sup]:align-super [&_sub]:text-[0.75em] [&_sub]:leading-none [&_sub]:align-sub [&_.footnote-def]:text-sm [&_.footnote-def]:text-muted-foreground [&_.footnote-def]:my-1 [&_.footnote-backref]:text-primary [&_.footnote-backref]:no-underline hover:[&_.footnote-backref]:underline [&_.footnote-backref]:font-medium [&_.footnote-backref]:cursor-pointer";
+  " [&_.footnote-ref]:text-primary [&_.footnote-ref]:no-underline hover:[&_.footnote-ref]:underline [&_.footnote-ref]:font-medium [&_.footnote-ref]:cursor-pointer [&_sup]:text-[0.75em] [&_sup]:leading-none [&_sup]:align-super [&_sub]:text-[0.75em] [&_sub]:leading-none [&_sub]:align-sub [&_.footnote-def]:text-sm [&_.footnote-def]:text-editor-muted-foreground [&_.footnote-def]:my-1 [&_.footnote-backref]:text-primary [&_.footnote-backref]:no-underline hover:[&_.footnote-backref]:underline [&_.footnote-backref]:font-medium [&_.footnote-backref]:cursor-pointer";
 
 // escapeHtml is re-exported from @/lib/htmlUtils
 
@@ -1904,6 +2017,40 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   // QR Code Generator Dialog State
   const [qrCodeDialogOpen, setQrCodeDialogOpen] = useState(false);
 
+  // Toolbar Table Picker & Floating Overflow Table Picker State
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [floatingTablePickerState, setFloatingTablePickerState] = useState<{
+    open: boolean;
+    coords: { top: number; left: number } | null;
+  }>({
+    open: false,
+    coords: null,
+  });
+  const floatingTablePickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!floatingTablePickerState.open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        floatingTablePickerRef.current &&
+        !floatingTablePickerRef.current.contains(e.target as Node)
+      ) {
+        setFloatingTablePickerState({ open: false, coords: null });
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFloatingTablePickerState({ open: false, coords: null });
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [floatingTablePickerState.open]);
+
   // Floating Slash Emoji Picker State
   const [slashEmojiState, setSlashEmojiState] = useState<{
     open: boolean;
@@ -2070,7 +2217,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         });
 
         // Also trigger full workspace sync in background
-        void syncEngine.syncAllNotes(notes || [note]);
+        void syncEngine.syncAllNotes(notes || [note], undefined, undefined, {
+          pruneRemote: Boolean(notes),
+        });
       }
 
       // If we now have a driveFileId:
@@ -2079,7 +2228,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         await presentShareSuccess(link, { closeSyncDialog: true });
       } else {
         // Fallback: full sync and get structure
-        await syncEngine.syncAllNotes(notes || [note]);
+        await syncEngine.syncAllNotes(notes || [note], undefined, undefined, {
+          pruneRemote: Boolean(notes),
+        });
         const updated = (notes || []).find((n) => n.id === note.id);
         const finalId = updated?.driveFileId || note.driveFileId;
         if (finalId) {
@@ -2376,6 +2527,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [pdfActiveFontFamily, setPdfActiveFontFamily] = useState<string>("");
   const [pdfActiveHighlightColor, setPdfActiveHighlightColor] = useState<string>(ANNOTATION_TOOL_DEFAULTS.highlightColor);
   const [pdfActiveHighlightWidth, setPdfActiveHighlightWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.highlightWidth);
+  const [editorHighlightColor, setEditorHighlightColor] = useState<string>(ANNOTATION_TOOL_DEFAULTS.highlightColor);
+  const editorHighlightColorRef = useRef<string>(ANNOTATION_TOOL_DEFAULTS.highlightColor);
+  editorHighlightColorRef.current = editorHighlightColor;
   const [pdfActiveEraserWidth, setPdfActiveEraserWidth] = useState<number>(ANNOTATION_TOOL_DEFAULTS.eraserWidth);
   const [pdfActiveShapeFillColor, setPdfActiveShapeFillColor] = useState<string | null>(null);
   const [pdfActiveShapeFillOpacity, setPdfActiveShapeFillOpacity] = useState<number>(100);
@@ -2392,7 +2546,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   useEffect(() => {
     setCanvasViewerState(null);
     setCanvasGridPopoverOpen(false);
-  }, [note?.id]);
+  }, [note?.id, isNoteCurrentlyLocked]);
   const pdfViewerStateRef = useRef<InkoViewerLiveState | null>(null);
   pdfViewerStateRef.current = pdfViewerState;
   const pdfActiveToolRef = useRef<InkoTool | null>(null);
@@ -2407,7 +2561,32 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       selectedMeta: tool === "select" ? prev.selectedMeta : null,
     } : null));
     pdfEditorRef.current?.setTool(tool);
-  }, []);
+    if (tool === "text") {
+      const defaultPdfFontId = settings.editorFontFamily || settings.fontFamily || "inter";
+      const defaultCss =
+        customFonts?.find((f) => f.id === defaultPdfFontId)?.css ||
+        FONT_OPTIONS.find((f) => f.id === defaultPdfFontId)?.css ||
+        FONT_FAMILY_CSS[defaultPdfFontId] ||
+        "";
+      const effectiveCss = pdfActiveFontFamily || defaultCss;
+      if (effectiveCss) {
+        pdfEditorRef.current?.setFontFamily(effectiveCss);
+      }
+    }
+  }, [pdfActiveFontFamily, settings.editorFontFamily, settings.fontFamily, customFonts]);
+
+  useEffect(() => {
+    if (!note || !isPdfFile(note) || pdfActiveFontFamily) return;
+    const defaultPdfFontId = settings.editorFontFamily || settings.fontFamily || "inter";
+    const defaultCss =
+      customFonts?.find((f) => f.id === defaultPdfFontId)?.css ||
+      FONT_OPTIONS.find((f) => f.id === defaultPdfFontId)?.css ||
+      FONT_FAMILY_CSS[defaultPdfFontId] ||
+      "";
+    if (defaultCss) {
+      pdfEditorRef.current?.setFontFamily(defaultCss);
+    }
+  }, [note, pdfActiveFontFamily, settings.editorFontFamily, settings.fontFamily, customFonts]);
   const [htmlPreviewOpen, setHtmlPreviewOpen] = useState(false);
   const [htmlDeviceMode, setHtmlDeviceMode] = useState<"desktop" | "tablet" | "mobile">("desktop");
 
@@ -3162,12 +3341,19 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const executeSlashCommand = useCallback(
     (editorInstance: TiptapEditor, item: SlashMenuItem) => {
       const savedCoords = slashMenuStateRef.current.coords;
+      const savedQuery = slashMenuStateRef.current.query;
       if (slashMenuStateRef.current.slashRange) {
         const { from, to } = slashMenuStateRef.current.slashRange;
         editorInstance.chain().focus().deleteRange({ from, to }).run();
       }
       slashMenuStateRef.current.open = false;
       setSlashMenuState((prev) => ({ ...prev, open: false }));
+      if (item.id === "highlight") {
+        toggleEditorHighlight(editorInstance, editorHighlightColorRef.current);
+        lastTickTimeRef.current = Date.now();
+        setEditorTick((v) => (v + 1) % 1000000);
+        return;
+      }
       item.action(editorInstance, {
         openLinkDialog: () => openLinkDialogRef.current?.(),
         openFootnoteDialog: () => openFootnoteDialogRef.current?.(),
@@ -3190,6 +3376,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         openCalculator: () => openCalculatorRef.current?.(),
         openClock: () => openClockRef.current?.(),
         triggerAi: (action) => handleAiActionRef.current?.(action),
+        slashQuery: savedQuery,
       });
     },
     [],
@@ -3236,7 +3423,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       }
 
       const query = textBefore.slice(slashIdx + 1).toLowerCase();
-      if (query.includes(" ")) {
+      const isTableSizeQuery = Boolean(parseSlashTableQuery(query) || isSlashTableQueryInProgress(query));
+      if (query.includes(" ") && !isTableSizeQuery) {
         if (slashMenuStateRef.current.open) {
           slashMenuStateRef.current.open = false;
           setSlashMenuState((prev) => ({ ...prev, open: false }));
@@ -3250,6 +3438,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       const filtered = SLASH_ITEMS.filter((item) => {
         if (!query) return true;
+        if (item.id === "table" && isTableSizeQuery) return true;
         const titleStr = t(item.titleKey).toLowerCase();
         const catStr = item.categoryKey ? t(item.categoryKey).toLowerCase() : "";
         return (
@@ -3380,6 +3569,163 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const editorInstanceRef = useRef<TiptapEditor | null>(null);
 
   const editorScrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const editorSearchInputRef = useRef<HTMLInputElement>(null);
+  const [isEditorSearchOpen, setIsEditorSearchOpen] = useState(false);
+  const [editorSearchQuery, setEditorSearchQuery] = useState("");
+  const [editorSearchStats, setEditorSearchStats] = useState<EditorSearchStats>({ total: 0, current: -1 });
+
+  const isRichTextNote = useCallback(
+    (targetNote: Note | null): boolean => {
+      if (!targetNote) return false;
+      if (
+        isImageFile(targetNote) ||
+        isVideoFile(targetNote) ||
+        isAudioFile(targetNote) ||
+        isBinaryFile(targetNote) ||
+        isPdfFile(targetNote) ||
+        isCanvasFile(targetNote) ||
+        targetNote.contentFormat === "html" ||
+        isHtmlFile(targetNote) ||
+        targetNote.contentFormat === "css" ||
+        isCssFile(targetNote) ||
+        targetNote.contentFormat === "javascript" ||
+        targetNote.contentFormat === "js" ||
+        isJsFile(targetNote) ||
+        isCodeFile(targetNote)
+      ) {
+        return false;
+      }
+      return true;
+    },
+    [
+      isImageFile,
+      isVideoFile,
+      isAudioFile,
+      isBinaryFile,
+      isPdfFile,
+      isCanvasFile,
+      isHtmlFile,
+      isCssFile,
+      isJsFile,
+      isCodeFile,
+    ]
+  );
+
+  const handleOpenEditorSearch = useCallback(
+    (selectedText?: string) => {
+      setIsEditorSearchOpen(true);
+      const selected =
+        selectedText !== undefined
+          ? selectedText.trim()
+          : getSelectedEditorSearchText(editorInstanceRef.current);
+      const queryToUse = selected || editorSearchQuery;
+      if (queryToUse) {
+        setEditorSearchQuery(queryToUse);
+        const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse);
+        setEditorSearchStats(stats);
+        scrollEditorSearchMatchIntoView(
+          editorInstanceRef.current,
+          editorScrollContainerRef.current,
+          activeMatch
+        );
+      }
+      setTimeout(() => {
+        editorSearchInputRef.current?.focus();
+        if (queryToUse) {
+          editorSearchInputRef.current?.select();
+        }
+      }, 60);
+    },
+    [editorSearchQuery]
+  );
+
+  const handleEditorSearchOpenChange = useCallback(
+    (open: boolean) => {
+      setIsEditorSearchOpen(open);
+      if (!open) {
+        clearEditorSearch(editorInstanceRef.current);
+      } else {
+        const selected = getSelectedEditorSearchText(editorInstanceRef.current);
+        const queryToUse = selected || editorSearchQuery;
+        if (queryToUse) {
+          setEditorSearchQuery(queryToUse);
+          const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse);
+          setEditorSearchStats(stats);
+          scrollEditorSearchMatchIntoView(
+            editorInstanceRef.current,
+            editorScrollContainerRef.current,
+            activeMatch
+          );
+        }
+        setTimeout(() => {
+          editorSearchInputRef.current?.focus();
+          if (queryToUse) {
+            editorSearchInputRef.current?.select();
+          }
+        }, 60);
+      }
+    },
+    [editorSearchQuery]
+  );
+
+  const handleEditorSearchQueryChange = useCallback((query: string) => {
+    setEditorSearchQuery(query);
+    if (!query.trim()) {
+      setEditorSearchStats({ total: 0, current: -1 });
+      clearEditorSearch(editorInstanceRef.current);
+      return;
+    }
+    const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, query);
+    setEditorSearchStats(stats);
+    scrollEditorSearchMatchIntoView(
+      editorInstanceRef.current,
+      editorScrollContainerRef.current,
+      activeMatch
+    );
+  }, []);
+
+  const handleEditorSearchNext = useCallback(() => {
+    const { stats, activeMatch } = findNextEditorSearchMatch(editorInstanceRef.current);
+    setEditorSearchStats(stats);
+    scrollEditorSearchMatchIntoView(
+      editorInstanceRef.current,
+      editorScrollContainerRef.current,
+      activeMatch
+    );
+  }, []);
+
+  const handleEditorSearchPrev = useCallback(() => {
+    const { stats, activeMatch } = findPrevEditorSearchMatch(editorInstanceRef.current);
+    setEditorSearchStats(stats);
+    scrollEditorSearchMatchIntoView(
+      editorInstanceRef.current,
+      editorScrollContainerRef.current,
+      activeMatch
+    );
+  }, []);
+
+  useEffect(() => {
+    setIsEditorSearchOpen(false);
+    setEditorSearchQuery("");
+    setEditorSearchStats({ total: 0, current: -1 });
+    clearEditorSearch(editorInstanceRef.current);
+  }, [note?.id, isNoteCurrentlyLocked]);
+
+  useEffect(() => {
+    const handleFocusEditorSearchEvent = (ev: Event) => {
+      if (!isVisible || !note || isNoteCurrentlyLocked || !isRichTextNote(note)) return;
+      const detail = (ev as CustomEvent<{ paneId?: string }>).detail;
+      const targetPaneId = detail?.paneId || "main";
+      if (targetPaneId !== paneId) return;
+      ev.preventDefault();
+      handleOpenEditorSearch();
+    };
+    window.addEventListener("luno:focus-editor-search", handleFocusEditorSearchEvent);
+    return () => {
+      window.removeEventListener("luno:focus-editor-search", handleFocusEditorSearchEvent);
+    };
+  }, [isVisible, note, isNoteCurrentlyLocked, isRichTextNote, paneId, handleOpenEditorSearch]);
 
   const isRestoringScrollRef = useRef(false);
   const restoreScrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -3537,23 +3883,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return bodyMd;
   }, [isTxtFile, turndown]);
 
-  const flushDebouncedContentSave = useCallback((targetNote?: Note) => {
+  const flushDebouncedContentSave = useCallback((targetNote?: Note): string | undefined => {
     if (debouncedContentSaveTimeoutRef.current) {
       clearTimeout(debouncedContentSaveTimeoutRef.current);
       debouncedContentSaveTimeoutRef.current = null;
     }
     const currentNote = targetNote || activeNoteRef.current;
-    if (!currentNote) return;
+    if (!currentNote) return undefined;
 
     // Safety checks: ensure the editor actually belongs to this note and note is not locked
     if (editorActiveNoteIdRef.current && editorActiveNoteIdRef.current !== currentNote.id) {
-      return;
+      return undefined;
     }
     const isLocked = Boolean((currentNote.isLocked && !currentNote.isDecrypted) || isEncryptedNote(currentNote.content));
     if (isLocked) {
-      return;
+      return undefined;
     }
 
+    let flushedContent: string | undefined;
     if (userEditedRef.current && currentNote) {
       let contentToSave = pendingSaveContentRef.current?.content;
       const isRawBufferNote = isHtmlFile(currentNote) || isCssFile(currentNote) || isJsFile(currentNote) || isCanvasFile(currentNote);
@@ -3572,6 +3919,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       }
       pendingSaveContentRef.current = null;
       if (contentToSave !== undefined && contentToSave !== null) {
+        flushedContent = contentToSave;
         if (isRawBufferNote) {
           codeEditorContentMap.set(currentNote.id, contentToSave);
         }
@@ -3598,7 +3946,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     } else if (!userEditedRef.current) {
       pendingSaveContentRef.current = null;
     }
-  }, [onUpdate, serializeEditorContent, isHtmlFile, isCssFile, isJsFile]);
+    return flushedContent;
+  }, [onUpdate, serializeEditorContent, isHtmlFile, isCssFile, isJsFile, isCanvasFile]);
 
   const cursorScrollRafRef = useRef<number | null>(null);
   const cancelScheduledCursorScroll = useCallback(() => {
@@ -3771,6 +4120,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         hasTitleH1: () => !isTxtFile(noteRef.current),
         isSlashMenuOpen: () => Boolean(slashMenuStateRef.current?.open),
       }),
+      EditorSearch.configure({
+        onStatsChange: setEditorSearchStats,
+      }),
       Underline,
       Highlight,
       Superscript,
@@ -3785,7 +4137,49 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       CustomTaskItem,
       AudioExtension,
       VideoExtension,
-      Table.configure({
+      Table.extend({
+        addKeyboardShortcuts() {
+          return {
+            ...this.parent?.(),
+            Tab: () => {
+              if (acceptWrongLanguageSuggestion(this.editor)) {
+                return true;
+              }
+              if (this.editor.commands.goToNextCell()) {
+                return true;
+              }
+              if (!this.editor.can().addRowAfter()) {
+                return false;
+              }
+              return this.editor.chain().addRowAfter().goToNextCell().run();
+            },
+            "Shift-Tab": () => {
+              if (this.editor.commands.goToPreviousCell()) {
+                return true;
+              }
+              // Keep focus inside the first cell of the table rather than leaking to indent/page tabbing
+              return this.editor.isActive("table");
+            },
+            "Mod-Enter": () => {
+              if (!this.editor.isActive("table")) return false;
+              return exitTableBelow(this.editor);
+            },
+            ArrowDown: () => {
+              if (slashMenuStateRef.current.open) return false;
+              if (isCursorTrappedAtTableBottom(this.editor)) {
+                return exitTableBelow(this.editor);
+              }
+              return false;
+            },
+            Enter: () => {
+              if (slashMenuStateRef.current.open) return false;
+              if (this.editor.isActive("table")) return false;
+              if (isTxtFile(noteRef.current)) return false;
+              return tryConvertGfmTableOnEnter(this.editor);
+            },
+          };
+        },
+      }).configure({
         resizable: true,
       }),
       TableRow,
@@ -4140,7 +4534,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         } ${
           settings.accentHeadings
             ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
-            : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
+            : "[&_h1]:text-editor-foreground [&_h2]:text-editor-foreground [&_h3]:text-editor-foreground [&_h4]:text-editor-foreground [&_h5]:text-editor-foreground [&_h6]:text-editor-muted-foreground [&>h1:first-child]:text-editor-foreground"
         }`,
       },
       handleClick: (view, pos, event) => {
@@ -4407,6 +4801,64 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               }
             }
           }
+
+          // 2.2 Smart Paste: convert standalone GFM Markdown tables (e.g. from ChatGPT/GitHub/Obsidian) into a real table
+          if (
+            plainText &&
+            !isTxtFile(noteRef.current) &&
+            !/<table[\s>]/i.test(html) &&
+            isStandaloneMarkdownTableText(plainText)
+          ) {
+            const $from = _view.state.selection.$from;
+            const inCodeBlock =
+              $from.parent.type.name === "codeBlock" ||
+              $from.parent.type.name === "codeBlockLowlight";
+            let inExistingTable = false;
+            for (let d = $from.depth; d >= 1; d--) {
+              if ($from.node(d).type.name === "table") {
+                inExistingTable = true;
+                break;
+              }
+            }
+            if (!inCodeBlock && !inExistingTable) {
+              try {
+                const parsedTableHtml = marked.parse(plainText.replace(/\r\n?/g, "\n").trim(), {
+                  async: false,
+                  gfm: true,
+                  breaks: true,
+                });
+                const safeTableHtml =
+                  typeof parsedTableHtml === "string" ? sanitizeHtml(parsedTableHtml).trim() : "";
+                if (safeTableHtml && /<table[\s>]/i.test(safeTableHtml)) {
+                  event.preventDefault();
+                  const inst = editorInstanceRef.current;
+                  if (inst && !inst.isDestroyed) {
+                    const isAtTitleH1 =
+                      $from.depth >= 1 &&
+                      $from.before(1) === 0 &&
+                      $from.node(1).type.name === "heading" &&
+                      $from.node(1).attrs?.level === 1;
+                    if (isAtTitleH1) {
+                      const afterTitlePos = $from.after(1);
+                      inst.chain().focus().insertContentAt(afterTitlePos, `${safeTableHtml}<p></p>`).run();
+                    } else {
+                      inst.chain().focus().insertContent(safeTableHtml).run();
+                      // Ensure an editable paragraph exists below if pasted table became the last node
+                      const lastChild = inst.state.doc.lastChild;
+                      const paragraphType = inst.state.schema.nodes.paragraph;
+                      if (lastChild?.type.name === "table" && paragraphType) {
+                        const endPos = inst.state.doc.content.size;
+                        inst.view.dispatch(inst.state.tr.insert(endPos, paragraphType.create()));
+                      }
+                    }
+                    return true;
+                  }
+                }
+              } catch {
+                // Fall back to default paste
+              }
+            }
+          }
         }
 
         // 3. Fallback: If async clipboard is available and no plain text, check native Electron clipboard
@@ -4431,6 +4883,20 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         return false;
       },
       handleKeyDown: (view, event) => {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.shiftKey &&
+          !event.altKey &&
+          (event.code === "KeyV" || event.key.toLowerCase() === "v")
+        ) {
+          if (!view.editable) return false;
+          event.preventDefault();
+          void readTextFromClipboard().then((text) => {
+            if (!text || !view.editable) return;
+            insertPlainTextIntoView(view, text);
+          });
+          return true;
+        }
         if (event.key === "Enter") {
           const { selection } = view.state;
           if (selection.from <= (view.state.doc.firstChild?.nodeSize ?? 0)) {
@@ -4602,7 +5068,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           const safeName = firstH1Text.replace(/[\\/:*?"<>|]/g, "_").trim();
           if (safeName && !isSystemGeneratedUntitledName(safeName)) {
             const newFileName = `${safeName}${ext}`;
-            if (newFileName !== currentNote.fileName) {
+            const alreadyNumberedForExisting =
+              isNumberedCollisionVariant(currentNote.fileName, newFileName) &&
+              hasFileNameCollision(currentNote.folderPath || "", newFileName, notesRef.current || [], currentNote.id);
+            if (newFileName !== currentNote.fileName && !alreadyNumberedForExisting) {
               pendingRenameRef.current = { note: currentNote, firstH1Text, newFileName };
               if (debounceRenameTimeoutRef.current) {
                 clearTimeout(debounceRenameTimeoutRef.current);
@@ -4722,8 +5191,35 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     from: number;
     to: number;
   } | null>(null);
+  const [contextInTable, setContextInTable] = useState(false);
 
   const handleEditorContextMenu = (event: React.MouseEvent) => {
+    const targetEl = event.target as HTMLElement | null;
+    const clickedCell = targetEl?.closest?.("td, th");
+    if (editor && editor.isEditable && clickedCell) {
+      setContextInTable(true);
+      const isAlreadySelectedCell = clickedCell.classList.contains("selectedCell");
+      if (!isAlreadySelectedCell) {
+        const coords = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (coords && typeof coords.pos === "number") {
+          const { from, to, empty } = editor.state.selection;
+          const insideExistingRange = !empty && coords.pos >= from && coords.pos <= to;
+          if (!insideExistingRange) {
+            try {
+              const tr = editor.state.tr.setSelection(
+                TextSelection.near(editor.state.doc.resolve(coords.pos))
+              );
+              editor.view.dispatch(tr);
+            } catch {
+              // ignore invalid position
+            }
+          }
+        }
+      }
+    } else {
+      setContextInTable(Boolean(editor?.isEditable && editor?.isActive("table")));
+    }
+
     if (!editor || settings.spellCheck === false) {
       setContextSpellData(null);
       return;
@@ -5326,7 +5822,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   useEffect(() => {
     const handleFlushBeforeClose = (e: Event) => {
-      const customEvent = e as CustomEvent<{ noteId: string }>;
+      const customEvent = e as CustomEvent<{ noteId: string; skipDiskSave?: boolean; flushedContent?: string }>;
       const targetId = customEvent.detail?.noteId;
       if (!targetId) return;
 
@@ -5338,13 +5834,29 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         return;
       }
 
+      if (customEvent.detail?.skipDiskSave) {
+        // Cancel any pending async auto-save so it cannot race with PIN lock/relock disk writes
+        saveOpIdRef.current += 1;
+        if (autoSaveDiskTimeoutRef.current) {
+          clearTimeout(autoSaveDiskTimeoutRef.current);
+          autoSaveDiskTimeoutRef.current = null;
+        }
+      }
+
       if (
         userEditedRef.current ||
         hasPendingDiskSaveRef.current ||
         (isCodeTarget && codeEditorContentMap.has(targetId))
       ) {
-        flushDebouncedContentSave(target);
-        if (settings.autoSave) {
+        const flushed = flushDebouncedContentSave(target);
+        if (customEvent.detail) {
+          const fallbackRaw = isCodeTarget ? codeEditorContentMap.get(targetId) : undefined;
+          const resolvedContent = flushed ?? fallbackRaw;
+          if (resolvedContent !== undefined && !isEncryptedNote(resolvedContent)) {
+            customEvent.detail.flushedContent = resolvedContent;
+          }
+        }
+        if (!customEvent.detail?.skipDiskSave && settings.autoSave) {
           void saveLinkedFileToDisk(target);
         }
       }
@@ -5526,7 +6038,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const baseTitle = getBaseTitle(note);
 
     // If editor is already showing content for this exact active note and it was not closed, sync Title H1 if fileName was changed externally
-    if (editorActiveNoteIdRef.current === note.id && !closedNoteIds.has(note.id)) {
+    if (!isNoteCurrentlyLocked && editorActiveNoteIdRef.current === note.id && !closedNoteIds.has(note.id)) {
       activeNoteRef.current = note;
       if (!isTxtFile(note)) {
         const firstChild = editor.state.doc.firstChild;
@@ -5615,6 +6127,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       userEditedRef.current = false;
       hasPendingDiskSaveRef.current = false;
       noteEditorStateMap.delete(note.id);
+      codeEditorContentMap.delete(note.id);
+      clearCanvasHistorySession(note.id);
+      setCanvasViewerState(null);
       try {
         const cleanState = EditorState.create({
           doc: editor.state.schema.topNodeType.createAndFill() || editor.state.doc,
@@ -5639,11 +6154,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       closedNoteIds.delete(note.id);
       userEditedRef.current = false;
       hasPendingDiskSaveRef.current = false;
-      if (!note.content && !codeEditorContentMap.has(note.id)) {
+      if (!note.isLocked && !note.content && !codeEditorContentMap.has(note.id)) {
         try {
           const backup = localStorage.getItem(`luno_backup_${note.id}`) ||
                          (note.fileName ? localStorage.getItem(`luno_backup_fn_${note.fileName}`) : null);
-          if (backup) {
+          if (backup && !isEncryptedNote(backup)) {
             codeEditorContentMap.set(note.id, backup);
             onUpdate(note.id, { content: backup });
           }
@@ -5802,7 +6317,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     syncingFromNote.current = false;
     loadingNoteIdRef.current = null;
     restoreScrollPosition(note.id);
-  }, [editor, note?.id, note?.fileName, note?.title, getBaseTitle, restoreScrollPosition, isVisible]);
+  }, [editor, note?.id, note?.fileName, note?.title, note?.isLocked, note?.isDecrypted, isNoteCurrentlyLocked, getBaseTitle, restoreScrollPosition, isVisible]);
 
   // Save active note state on unmount or switching note, and flush pending saves
   useEffect(() => {
@@ -5890,7 +6405,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           } ${
             settings.accentHeadings
               ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
-              : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
+              : "[&_h1]:text-editor-foreground [&_h2]:text-editor-foreground [&_h3]:text-editor-foreground [&_h4]:text-editor-foreground [&_h5]:text-editor-foreground [&_h6]:text-editor-muted-foreground [&>h1:first-child]:text-editor-foreground"
           }`,
           spellcheck: "false",
           "data-spellcheck-enabled": spellCheckEnabled ? "true" : "false",
@@ -6179,7 +6694,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   // Global keyboard shortcuts
   useEffect(() => {
+    const customShortcuts = settings.customShortcuts;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isShortcutRecordingActive()) return;
+
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key ? e.key.toLowerCase() : "";
       const code = e.code || "";
@@ -6197,14 +6715,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       // PDF Editor shortcuts (when viewing a PDF note)
       if (isPdfFile(note)) {
+        // Save Note (customizable, default Ctrl + S)
+        if (matchesActionShortcut(e, "save", customShortcuts)) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleSaveFile();
+          return;
+        }
+
         if (ctrl && !e.altKey) {
-          // Ctrl + S (Save Note)
-          if ((key === "s" || code === "KeyS" || key === "ห") && !e.shiftKey) {
-            e.preventDefault();
-            e.stopPropagation();
-            handleSaveFile();
-            return;
-          }
           // Ctrl + F (Search PDF)
           if (!e.shiftKey && (key === "f" || code === "KeyF" || key === "ด")) {
             e.preventDefault();
@@ -6262,9 +6781,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             pdfEditorRef.current?.sendCommand("zoomReset");
             return;
           }
-        } else if (!ctrl && !e.altKey && !isTyping) {
+        }
+
+        if (!isTyping) {
           // Delete / Backspace: Delete selected annotation item
-          if (key === "delete" || code === "Delete" || key === "backspace" || code === "Backspace") {
+          if (!ctrl && !e.altKey && (key === "delete" || code === "Delete" || key === "backspace" || code === "Backspace")) {
             if (pdfViewerStateRef.current?.hasSelection) {
               e.preventDefault();
               e.stopPropagation();
@@ -6274,7 +6795,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             }
           }
           // Escape: Deselect annotation / revert tool to select
-          if (key === "escape" || code === "Escape") {
+          if (!ctrl && !e.altKey && (key === "escape" || code === "Escape")) {
             e.preventDefault();
             e.stopPropagation();
             pdfEditorRef.current?.sendCommand("clearSelection");
@@ -6285,8 +6806,34 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             }
             return;
           }
-          // Single-key Tool Switching (V, I, P, H, E, T, R, O, L, A) - supports both English and Thai keyboard layouts
-          if (!e.shiftKey) {
+          // Customizable PDF Tool Switching (supports both English and Thai keyboard layouts)
+          const pdfCustomizableTools: Array<[ShortcutActionId, InkoTool]> = [
+            ["canvasSelect", "select"],
+            ["canvasPen", "pen"],
+            ["canvasEraser", "eraser"],
+            ["canvasTextCard", "text"],
+            ["pdfRectangle", "rectangle"],
+            ["pdfCircle", "circle"],
+            ["pdfLine", "line"],
+            ["pdfArrow", "arrow"],
+          ];
+          const customizedPdfTools = new Set<InkoTool>();
+          for (const [actionId, targetTool] of pdfCustomizableTools) {
+            if (isShortcutCustomized(actionId, customShortcuts)) {
+              customizedPdfTools.add(targetTool);
+            }
+            if (matchesActionShortcut(e, actionId, customShortcuts)) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (targetTool === "rectangle" || targetTool === "circle" || targetTool === "line" || targetTool === "arrow") {
+                setLastPdfShape(targetTool);
+              }
+              handleSelectPdfTool(targetTool);
+              return;
+            }
+          }
+          // Default single-key PDF tool fallback (V, I, P, H, E, T, R, O, L, A — skips tools rebound elsewhere)
+          if (!ctrl && !e.altKey && !e.shiftKey) {
             const toolByCodeMap: Record<string, InkoTool> = {
               KeyV: "select",
               KeyI: "contentSelect",
@@ -6323,7 +6870,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               "ฟ": "arrow",
             };
             const targetTool = toolByCodeMap[code] || toolByKeyMap[key];
-            if (targetTool) {
+            if (targetTool && !customizedPdfTools.has(targetTool)) {
               e.preventDefault();
               e.stopPropagation();
               if (targetTool === "rectangle" || targetTool === "circle" || targetTool === "line" || targetTool === "arrow") {
@@ -6334,10 +6881,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             }
           }
         }
+        return;
       }
 
       // Canvas Editor shortcuts (Ctrl + Z / Ctrl + Y / Ctrl + Shift + Z across Latin & Thai layouts)
-      if (isCanvasFile(note)) {
+      if (isCanvasFile(note) && !isNoteCurrentlyLocked) {
         const activeEl = document.activeElement as HTMLElement | null;
         const targetPaneEl = target?.closest?.("[data-editor-pane]");
         const activePaneEl = activeEl?.closest?.("[data-editor-pane]");
@@ -6363,11 +6911,46 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
       }
 
-      // If not Ctrl, stop here for non-PDF shortcuts
-      if (!ctrl) return;
+      // Find in Note Editor (Ctrl + F / Cmd + F, including Thai keyboard layout 'ด')
+      if (
+        isVisible &&
+        note &&
+        !isNoteCurrentlyLocked &&
+        isRichTextNote(note) &&
+        ctrl &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (key === "f" || code === "KeyF" || key === "ด")
+      ) {
+        const isInThisEditorSearchInput =
+          Boolean(target?.closest?.('[data-editor-search-popover="true"]')) &&
+          isEditorSearchOpen;
+        const activeInThisEditor =
+          isInThisEditorSearchInput ||
+          Boolean(editor && !editor.isDestroyed && editor.isFocused) ||
+          Boolean(target?.closest?.(`[data-editor-pane="${paneId}"]`));
+        const activeInAnyEditorPane = Boolean(target?.closest?.("[data-editor-pane]"));
+        const isInsideAsideOrDialog = Boolean(
+          target?.closest?.('aside, [role="dialog"], [role="alertdialog"], dialog[open]')
+        );
+        if (
+          !isInsideAsideOrDialog &&
+          (activeInThisEditor || (!activeInAnyEditorPane && paneId === "main" && !isTyping))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (isInThisEditorSearchInput) {
+            editorSearchInputRef.current?.focus();
+            editorSearchInputRef.current?.select();
+          } else {
+            handleOpenEditorSearch();
+          }
+          return;
+        }
+      }
 
-      // Ctrl + S (Save Note) — only active/focused pane (or main pane when no editor pane is focused)
-      if ((key === "s" || code === "KeyS" || key === "ห") && !e.shiftKey && !e.altKey) {
+      // Save Note (default Ctrl + S) — only active/focused pane (or main pane when no editor pane is focused)
+      if (matchesActionShortcut(e, "save", customShortcuts)) {
         const activeInThisEditor =
           Boolean(editor && !editor.isDestroyed && editor.isFocused) ||
           Boolean(target?.closest?.(`[data-editor-pane="${paneId}"]`));
@@ -6384,130 +6967,181 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       // Formatting shortcuts below require this editor instance to be actively focused
       if (!editor || editor.isDestroyed || !editor.isFocused) return;
 
-      // Ctrl + B (Bold Text)
-      if ((key === "b" || code === "KeyB") && !e.shiftKey && !e.altKey) {
+      // Bold Text (default Ctrl + B)
+      if (matchesActionShortcut(e, "bold", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleBold().run();
         return;
       }
 
-      // Ctrl + I (Italic Text)
-      if ((key === "i" || code === "KeyI") && !e.shiftKey && !e.altKey) {
+      // Italic Text (default Ctrl + I)
+      if (matchesActionShortcut(e, "italic", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleItalic().run();
         return;
       }
 
-      // Ctrl + U (Underline Text)
-      if ((key === "u" || code === "KeyU") && !e.shiftKey && !e.altKey) {
+      // Underline Text (default Ctrl + U)
+      if (matchesActionShortcut(e, "underline", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleUnderline().run();
         return;
       }
 
-      // Ctrl + Shift + X or Alt + Shift + 5 (Strikethrough)
-      if ((e.shiftKey && (key === "x" || code === "KeyX")) || (e.altKey && e.shiftKey && (key === "5" || code === "Digit5"))) {
+      // Strikethrough (default Ctrl + Shift + X, plus legacy Alt + Shift + 5 when not customized)
+      if (
+        matchesActionShortcut(e, "strike", customShortcuts) ||
+        (!isShortcutCustomized("strike", customShortcuts) && matchesShortcutEvent(e, "Alt+Shift+5"))
+      ) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleStrike().run();
         return;
       }
 
-      // Ctrl + Shift + H (Highlight Text)
-      if (e.shiftKey && (key === "h" || code === "KeyH")) {
+      // Highlight Text (default Ctrl + Shift + H)
+      if (matchesActionShortcut(e, "highlight", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
-        editor.chain().focus().toggleHighlight().run();
+        toggleEditorHighlight(editor, editorHighlightColorRef.current);
+        lastTickTimeRef.current = Date.now();
+        setEditorTick((v) => (v + 1) % 1000000);
         return;
       }
 
-      // Ctrl + . or Ctrl + Shift + . (Superscript)
-      if ((key === "." || key === ">" || code === "Period") && !e.altKey) {
+      // Superscript (default Ctrl + ., plus Ctrl + Shift + . when not customized)
+      if (
+        matchesActionShortcut(e, "superscript", customShortcuts) ||
+        (!isShortcutCustomized("superscript", customShortcuts) && matchesShortcutEvent(e, "Ctrl+Shift+."))
+      ) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleSuperscript().run();
         return;
       }
 
-      // Ctrl + Shift + , (Subscript)
-      if ((key === "," || key === "<" || code === "Comma") && e.shiftKey && !e.altKey) {
+      // Subscript (default Ctrl + Shift + ,)
+      if (matchesActionShortcut(e, "subscript", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleSubscript().run();
         return;
       }
 
-      // Ctrl + Shift + E or Ctrl + ` (Inline Code)
-      if ((e.shiftKey && (key === "e" || code === "KeyE")) || key === "`" || code === "Backquote") {
+      // Inline Code (default Ctrl + Shift + E, plus Ctrl + ` when not customized)
+      if (
+        matchesActionShortcut(e, "inlineCode", customShortcuts) ||
+        (!isShortcutCustomized("inlineCode", customShortcuts) && matchesShortcutEvent(e, "Ctrl+`"))
+      ) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleCode().run();
         return;
       }
 
-      // Ctrl + Shift + 7 (Numbered List)
-      if (e.shiftKey && (key === "7" || code === "Digit7" || code === "Numpad7")) {
+      // Numbered List (default Ctrl + Shift + 7)
+      if (matchesActionShortcut(e, "orderedList", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleOrderedList().run();
         return;
       }
 
-      // Ctrl + Shift + 8 (Bullet List)
-      if (e.shiftKey && (key === "8" || key === "*" || code === "Digit8" || code === "Numpad8")) {
+      // Bullet List (default Ctrl + Shift + 8)
+      if (matchesActionShortcut(e, "bulletList", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleBulletList().run();
         return;
       }
 
-      // Ctrl + Shift + 9 (Task / Todo List)
-      if (e.shiftKey && (key === "9" || code === "Digit9" || code === "Numpad9")) {
+      // Task / Todo List (default Ctrl + Shift + 9)
+      if (matchesActionShortcut(e, "taskList", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleTaskList().run();
         return;
       }
 
-      // Ctrl + Shift + Q (Blockquote)
-      if (e.shiftKey && (key === "q" || code === "KeyQ")) {
+      // Blockquote (default Ctrl + Shift + Q)
+      if (matchesActionShortcut(e, "blockquote", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleBlockquote().run();
         return;
       }
 
-      // Ctrl + Alt + C (Code Block)
-      if (e.altKey && (key === "c" || code === "KeyC")) {
+      // Code Block (default Ctrl + Alt + C)
+      if (matchesActionShortcut(e, "codeBlock", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().toggleCodeBlock().run();
         return;
       }
 
-      // Ctrl + K (Insert / Edit Link in Editor)
-      if ((key === "k" || code === "KeyK") && !e.shiftKey && !e.altKey) {
+      // Insert / Edit Link in Editor (default Ctrl + K)
+      if (matchesActionShortcut(e, "insertLink", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         openLinkDialog();
         return;
       }
 
-      // Ctrl + Shift + N (Clear Formatting)
-      if (e.shiftKey && (key === "n" || code === "KeyN")) {
+      // Clear Formatting (default Ctrl + Shift + N)
+      if (matchesActionShortcut(e, "clearFormatting", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         editor.chain().focus().unsetAllMarks().unsetColor().unsetFontFamily().unsetFontSize().clearNodes().run();
         return;
       }
+
+      // Suppress stale TipTap built-in default shortcuts when the user rebound that action elsewhere
+      const tiptapRebindableIds: ShortcutActionId[] = [
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "highlight",
+        "superscript",
+        "subscript",
+        "inlineCode",
+        "bulletList",
+        "orderedList",
+        "taskList",
+        "blockquote",
+        "codeBlock",
+      ];
+      for (const actionId of tiptapRebindableIds) {
+        if (
+          isShortcutCustomized(actionId, customShortcuts) &&
+          matchesShortcutEvent(e, SHORTCUT_DEFINITION_MAP[actionId].defaultBinding)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [note, editor, handleSaveFile, handleOpenPdfSearch, handleSelectPdfTool, isVisible, paneId]);
+  }, [
+    note,
+    editor,
+    handleSaveFile,
+    handleOpenPdfSearch,
+    handleOpenEditorSearch,
+    handleSelectPdfTool,
+    isVisible,
+    paneId,
+    isNoteCurrentlyLocked,
+    isRichTextNote,
+    isEditorSearchOpen,
+    settings.customShortcuts,
+  ]);
   const showUiAlert = (message: string) => setAlertMessage(message);
   const rememberSelection = () => {
     if (!editor) return;
@@ -7197,7 +7831,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     setAiGenerating(true);
 
     try {
-      const { result, modelUsed, fallbackFrom, fallbackReason } = await executeAiAction(settings, action, trimmedTargetText, lang);
+      const { result, modelUsed, fallbackFrom, fallbackReason, downgradedFrom, downgradeReason } = await executeAiAction(settings, action, trimmedTargetText, lang);
       const cleanResult = result.trim();
       setAiOutputText(cleanResult);
 
@@ -7208,6 +7842,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             fallbackReason === "quota"
               ? t("lunoAi.fallbackQuotaDesc", { model: modelUsed })
               : t("lunoAi.fallbackOfflineDesc", { model: modelUsed }),
+        });
+      } else if (downgradedFrom) {
+        const fromModel = formatModelName(downgradedFrom);
+        const toModel = formatModelName(modelUsed);
+        toast({
+          title: t("lunoAi.modelDowngradedTitle"),
+          description:
+            downgradeReason === "unsupported"
+              ? t("lunoAi.modelDowngradedUnavailableDesc", { fromModel, toModel })
+              : downgradeReason === "server"
+                ? t("lunoAi.modelDowngradedTemporaryDesc", { fromModel, toModel })
+                : t("lunoAi.modelDowngradedQuotaDesc", { fromModel, toModel }),
         });
       }
 
@@ -9086,14 +9732,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (codeEditorContentMap.has(n.id)) {
         return codeEditorContentMap.get(n.id)!;
       }
-      try {
-        const backup = localStorage.getItem(`luno_backup_${n.id}`) ||
-                       (n.fileName ? localStorage.getItem(`luno_backup_fn_${n.fileName}`) : null);
-        if (backup !== null && backup !== undefined && !isEncryptedNote(backup)) {
-          return backup;
+      if (!n.isLocked) {
+        try {
+          const backup = localStorage.getItem(`luno_backup_${n.id}`) ||
+                         (n.fileName ? localStorage.getItem(`luno_backup_fn_${n.fileName}`) : null);
+          if (backup !== null && backup !== undefined && !isEncryptedNote(backup)) {
+            return backup;
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
       }
       return n.content || "";
     }
@@ -9313,7 +9961,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
               codeEditorContentMap.set(n.id, normalizedContent);
             }
-            if (n.content !== normalizedContent && (!userEditedRef.current || !isSilent)) {
+            if (n.isLocked) {
+              onUpdate(n.id, {
+                ...(n.content !== normalizedContent && (!userEditedRef.current || !isSilent) ? { content: normalizedContent } : {}),
+                encryptedContent: finalPayloadToDisk,
+              });
+            } else if (n.content !== normalizedContent && (!userEditedRef.current || !isSilent)) {
               onUpdate(n.id, { content: normalizedContent });
             }
           }
@@ -9325,7 +9978,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           if (!isSilent) {
             toast({
               title: t("editor.saveToastTitle"),
-              description: getNoteDisplayName(n, settings?.showFileExtensions !== false),
+              description: getNoteDisplayName(n, settings?.showFileExtensions === true),
             });
           }
           return;
@@ -9340,7 +9993,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
-        if (n.content !== normalizedContent && !userEditedRef.current) {
+        if (n.isLocked) {
+          onUpdate(n.id, {
+            ...(n.content !== normalizedContent && !userEditedRef.current ? { content: normalizedContent } : {}),
+            encryptedContent: finalPayloadToDisk,
+          });
+        } else if (n.content !== normalizedContent && !userEditedRef.current) {
           onUpdate(n.id, { content: normalizedContent });
         }
         setSavedSnapshot(n.id, ext, normalizedContent);
@@ -9349,7 +10007,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         if (!isSilent) {
           toast({
             title: t("editor.saveToastTitle"),
-            description: getNoteDisplayName(n, settings?.showFileExtensions !== false, "Note"),
+            description: getNoteDisplayName(n, settings?.showFileExtensions === true, "Note"),
           });
         }
       }
@@ -9376,7 +10034,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         if (isHtmlFile(n) || isCssFile(n) || isJsFile(n) || isCanvasFile(n)) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
-        if (n.content !== normalizedContent && !userEditedRef.current) {
+        if (n.isLocked) {
+          onUpdate(n.id, {
+            ...(n.content !== normalizedContent && !userEditedRef.current ? { content: normalizedContent } : {}),
+            encryptedContent: finalPayloadToDisk,
+          });
+        } else if (n.content !== normalizedContent && !userEditedRef.current) {
           onUpdate(n.id, { content: normalizedContent });
         }
       }
@@ -9389,7 +10052,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         toast({
           title: t("editor.saveToastTitle"),
           description: t("editor.saveToastSuccess", {
-            file: formatDisplayFileName(savedFile.name, settings?.showFileExtensions !== false),
+            file: formatDisplayFileName(savedFile.name, settings?.showFileExtensions === true),
           }),
         });
       }
@@ -9411,7 +10074,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if ((error as Error)?.name === "NotFoundError" || (error as Error)?.name === "NotAllowedError") {
         await clearLinkedMetadata();
       }
-      if (!isSilent) downloadMarkdown(normalizedContent, ext);
+      if (!isSilent) downloadMarkdown(finalPayloadToDisk, ext);
     }
   };
   performSaveRef.current = performSave;
@@ -9463,7 +10126,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           const justName = filePath.replace(/\\/g, "/").split("/").pop() || defaultFileName;
           toast({
             title: t("editor.saveToastTitle"),
-            description: formatDisplayFileName(justName, settings?.showFileExtensions !== false),
+            description: formatDisplayFileName(justName, settings?.showFileExtensions === true),
           });
         }
         return;
@@ -9534,7 +10197,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         updateLinkedMetadata(targetNoteId, file.name);
         toast({
           title: t("editor.saveToastTitle"),
-          description: formatDisplayFileName(file.name, settings?.showFileExtensions !== false),
+          description: formatDisplayFileName(file.name, settings?.showFileExtensions === true),
         });
         setSavedSnapshot(targetNoteId, chosenExt, finalContent);
         if (saveOpIdRef.current === currentOpId) setSaveStatus("manually_saved");
@@ -10384,10 +11047,48 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       workspacePath,
     });
 
-    // Extract custom font CSS if registered
-    const customFontsCss = typeof document !== "undefined"
-      ? document.getElementById("luno-custom-fonts")?.textContent || ""
-      : "";
+    // Extract custom font CSS + same-origin bundled @font-face rules (e.g. @fontsource/*) for offline PDF parity
+    const fontFaceRules: string[] = [];
+    if (typeof document !== "undefined") {
+      const baseHref = typeof window !== "undefined" ? window.location.href : "";
+      for (const sheet of Array.from(document.styleSheets)) {
+        let cssRules: CSSRuleList | null = null;
+        try {
+          cssRules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        if (!cssRules) continue;
+        const sheetBase = sheet.href || baseHref;
+        for (const rule of Array.from(cssRules)) {
+          if (rule.type === 5 /* CSSRule.FONT_FACE_RULE */) {
+            let text = rule.cssText;
+            if (sheetBase) {
+              text = text.replace(/url\((['"]?)([^)'"]+)\1\)/gi, (match, quote, rawUrl) => {
+                if (/^(data:|blob:|https?:|file:)/i.test(rawUrl)) return match;
+                try {
+                  return `url(${quote}${new URL(rawUrl, sheetBase).href}${quote})`;
+                } catch {
+                  return match;
+                }
+              });
+            }
+            fontFaceRules.push(text);
+          }
+        }
+      }
+    }
+    const customStyleTagCss =
+      typeof document !== "undefined"
+        ? document.getElementById("luno-custom-fonts")?.textContent || ""
+        : "";
+    const customFontsCss = [fontFaceRules.join("\n"), customStyleTagCss].filter(Boolean).join("\n");
+
+    const activeEditorFontId = settings.editorFontFamily || settings.fontFamily || "inter";
+    const resolvedEditorFontCss =
+      findMatchingFontOption(activeEditorFontId, customFonts)?.css ||
+      FONT_FAMILY_CSS[activeEditorFontId as keyof typeof FONT_FAMILY_CSS] ||
+      "";
 
     // Generate editor-parity PDF HTML
     const fullHtml = isHtmlFile(note) && content.includes("<html")
@@ -10396,7 +11097,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           title: docTitle,
           bodyHtml: content,
           tags: isMarkdownNote(note) ? note.tags : undefined,
-          editorFontFamily: settings.editorFontFamily || settings.fontFamily,
+          editorFontFamily: activeEditorFontId,
+          editorFontFamilyCss: resolvedEditorFontCss || undefined,
           editorFontSize: settings.editorFontSize || editorFontSize || 15,
           lineHeight: settings.lineHeight || "1.6",
           theme: settings.theme,
@@ -10547,7 +11249,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   }
 
   async function handleSaveFile() {
-    if (!note) return;
+    if (!note || isNoteCurrentlyLocked) return;
     if (isPdfFile(note)) {
       setSaveStatus("saving");
       const ok = await pdfEditorRef.current?.saveAnnotations();
@@ -11391,6 +12093,161 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           >
                             <ChevronDown className="h-3.5 w-3.5" />
                             <span className="sr-only">Next match</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.nextMatchEnter")}
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                  )}
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+        )}
+
+        {/* Search Button for Markdown / Plain Text Editor (matching PDF, Code & Relations search style) */}
+        {!(isHtml || isCss || isCode) && (
+          <Popover open={isEditorSearchOpen} onOpenChange={handleEditorSearchOpenChange}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={!note}
+                    data-testid="editor-search-button"
+                    className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary select-none"
+                  >
+                    {(() => {
+                      const SearchIconComp = getToolbarIcon("search", settings.iconPack);
+                      return <SearchIconComp className="h-3.5 w-3.5" />;
+                    })()}
+                    <span className="sr-only">{t("sidebar.searchShortPlaceholder")}</span>
+                  </Button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {t("editor.findCtrlF")}
+              </TooltipContent>
+            </Tooltip>
+
+            <PopoverContent
+              data-editor-search-popover="true"
+              align="end"
+              sideOffset={6}
+              onEscapeKeyDown={(e) => {
+                if (editorSearchQuery) {
+                  e.preventDefault();
+                  handleEditorSearchQueryChange("");
+                }
+              }}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+              }}
+              className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
+            >
+              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
+                {(() => {
+                  const SearchIconComp = getToolbarIcon("search", settings.iconPack);
+                  return <SearchIconComp className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />;
+                })()}
+                <input
+                  ref={editorSearchInputRef}
+                  data-editor-search="true"
+                  data-testid="editor-search-input"
+                  type="text"
+                  value={editorSearchQuery}
+                  onChange={(e) => handleEditorSearchQueryChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (e.shiftKey) {
+                        handleEditorSearchPrev();
+                      } else {
+                        handleEditorSearchNext();
+                      }
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (editorSearchQuery) {
+                        handleEditorSearchQueryChange("");
+                      } else {
+                        handleEditorSearchOpenChange(false);
+                        if (editor && !editor.isDestroyed && !isStrictReadingMode) {
+                          editor.commands.focus(null, { scrollIntoView: false });
+                        }
+                      }
+                    }
+                  }}
+                  placeholder={t("editor.findInNote")}
+                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
+                  autoFocus
+                />
+                {editorSearchQuery && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        data-testid="editor-search-clear"
+                        onClick={() => {
+                          handleEditorSearchQueryChange("");
+                          editorSearchInputRef.current?.focus();
+                        }}
+                        className="p-0.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                        <span className="sr-only">{t("editor.clearSearch")}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                      {t("editor.clearSearch")}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+              </div>
+
+              {editorSearchQuery.trim() && (
+                <div className="mt-2 px-1 text-[11px] text-muted-foreground flex items-center justify-between border-t border-border/40 pt-1.5">
+                  <span data-testid="editor-search-count">
+                    {editorSearchStats.total > 0
+                      ? t(editorSearchStats.total === 1 ? "editor.searchMatchOne" : "editor.searchMatchMany", {
+                          total: editorSearchStats.total,
+                          progress: editorSearchStats.current >= 0 ? ` (${editorSearchStats.current + 1}/${editorSearchStats.total})` : "",
+                        })
+                      : t("editor.noMatchingText")}
+                  </span>
+                  {editorSearchStats.total > 0 && (
+                    <div className="flex items-center gap-0.5">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            data-testid="editor-search-prev"
+                            onClick={handleEditorSearchPrev}
+                            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            <span className="sr-only">{t("editor.previousMatchShiftEnter")}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.previousMatchShiftEnter")}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            data-testid="editor-search-next"
+                            onClick={handleEditorSearchNext}
+                            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            <span className="sr-only">{t("editor.nextMatchEnter")}</span>
                           </button>
                         </TooltipTrigger>
                         <TooltipContent side="top">
@@ -13192,10 +14049,25 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             const visibleItems = TOOLBAR_ITEMS.slice(0, visibleCount);
             const overflowItems = TOOLBAR_ITEMS.slice(visibleCount);
 
+            const handleApplyEditorHighlightColor = (hex: string) => {
+              const resolved = parseColorToHex(hex) ?? ANNOTATION_TOOL_DEFAULTS.highlightColor;
+              setEditorHighlightColor(resolved);
+              editorHighlightColorRef.current = resolved;
+              applyEditorHighlightColor(editor, resolved);
+              lastTickTimeRef.current = Date.now();
+              setEditorTick((v) => (v + 1) % 1000000);
+            };
+
+            const handleRemoveEditorHighlight = () => {
+              removeEditorHighlight(editor);
+              lastTickTimeRef.current = Date.now();
+              setEditorTick((v) => (v + 1) % 1000000);
+            };
+
             const renderToolbarButton = (id: string) => {
-              const renderToolIcon = (toolId: string) => {
+              const renderToolIcon = (toolId: string, iconClassName = "h-4 w-4") => {
                 const IconComp = getToolbarIcon(toolId, settings.iconPack);
-                return <IconComp className="h-4 w-4" />;
+                return <IconComp className={iconClassName} />;
               };
 
               switch (id) {
@@ -13903,24 +14775,67 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 }
                 case "highlight": {
                   const isActive = editor?.isActive("highlight");
+                  const activeMarkColorRaw = isActive ? editor?.getAttributes("highlight")?.color : null;
+                  const activeMarkHex = isActive
+                    ? (parseColorToHex(activeMarkColorRaw) ?? ANNOTATION_TOOL_DEFAULTS.highlightColor)
+                    : null;
+                  const indicatorColor = activeMarkHex ?? editorHighlightColor;
+
                   return (
-                    <Tooltip key="highlight">
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
-                          disabled={!editor}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHighlight().run()}
-                        >
-                          {renderToolIcon("highlight")}
-                          <span className="sr-only">{t("editor.highlight")}</span>
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>{t("editor.highlight")}</TooltipContent>
-                    </Tooltip>
+                    <Popover key="highlight">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-pressed={Boolean(isActive)}
+                              className={`h-8 w-8 rounded-lg flex flex-col items-center justify-center gap-[2px] ${
+                                isActive ? "text-primary font-medium" : "text-foreground"
+                              }`}
+                              disabled={!editor}
+                              onMouseDown={(e) => e.preventDefault()}
+                            >
+                              {renderToolIcon("highlight", "h-3.5 w-3.5")}
+                              <span
+                                aria-hidden="true"
+                                className="h-[2.5px] w-3.5 rounded-full transition-colors"
+                                style={{ backgroundColor: indicatorColor }}
+                              />
+                              <span className="sr-only">{t("editor.highlight")}</span>
+                            </Button>
+                          </PopoverTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("editor.highlight")}</TooltipContent>
+                      </Tooltip>
+                      <PopoverContent
+                        align="start"
+                        className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
+                      >
+                        <ColorPickerPanel
+                          title={t("editor.highlightColor")}
+                          value={activeMarkHex ?? ""}
+                          fallbackColor={editorHighlightColor}
+                          emptyDisplayLabel={t("editor.noHighlight")}
+                          placeholder={editorHighlightColor.toUpperCase()}
+                          onChange={handleApplyEditorHighlightColor}
+                          onEmptyInput={handleRemoveEditorHighlight}
+                          leadingSwatch={{
+                            label: t("editor.noHighlight"),
+                            isActive: !isActive,
+                            onClick: handleRemoveEditorHighlight,
+                          }}
+                          presets={ANNOTATION_HIGHLIGHT_COLORS}
+                          showPresetsLabel
+                          resetAction={{
+                            label: t("editor.removeHighlight"),
+                            icon: "clear",
+                            onClick: handleRemoveEditorHighlight,
+                          }}
+                        />
+                      </PopoverContent>
+                    </Popover>
                   );
                 }
                 case "superscript": {
@@ -14194,24 +15109,40 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   const isTableActive = editor.isActive("table");
                   if (!isTableActive) {
                     return (
-                      <Tooltip key="table">
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 rounded-lg text-foreground"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-                          >
-                            {renderToolIcon("table")}
-                            <span className="sr-only">{t("editor.insertTable")}</span>
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>{t("editor.insertTable")}</TooltipContent>
-                      </Tooltip>
+                      <Popover key="table" open={tablePickerOpen} onOpenChange={setTablePickerOpen}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <PopoverTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 rounded-lg text-foreground"
+                                onMouseDown={(e) => e.preventDefault()}
+                              >
+                                {renderToolIcon("table")}
+                                <span className="sr-only">{t("editor.insertTable")}</span>
+                              </Button>
+                            </PopoverTrigger>
+                          </TooltipTrigger>
+                          <TooltipContent>{t("editor.insertTable")}</TooltipContent>
+                        </Tooltip>
+                        <PopoverContent
+                          align="start"
+                          onCloseAutoFocus={(e) => e.preventDefault()}
+                          className="w-auto rounded-xl p-2 shadow-xl border border-border/80"
+                        >
+                          <TableInsertPicker
+                            onInsert={(config) => {
+                              insertSmartTable(editor, config);
+                              setTablePickerOpen(false);
+                            }}
+                          />
+                        </PopoverContent>
+                      </Popover>
                     );
                   }
+                  const activeColAlign = getActiveTableColumnAlignment(editor);
                   return (
                     <DropdownMenu key="table">
                       <Tooltip>
@@ -14231,54 +15162,112 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         </TooltipTrigger>
                         <TooltipContent>{t("editor.tableOptions")}</TooltipContent>
                       </Tooltip>
-                      <DropdownMenuContent align="start" className="w-60">
+                      <DropdownMenuContent
+                        align="start"
+                        onCloseAutoFocus={(e) => e.preventDefault()}
+                        className="w-60 rounded-xl p-1.5 shadow-xl"
+                      >
                         <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowUp className="h-4 w-4" />
                           <span>{t("editor.addRowAbove")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowDown className="h-4 w-4" />
                           <span>{t("editor.addRowBelow")}</span>
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => duplicateActiveTableRow(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateRow")}</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteRowIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowLeft className="h-4 w-4" />
                           <span>{t("editor.addColumnLeft")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowRight className="h-4 w-4" />
                           <span>{t("editor.addColumnRight")}</span>
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => duplicateActiveTableColumn(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateColumn")}</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteColumnIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteColumn")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
+                        <DropdownMenuSub>
+                          <DropdownMenuSubTrigger>
+                            <AlignLeft className="h-4 w-4" />
+                            <span>{t("editor.columnAlignment")}</span>
+                          </DropdownMenuSubTrigger>
+                          <DropdownMenuSubContent className="w-44 rounded-xl p-1.5 shadow-xl">
+                            <DropdownMenuItem
+                              onClick={() => setTableColumnAlignment(editor, "left")}
+                              className="justify-between"
+                            >
+                              <div className="flex items-center gap-2">
+                                <AlignLeft className="h-4 w-4" />
+                                <span>{t("editor.alignLeft")}</span>
+                              </div>
+                              {activeColAlign === "left" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => setTableColumnAlignment(editor, "center")}
+                              className="justify-between"
+                            >
+                              <div className="flex items-center gap-2">
+                                <AlignCenter className="h-4 w-4" />
+                                <span>{t("editor.alignCenter")}</span>
+                              </div>
+                              {activeColAlign === "center" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => setTableColumnAlignment(editor, "right")}
+                              className="justify-between"
+                            >
+                              <div className="flex items-center gap-2">
+                                <AlignRight className="h-4 w-4" />
+                                <span>{t("editor.alignRight")}</span>
+                              </div>
+                              {activeColAlign === "right" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </DropdownMenuItem>
+                          </DropdownMenuSubContent>
+                        </DropdownMenuSub>
                         <DropdownMenuItem
                           onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run()}
                           disabled={!editor.can().mergeCells()}
                         >
-                          {renderToolIcon("table")}
+                          <Layers className="h-4 w-4" />
                           <span>{t("editor.mergeCells")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).splitCell().run()}
                           disabled={!editor.can().splitCell()}
                         >
-                          {renderToolIcon("table")}
+                          <Layers className="h-4 w-4" />
                           <span>{t("editor.splitCell")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run()}>
-                          {renderToolIcon("table")}
+                          <TableIcon className="h-4 w-4" />
                           <span>{t("editor.toggleHeaderRow")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderColumn().run()}>
+                          <Columns className="h-4 w-4" />
+                          <span>{t("editor.toggleHeaderColumn")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => clearActiveTableCellContents(editor)}>
+                          <Eraser className="h-4 w-4" />
+                          <span>{t("editor.clearContents")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteTableIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteTable")}</span>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -14546,9 +15535,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             };
 
             const renderDropdownItem = (id: string) => {
-              const renderDropdownIcon = (toolId: string) => {
+              const renderDropdownIcon = (toolId: string, iconClassName = "h-4 w-4") => {
                 const IconComp = getToolbarIcon(toolId, settings.iconPack);
-                return <IconComp className="h-4 w-4" />;
+                return <IconComp className={iconClassName} />;
               };
 
               switch (id) {
@@ -14988,16 +15977,51 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 }
                 case "highlight": {
                   const isActive = editor?.isActive("highlight");
+                  const activeMarkColorRaw = isActive ? editor?.getAttributes("highlight")?.color : null;
+                  const activeMarkHex = isActive
+                    ? (parseColorToHex(activeMarkColorRaw) ?? ANNOTATION_TOOL_DEFAULTS.highlightColor)
+                    : null;
+                  const indicatorColor = activeMarkHex ?? editorHighlightColor;
                   return (
-                    <DropdownMenuItem
-                      key="highlight"
-                      onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHighlight().run()}
-                      className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
-                    >
-                      {renderDropdownIcon("highlight")}
-                      <span className="flex-1">{t("editor.highlight")}</span>
-                      {isActive && <Check className="h-3.5 w-3.5 text-primary ml-auto" />}
-                    </DropdownMenuItem>
+                    <DropdownMenuSub key="highlight" open={overflowSubmenu === "highlight"}>
+                      <DropdownMenuSubTrigger
+                        onClick={() => setOverflowSubmenu((prev) => (prev === "highlight" ? null : "highlight"))}
+                        className={isActive ? "text-primary font-medium" : ""}
+                      >
+                        <span className="inline-flex flex-col items-center justify-center gap-[1.5px] shrink-0">
+                          {renderDropdownIcon("highlight", "h-3.5 w-3.5")}
+                          <span
+                            aria-hidden="true"
+                            className="h-[2px] w-3.5 rounded-full"
+                            style={{ backgroundColor: indicatorColor }}
+                          />
+                        </span>
+                        <span>{t("editor.highlight")}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
+                        <ColorPickerPanel
+                          title={t("editor.highlightColor")}
+                          value={activeMarkHex ?? ""}
+                          fallbackColor={editorHighlightColor}
+                          emptyDisplayLabel={t("editor.noHighlight")}
+                          placeholder={editorHighlightColor.toUpperCase()}
+                          onChange={handleApplyEditorHighlightColor}
+                          onEmptyInput={handleRemoveEditorHighlight}
+                          leadingSwatch={{
+                            label: t("editor.noHighlight"),
+                            isActive: !isActive,
+                            onClick: handleRemoveEditorHighlight,
+                          }}
+                          presets={ANNOTATION_HIGHLIGHT_COLORS}
+                          showPresetsLabel
+                          resetAction={{
+                            label: t("editor.removeHighlight"),
+                            icon: "clear",
+                            onClick: handleRemoveEditorHighlight,
+                          }}
+                        />
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
                   );
                 }
                 case "superscript": {
@@ -15187,67 +16211,112 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       <DropdownMenuItem
                         key="table"
                         className="flex items-center gap-2 cursor-pointer"
-                        onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+                        onSelect={(e) => {
+                          const target = e.currentTarget as HTMLElement;
+                          const rect = target?.getBoundingClientRect?.();
+                          const top = rect ? Math.max(12, Math.min(rect.top, window.innerHeight - 320)) : 200;
+                          const left = rect ? Math.max(12, rect.left - 252) : 200;
+                          setFloatingTablePickerState({ open: true, coords: { top, left } });
+                        }}
                       >
                         {renderDropdownIcon("table")}
                         <span className="flex-1">{t("editor.insertTable")}</span>
                       </DropdownMenuItem>
                     );
                   }
+                  const activeColAlign = getActiveTableColumnAlignment(editor);
                   return (
                     <DropdownMenuSub key="table" open={overflowSubmenu === "table"}>
                       <DropdownMenuSubTrigger onClick={() => setOverflowSubmenu((prev) => prev === "table" ? null : "table")}>
                         {renderDropdownIcon("table")}
                         <span>{t("editor.tableOptions")}</span>
                       </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent className="w-60 rounded-xl p-1.5 shadow-md">
+                      <DropdownMenuSubContent className="w-60 rounded-xl p-1.5 shadow-xl">
                         <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowUp className="h-4 w-4" />
                           <span>{t("editor.addRowAbove")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowDown className="h-4 w-4" />
                           <span>{t("editor.addRowBelow")}</span>
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => duplicateActiveTableRow(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateRow")}</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteRowIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteRow")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowLeft className="h-4 w-4" />
                           <span>{t("editor.addColumnLeft")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run()}>
-                          <Plus className="h-4 w-4" />
+                          <ArrowRight className="h-4 w-4" />
                           <span>{t("editor.addColumnRight")}</span>
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => duplicateActiveTableColumn(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateColumn")}</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteColumnIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteColumn")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => setTableColumnAlignment(editor, "left")} className="justify-between">
+                          <div className="flex items-center gap-2">
+                            <AlignLeft className="h-4 w-4" />
+                            <span>{t("editor.alignLeft")}</span>
+                          </div>
+                          {activeColAlign === "left" && <Check className="h-3.5 w-3.5 text-primary" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setTableColumnAlignment(editor, "center")} className="justify-between">
+                          <div className="flex items-center gap-2">
+                            <AlignCenter className="h-4 w-4" />
+                            <span>{t("editor.alignCenter")}</span>
+                          </div>
+                          {activeColAlign === "center" && <Check className="h-3.5 w-3.5 text-primary" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setTableColumnAlignment(editor, "right")} className="justify-between">
+                          <div className="flex items-center gap-2">
+                            <AlignRight className="h-4 w-4" />
+                            <span>{t("editor.alignRight")}</span>
+                          </div>
+                          {activeColAlign === "right" && <Check className="h-3.5 w-3.5 text-primary" />}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run()}
                           disabled={!editor?.can().mergeCells()}
                         >
-                          {renderDropdownIcon("table")}
+                          <Layers className="h-4 w-4" />
                           <span>{t("editor.mergeCells")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).splitCell().run()}
                           disabled={!editor?.can().splitCell()}
                         >
-                          {renderDropdownIcon("table")}
+                          <Layers className="h-4 w-4" />
                           <span>{t("editor.splitCell")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run()}>
-                          {renderDropdownIcon("table")}
+                          <TableIcon className="h-4 w-4" />
                           <span>{t("editor.toggleHeaderRow")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderColumn().run()}>
+                          <Columns className="h-4 w-4" />
+                          <span>{t("editor.toggleHeaderColumn")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => clearActiveTableCellContents(editor)}>
+                          <Eraser className="h-4 w-4" />
+                          <span>{t("editor.clearContents")}</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run()} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                          <DeleteTableIcon className="h-4 w-4 text-destructive" />
                           <span>{t("editor.deleteTable")}</span>
                         </DropdownMenuItem>
                       </DropdownMenuSubContent>
@@ -15628,7 +16697,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   }`}
                 />
               ) : (
-                <p className="m-auto text-sm text-muted-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false)}</p>
+                <p className="m-auto text-sm text-muted-foreground">{getNoteDisplayName(note, settings?.showFileExtensions === true)}</p>
               )}
             </div>
           ) : (isAudioFile(note) && !videoBlobUrl) || (audioBlobUrl && !videoBlobUrl) ? (
@@ -15638,7 +16707,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <AudioPlayer src={audioBlobUrl} title={note.fileName} />
                 </div>
               ) : (
-                <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions !== false, t("common.loading"))} />
+                <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions === true, t("common.loading"))} />
               )}
             </div>
           ) : isVideoFile(note) || videoBlobUrl ? (
@@ -15681,7 +16750,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   />
                   <div className="flex flex-col items-center gap-1 text-center max-w-full min-w-0">
                     <p className="text-sm font-semibold text-foreground truncate max-w-full">
-                      {getNoteDisplayName(note, settings?.showFileExtensions !== false)}
+                      {getNoteDisplayName(note, settings?.showFileExtensions === true)}
                     </p>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span>{getFileFormatLabel(note) || t("fileFormats.videoFile")}</span>
@@ -15777,7 +16846,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 );
               })()}
               <div className="flex flex-col items-center gap-1 text-center">
-                <p className="text-sm font-semibold text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false)}</p>
+                <p className="text-sm font-semibold text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions === true)}</p>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{getFileFormatLabel(note)}</span>
                   {activeFileSize != null && (
@@ -16049,7 +17118,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     data-editor-bottom-area="true"
                     onClick={() => {
                       if (editor && !isStrictReadingMode) {
-                        editor.commands.focus("end");
+                        focusEditorBottomArea(editor);
                       }
                     }}
                     className={
@@ -16065,7 +17134,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
               <ContextMenuContent
                 onCloseAutoFocus={(e) => e.preventDefault()}
-                className={editor && !editor.state.selection.empty ? "w-64 rounded-xl" : "w-56 rounded-xl"}
+                className="min-w-[16rem] w-max max-w-[22rem] rounded-xl"
               >
                 {contextSpellData && (
                   <>
@@ -16175,10 +17244,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
                 <ContextMenuItem
                   onClick={async () => {
-                    if (!editor) return;
+                    if (!editor || !editor.isEditable) return;
                     try {
                       // 1. Check native Electron clipboard image first
-                      const electronAPI = (window as any)?.electronAPI;
+                      const electronAPI = window.electronAPI;
                       if (electronAPI?.readClipboardImageSync) {
                         const clipSync = electronAPI.readClipboardImageSync();
                         if (clipSync?.hasImage && clipSync.dataUrl) {
@@ -16212,10 +17281,42 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         }
                       }
 
-                      // 3. Fallback to text
-                      const text = await navigator.clipboard.readText();
+                      // 3. Preserve rich HTML formatting (matches native Ctrl+V)
+                      const rawHtml = await readHtmlFromClipboard();
+                      if (rawHtml && rawHtml.trim()) {
+                        const safeHtml = sanitizeHtml(rawHtml);
+                        if (safeHtml && safeHtml.trim()) {
+                          editor.commands.focus();
+                          let pastedHtml = false;
+                          if (typeof editor.view?.pasteHTML === "function") {
+                            try {
+                              pastedHtml = Boolean(editor.view.pasteHTML(safeHtml));
+                            } catch {
+                              pastedHtml = false;
+                            }
+                          }
+                          if (!pastedHtml) {
+                            editor.chain().focus().insertContent(safeHtml).run();
+                          }
+                          return;
+                        }
+                      }
+
+                      // 4. Fallback to text (Electron native clipboard first, then Web Clipboard API)
+                      const text = await readTextFromClipboard();
                       if (text) {
-                        editor.chain().focus().insertContent(text).run();
+                        editor.commands.focus();
+                        let pasted = false;
+                        if (typeof editor.view?.pasteText === "function" && typeof ClipboardEvent !== "undefined") {
+                          try {
+                            pasted = Boolean(editor.view.pasteText(text));
+                          } catch {
+                            pasted = false;
+                          }
+                        }
+                        if (!pasted) {
+                          editor.chain().focus().insertContent(text).run();
+                        }
                       }
                     } catch {
                       // clipboard fallback
@@ -16228,6 +17329,26 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
                 </ContextMenuItem>
 
+                <ContextMenuItem
+                  onClick={async () => {
+                    if (!editor || !editor.isEditable) return;
+                    try {
+                      const text = await readTextFromClipboard();
+                      if (text) {
+                        editor.commands.focus();
+                        insertPlainTextIntoView(editor.view, text);
+                      }
+                    } catch {
+                      // clipboard fallback
+                    }
+                  }}
+                  className="gap-2.5"
+                >
+                  <ClipboardType className="h-4 w-4" />
+                  <span className="whitespace-nowrap">{t("editor.pastePlainText")}</span>
+                  <ContextMenuShortcut>Ctrl+Shift+V</ContextMenuShortcut>
+                </ContextMenuItem>
+
                 <ContextMenuSeparator />
 
                 <ContextMenuItem
@@ -16238,6 +17359,114 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <span className="whitespace-nowrap">{t("editor.selectAll")}</span>
                   <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
                 </ContextMenuItem>
+
+                {editor && editor.isEditable && (contextInTable || editor.isActive("table")) && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuSub>
+                      <ContextMenuSubTrigger className="gap-2.5">
+                        <TableIcon className="h-4 w-4" />
+                        <span className="whitespace-nowrap">{t("editor.tableOptions")}</span>
+                      </ContextMenuSubTrigger>
+                      <ContextMenuSubContent className="w-56 rounded-xl p-1.5 shadow-xl">
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowBefore().run()}>
+                          <ArrowUp className="h-4 w-4" />
+                          <span>{t("editor.addRowAbove")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run()}>
+                          <ArrowDown className="h-4 w-4" />
+                          <span>{t("editor.addRowBelow")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => duplicateActiveTableRow(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateRow")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteRow().run()}>
+                          <DeleteRowIcon className="h-4 w-4" />
+                          <span>{t("editor.deleteRow")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnBefore().run()}>
+                          <ArrowLeft className="h-4 w-4" />
+                          <span>{t("editor.addColumnLeft")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run()}>
+                          <ArrowRight className="h-4 w-4" />
+                          <span>{t("editor.addColumnRight")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => duplicateActiveTableColumn(editor)}>
+                          <Copy className="h-4 w-4" />
+                          <span>{t("editor.duplicateColumn")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteColumn().run()}>
+                          <DeleteColumnIcon className="h-4 w-4" />
+                          <span>{t("editor.deleteColumn")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuSub>
+                          <ContextMenuSubTrigger>
+                            <AlignLeft className="h-4 w-4" />
+                            <span>{t("editor.columnAlignment")}</span>
+                          </ContextMenuSubTrigger>
+                          <ContextMenuSubContent className="w-44 rounded-xl p-1.5 shadow-xl">
+                            <ContextMenuItem onClick={() => setTableColumnAlignment(editor, "left")} className="justify-between">
+                              <div className="flex items-center gap-2">
+                                <AlignLeft className="h-4 w-4" />
+                                <span>{t("editor.alignLeft")}</span>
+                              </div>
+                              {getActiveTableColumnAlignment(editor) === "left" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </ContextMenuItem>
+                            <ContextMenuItem onClick={() => setTableColumnAlignment(editor, "center")} className="justify-between">
+                              <div className="flex items-center gap-2">
+                                <AlignCenter className="h-4 w-4" />
+                                <span>{t("editor.alignCenter")}</span>
+                              </div>
+                              {getActiveTableColumnAlignment(editor) === "center" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </ContextMenuItem>
+                            <ContextMenuItem onClick={() => setTableColumnAlignment(editor, "right")} className="justify-between">
+                              <div className="flex items-center gap-2">
+                                <AlignRight className="h-4 w-4" />
+                                <span>{t("editor.alignRight")}</span>
+                              </div>
+                              {getActiveTableColumnAlignment(editor) === "right" && <Check className="h-3.5 w-3.5 text-primary" />}
+                            </ContextMenuItem>
+                          </ContextMenuSubContent>
+                        </ContextMenuSub>
+                        <ContextMenuItem
+                          onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).mergeCells().run()}
+                          disabled={!editor.can().mergeCells()}
+                        >
+                          <Layers className="h-4 w-4" />
+                          <span>{t("editor.mergeCells")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem
+                          onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).splitCell().run()}
+                          disabled={!editor.can().splitCell()}
+                        >
+                          <Layers className="h-4 w-4" />
+                          <span>{t("editor.splitCell")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderRow().run()}>
+                          <TableIcon className="h-4 w-4" />
+                          <span>{t("editor.toggleHeaderRow")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).toggleHeaderColumn().run()}>
+                          <Columns className="h-4 w-4" />
+                          <span>{t("editor.toggleHeaderColumn")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => clearActiveTableCellContents(editor)}>
+                          <Eraser className="h-4 w-4" />
+                          <span>{t("editor.clearContents")}</span>
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem variant="destructive" onClick={() => editor.chain().focus(undefined, { scrollIntoView: false }).deleteTable().run()}>
+                          <DeleteTableIcon className="h-4 w-4" />
+                          <span>{t("editor.deleteTable")}</span>
+                        </ContextMenuItem>
+                      </ContextMenuSubContent>
+                    </ContextMenuSub>
+                  </>
+                )}
 
                 {editor && !editor.state.selection.empty && (
                   <>
@@ -16720,7 +17949,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               </>
             ) : isCanvasFile(note) ? (
               (() => {
-                const summary = summarizeCanvasDocument(codeEditorContentMap.get(note.id) ?? note.content);
+                const summary = isNoteCurrentlyLocked
+                  ? { nodeCount: 0, edgeCount: 0 }
+                  : summarizeCanvasDocument(codeEditorContentMap.get(note.id) ?? note.content);
                 const nodeCount = canvasViewerState?.nodeCount ?? summary.nodeCount;
                 const edgeCount = canvasViewerState?.edgeCount ?? summary.edgeCount;
                 const zoomPct = Math.round((canvasViewerState?.zoom ?? 1) * 100);
@@ -17413,7 +18644,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             const IconComp = getToolbarIcon(defaultKey, settings?.iconPack);
                             return <IconComp className={`${cls} opacity-70`} />;
                           })()}
-                          <span className="text-xs truncate min-w-0">{getNoteDisplayName(n, settings?.showFileExtensions !== false)}</span>
+                          <span className="text-xs truncate min-w-0">{getNoteDisplayName(n, settings?.showFileExtensions === true)}</span>
                           {n.folderPath && (
                             <span className="text-[10px] text-muted-foreground/70 truncate shrink-0">
                               ({n.folderPath})
@@ -17606,7 +18837,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             <AlertDialogTitle>{t("sidebar.deleteFileAction")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("editor.moveSingleFileToTrashConfirm", {
-                name: getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled")),
+                name: getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled")),
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -17759,6 +18990,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     >
                       <span className="shrink-0">{item.icon}</span>
                       <span className="truncate flex-1">{t(item.titleKey)}</span>
+                      {item.id === "table" && (() => {
+                        const parsedSize = parseSlashTableQuery(slashMenuState.query);
+                        const badgeRows = parsedSize?.rows ?? 3;
+                        const badgeCols = parsedSize?.cols ?? 3;
+                        return (
+                          <span className="ml-2 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                            {badgeRows}×{badgeCols}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </Fragment>
                 );
@@ -17940,6 +19181,31 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           }
         }}
       />
+
+      {/* Floating Overflow Table Dimension Picker Popover */}
+      {floatingTablePickerState.open && floatingTablePickerState.coords && (
+        <div
+          ref={floatingTablePickerRef}
+          data-table-picker-popover="true"
+          data-popover-content="true"
+          style={{
+            position: "fixed",
+            top: Math.max(12, Math.min(floatingTablePickerState.coords.top, window.innerHeight - 340)),
+            left: Math.min(Math.max(12, floatingTablePickerState.coords.left), window.innerWidth - 260),
+            zIndex: 60,
+          }}
+          className="rounded-xl p-2 shadow-xl border border-border/80 bg-popover text-popover-foreground animate-in fade-in-0 zoom-in-95"
+        >
+          <TableInsertPicker
+            onInsert={(config) => {
+              if (editor) {
+                insertSmartTable(editor, config);
+              }
+              setFloatingTablePickerState({ open: false, coords: null });
+            }}
+          />
+        </div>
+      )}
 
       {/* Slash Emoji Picker Popover */}
       {slashEmojiState.open && slashEmojiState.coords && (

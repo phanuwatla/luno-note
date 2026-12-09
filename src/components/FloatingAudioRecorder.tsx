@@ -2,6 +2,16 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { FloatingWindow } from "@/components/shared/FloatingWindow";
 import { Mic, Square, Play, Pause, RotateCcw, Check, X, GripHorizontal, AlertCircle, Minus, Maximize2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { formatTime as formatAppTime } from "@/lib/dateTimeFormatter";
@@ -9,6 +19,7 @@ import { useAppSettings } from "@/hooks/useAppSettings";
 import { formatDateTime } from "@/lib/dateTimeFormatter";
 import { dataUrlToBlobUrl } from "@/components/editor/ImageNodeView";
 import { audioLocalCache } from "@/components/editor/AudioNodeView";
+import { resolveUniqueFileNameAsync } from "@/lib/fileNameCollision";
 
 interface FloatingAudioRecorderProps {
   isOpen: boolean;
@@ -94,6 +105,8 @@ export default function FloatingAudioRecorder({
   const [clipCurrentTime, setClipCurrentTime] = useState<number>(0);
   const [editingClipId, setEditingClipId] = useState<string | null>(null);
   const [editingClipTitle, setEditingClipTitle] = useState("");
+  const [clipPendingDelete, setClipPendingDelete] = useState<RecordedClip | null>(null);
+  const [clearAllClipsDialogOpen, setClearAllClipsDialogOpen] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -590,7 +603,20 @@ export default function FloatingAudioRecorder({
             const oldName = clipToRename.fileName;
             const ext = oldName.includes(".") ? oldName.slice(oldName.lastIndexOf(".")) : ".webm";
             const sanitized = trimmed.replace(/[\\/:*?"<>|]/g, "_");
-            const candidateName = `${sanitized}${ext}`;
+            const desiredName = `${sanitized}${ext}`;
+            const existingClipNames = new Set(
+              recordedClips
+                .filter((c) => c.id !== clipId && c.fileName)
+                .map((c) => c.fileName!.toLowerCase())
+            );
+            const candidateName = await resolveUniqueFileNameAsync(desiredName, async (candidate) => {
+              if (existingClipNames.has(candidate.toLowerCase())) return true;
+              if (candidate.toLowerCase() === oldName.toLowerCase()) return false;
+              if (electronAPI.fileExists) {
+                return Boolean(await electronAPI.fileExists(`${workspacePath}/attachments/${candidate}`));
+              }
+              return false;
+            });
             if (candidateName !== oldName) {
               const oldFullPath = `${workspacePath}/attachments/${oldName}`;
               const newFullPath = `${workspacePath}/attachments/${candidateName}`;
@@ -613,7 +639,16 @@ export default function FloatingAudioRecorder({
           const oldName = clipToRename.fileName;
           const ext = oldName.includes(".") ? oldName.slice(oldName.lastIndexOf(".")) : ".webm";
           const sanitized = trimmed.replace(/[\\/:*?"<>|]/g, "_");
-          const candidateName = `${sanitized}${ext}`;
+          const desiredName = `${sanitized}${ext}`;
+          const candidateName = await resolveUniqueFileNameAsync(desiredName, async (candidate) => {
+            if (candidate.toLowerCase() === oldName.toLowerCase()) return false;
+            try {
+              await attachmentsDir.getFileHandle(candidate, { create: false });
+              return true;
+            } catch {
+              return false;
+            }
+          });
 
           if (candidateName !== oldName) {
             const oldHandle = await attachmentsDir.getFileHandle(oldName);
@@ -1103,7 +1138,7 @@ export default function FloatingAudioRecorder({
               </span>
               <button
                 type="button"
-                onClick={clearAllClips}
+                onClick={() => setClearAllClipsDialogOpen(true)}
                 className="text-[11px] text-muted-foreground/60 hover:text-destructive transition-colors cursor-pointer font-normal"
               >
                 {t("editor.clearAll")}
@@ -1200,7 +1235,7 @@ export default function FloatingAudioRecorder({
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          onClick={() => deleteClip(clip.id)}
+                          onClick={() => setClipPendingDelete(clip)}
                           className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1215,6 +1250,61 @@ export default function FloatingAudioRecorder({
           </div>
         )}
       </div>
+
+      {/* Confirmation Dialog: Delete Single Recording */}
+      <AlertDialog
+        open={Boolean(clipPendingDelete)}
+        onOpenChange={(open) => !open && setClipPendingDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("editor.deleteClipConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("editor.deleteClipConfirmDesc", { name: clipPendingDelete?.title || "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setClipPendingDelete(null)}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (!clipPendingDelete) return;
+                const targetId = clipPendingDelete.id;
+                setClipPendingDelete(null);
+                void deleteClip(targetId);
+              }}
+            >
+              {t("editor.deleteClip")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirmation Dialog: Clear All Recordings */}
+      <AlertDialog open={clearAllClipsDialogOpen} onOpenChange={setClearAllClipsDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("editor.clearAllClipsConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("editor.clearAllClipsConfirmDesc", { count: recordedClips.length })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                setClearAllClipsDialogOpen(false);
+                void clearAllClips();
+              }}
+            >
+              {t("editor.clearAll")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FloatingWindow>
   );
 }

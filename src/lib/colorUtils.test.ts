@@ -7,7 +7,9 @@ import {
   normalizeHexColor,
   parseColorToHex,
   rgbToHex,
+  rgbToHsl,
   rgbToHsv,
+  hslToRgb,
 } from "./colorUtils";
 
 describe("colorUtils", () => {
@@ -55,5 +57,15 @@ describe("colorUtils", () => {
     expect(hsvToRgb(360, 100, 100)).toEqual({ r: 255, g: 0, b: 0 });
     expect(hsvToRgb(-60, 100, 100)).toEqual({ r: 255, g: 0, b: 255 });
     expect(hsvToHex(180, 150, 150)).toBe("#00ffff");
+  });
+
+  it("converts between rgb and hsl accurately including achromatic fallbackHue", () => {
+    const hsl = rgbToHsl(59, 130, 246);
+    expect(Math.round(hsl.h)).toBe(217);
+    expect(Math.round(hsl.s)).toBe(91);
+    expect(Math.round(hsl.l)).toBe(60);
+    expect(hslToRgb(hsl.h, hsl.s, hsl.l)).toEqual({ r: 59, g: 130, b: 246 });
+
+    expect(rgbToHsl(128, 128, 128, 180)).toEqual({ h: 180, s: 0, l: expect.closeTo(50.2, 0) });
   });
 });

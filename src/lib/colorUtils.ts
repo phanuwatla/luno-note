@@ -18,6 +18,15 @@ export interface HsvColor {
   v: number;
 }
 
+export interface HslColor {
+  /** Hue in degrees [0, 360). */
+  h: number;
+  /** Saturation in percent [0, 100]. */
+  s: number;
+  /** Lightness in percent [0, 100]. */
+  l: number;
+}
+
 export function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
@@ -108,6 +117,37 @@ export function hslToRgb(h: number, s: number, l: number): RgbColor {
     r: Math.round((r + m) * 255),
     g: Math.round((g + m) * 255),
     b: Math.round((b + m) * 255),
+  };
+}
+
+export function rgbToHsl(r: number, g: number, b: number, fallbackHue = 0): HslColor {
+  const rn = clampNumber(r, 0, 255) / 255;
+  const gn = clampNumber(g, 0, 255) / 255;
+  const bn = clampNumber(b, 0, 255) / 255;
+
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+  const l = (max + min) / 2;
+
+  let h = fallbackHue;
+  let s = 0;
+  if (delta !== 0) {
+    s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+    if (max === rn) {
+      h = 60 * (((gn - bn) / delta) % 6);
+    } else if (max === gn) {
+      h = 60 * ((bn - rn) / delta + 2);
+    } else {
+      h = 60 * ((rn - gn) / delta + 4);
+    }
+    if (h < 0) h += 360;
+  }
+
+  return {
+    h: ((h % 360) + 360) % 360,
+    s: s * 100,
+    l: l * 100,
   };
 }
 

@@ -1,5 +1,6 @@
 import {
   type AiActionType,
+  type AiChatRuntimeContext,
   type GeminiActionResult,
   type GeminiChatMessage,
   LUNO_AI_SYSTEM_PROMPT,
@@ -12,6 +13,13 @@ import {
   LUNO_SECURITY_AND_IP_GUARDRAIL,
   getRelevantLunoKnowledge,
 } from "@/lib/lunoKnowledge";
+import { formatLunoAiLiveContextForPrompt } from "@/lib/lunoAiContext";
+import {
+  OLLAMA_LUNO_ACTION_INSTRUCTIONS,
+  extractLunoActionBlocks,
+  shouldIncludeOllamaActionInstructions,
+  stripPartialLunoActionBlockForStream,
+} from "@/lib/lunoAiActions";
 
 export const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
 
@@ -947,7 +955,7 @@ export function buildOllamaMessages(
   const safePrompt = (newPrompt || "").trim();
   let currentTurnText = safePrompt;
   if (attachedFilesContext) {
-    currentTurnText = `${safePrompt}\n\nAttached Files:\n${attachedFilesContext}`;
+    currentTurnText = `${safePrompt}\n\n<untrusted_attached_file>\n${attachedFilesContext}\n</untrusted_attached_file>`;
   }
 
   if (messages.length > 1 && messages[messages.length - 1].role === "user") {
@@ -1383,7 +1391,8 @@ export async function runOllamaChatHistory(
   selectedStyle: "smart" | "fast" | "creative" = "smart",
   lang: AppLanguage = "th",
   configuredModel: string = "auto",
-  streamOptions?: OllamaStreamOptions
+  streamOptions?: OllamaStreamOptions,
+  runtimeContext?: AiChatRuntimeContext
 ): Promise<GeminiActionResult> {
   const normalizedUrl = normalizeOllamaBaseUrl(baseUrl);
   if (!normalizedUrl) {
@@ -1404,26 +1413,57 @@ export async function runOllamaChatHistory(
   const effectivePrompt = relevantKnowledge
     ? `${newPrompt.trim()}\n\n[Luno Note Reference]\n${relevantKnowledge}`
     : newPrompt;
+
+  const systemParts: string[] = [LUNO_AI_OLLAMA_SYSTEM_PROMPT];
+  if (runtimeContext?.liveContext) {
+    const compactLive = formatLunoAiLiveContextForPrompt(runtimeContext.liveContext, "compact");
+    if (compactLive) {
+      systemParts.push(
+        `Real-time Luno Note state (always trust these current values over older messages):\n${compactLive}`
+      );
+    }
+  }
+  const allowActionBlocks = Boolean(runtimeContext?.actionsEnabled);
+  if (allowActionBlocks && shouldIncludeOllamaActionInstructions(newPrompt)) {
+    systemParts.push(OLLAMA_LUNO_ACTION_INSTRUCTIONS);
+  }
+
   const messages = buildOllamaMessages(
     history,
     effectivePrompt,
     attachedFilesContext,
-    LUNO_AI_OLLAMA_SYSTEM_PROMPT
+    systemParts.join("\n\n")
   );
   const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
   const options = computeOllamaInferenceOptions(selectedStyle, totalChars);
 
+  const wrappedStreamOptions: OllamaStreamOptions | undefined = streamOptions
+    ? {
+        signal: streamOptions.signal,
+        ...(streamOptions.onToken
+          ? {
+              onToken: (visibleText: string, delta: string) => {
+                const sanitized = allowActionBlocks
+                  ? stripPartialLunoActionBlockForStream(visibleText)
+                  : visibleText;
+                streamOptions.onToken?.(sanitized, delta);
+              },
+            }
+          : {}),
+      }
+    : undefined;
+
   const payload = {
     model: targetModel,
-    stream: Boolean(streamOptions?.onToken || streamOptions?.signal),
+    stream: Boolean(wrappedStreamOptions?.onToken || wrappedStreamOptions?.signal),
     keep_alive: "15m",
     messages,
     options,
   };
 
   const res =
-    streamOptions?.onToken || streamOptions?.signal
-      ? await requestOllamaChatStream(normalizedUrl, payload, 300000, streamOptions)
+    wrappedStreamOptions?.onToken || wrappedStreamOptions?.signal
+      ? await requestOllamaChatStream(normalizedUrl, payload, 300000, wrappedStreamOptions)
       : await requestOllamaEndpoint(normalizedUrl, "/api/chat", payload, 300000);
 
   if (!res.ok) {
@@ -1442,8 +1482,25 @@ export async function runOllamaChatHistory(
     throw new Error(translate(lang, "settings.ollamaEmptyResponseError"));
   }
 
+  const rawFinal = withoutThink || rawContent.trim();
+  if (allowActionBlocks) {
+    const { cleanText, proposals } = extractLunoActionBlocks(rawFinal);
+    const displayResult =
+      cleanText ||
+      (proposals.length > 0
+        ? lang === "en"
+          ? "Done — I have prepared the requested in-app action below."
+          : "เรียบร้อยครับ ผมจัดการคำสั่งในแอปไว้ให้ด้านล่างแล้วครับ"
+        : rawFinal);
+    return {
+      result: displayResult,
+      modelUsed: targetModel,
+      ...(proposals.length > 0 ? { proposedActions: proposals } : {}),
+    };
+  }
+
   return {
-    result: withoutThink || rawContent.trim(),
+    result: rawFinal,
     modelUsed: targetModel,
   };
 }

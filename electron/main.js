@@ -3840,11 +3840,39 @@ function setupIpcHandlers() {
       const src = data?.oldFullPath || data?.oldPath;
       const dst = data?.newFullPath || data?.newPath;
       if (src && dst && isPathAllowedForIpc(src) && isPathAllowedForIpc(dst) && fs.existsSync(src)) {
-        const parentDir = path.dirname(dst);
+        const resolvedSrc = path.resolve(src);
+        const resolvedDst = path.resolve(dst);
+        if (resolvedSrc === resolvedDst) {
+          return true;
+        }
+        // Prevent silently overwriting an existing file or folder.
+        // Allow case-only renames on case-insensitive filesystems (Windows/macOS)
+        // where resolvedDst points to the exact same inode as resolvedSrc.
+        try {
+          const [srcStat, dstStat] = await Promise.all([
+            fs.promises.lstat(resolvedSrc, { bigint: true }),
+            fs.promises.lstat(resolvedDst, { bigint: true }),
+          ]);
+          const isSameInode =
+            srcStat.dev === dstStat.dev &&
+            srcStat.ino === dstStat.ino &&
+            srcStat.ino !== 0n;
+          const isCaseOnlyRename =
+            resolvedSrc.toLowerCase() === resolvedDst.toLowerCase() && isSameInode;
+          if (!isCaseOnlyRename) {
+            console.warn("Blocked renaming over existing target:", resolvedDst);
+            return false;
+          }
+        } catch (statErr) {
+          if (statErr?.code !== "ENOENT") {
+            throw statErr;
+          }
+        }
+        const parentDir = path.dirname(resolvedDst);
         if (!fs.existsSync(parentDir)) {
           await fs.promises.mkdir(parentDir, { recursive: true });
         }
-        await fs.promises.rename(src, dst);
+        await fs.promises.rename(resolvedSrc, resolvedDst);
         return true;
       }
     } catch (err) {
@@ -4085,28 +4113,52 @@ function setupIpcHandlers() {
       // Wait for web fonts, images, and resources to be fully loaded and rendered
       try {
         await printWin.webContents.executeJavaScript(`
-          Promise.race([
-            Promise.all([
-              document.fonts ? document.fonts.ready : Promise.resolve(),
-              Promise.all(
-                Array.from(document.images).map((img) => {
-                  img.loading = "eager";
-                  img.decoding = "sync";
-                  if (img.complete) {
-                    return img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+          (async () => {
+            const waitFonts = async () => {
+              if (!document.fonts) return;
+              try {
+                const bodyFont = getComputedStyle(document.body).fontFamily || "";
+                const sample = ("กขค ABC abc 123 " + (document.body.innerText || "").slice(0, 600)).trim();
+                const families = bodyFont
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter((s) => s && !/^(sans-serif|serif|monospace|cursive|fantasy|system-ui|ui-monospace|-apple-system|BlinkMacSystemFont)$/i.test(s));
+                const loads = [];
+                for (const fam of families) {
+                  for (const weight of ["400", "600", "700"]) {
+                    loads.push(document.fonts.load(weight + " 16px " + fam, sample).catch(() => {}));
                   }
-                  return new Promise((resolve) => {
-                    img.onload = () => {
-                      if (img.decode) img.decode().catch(() => {}).then(resolve);
-                      else resolve();
-                    };
-                    img.onerror = resolve;
-                  });
-                })
-              )
-            ]),
-            new Promise((r) => setTimeout(r, 4000))
-          ])
+                }
+                if (loads.length > 0) {
+                  await Promise.all(loads);
+                }
+              } catch {}
+              await document.fonts.ready;
+            };
+
+            await Promise.race([
+              Promise.all([
+                waitFonts(),
+                Promise.all(
+                  Array.from(document.images).map((img) => {
+                    img.loading = "eager";
+                    img.decoding = "sync";
+                    if (img.complete) {
+                      return img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+                    }
+                    return new Promise((resolve) => {
+                      img.onload = () => {
+                        if (img.decode) img.decode().catch(() => {}).then(resolve);
+                        else resolve();
+                      };
+                      img.onerror = resolve;
+                    });
+                  })
+                )
+              ]),
+              new Promise((r) => setTimeout(r, 6000))
+            ]);
+          })()
         `);
       } catch (resourceErr) {
         console.warn("PDF export resource wait warning:", resourceErr);
@@ -4267,7 +4319,7 @@ function setupIpcHandlers() {
   ipcMain.handle("read-clipboard-text", async () => {
     try {
       const text = clipboard.readText();
-      if (text && text.trim()) return text.trim();
+      if (text && text.trim()) return text;
       const bookmark = clipboard.readBookmark();
       if (bookmark?.url) return bookmark.url.trim();
       const html = clipboard.readHTML();
@@ -4278,6 +4330,16 @@ function setupIpcHandlers() {
       return "";
     } catch (e) {
       console.warn("read-clipboard-text error:", e);
+      return "";
+    }
+  });
+
+  try { ipcMain.removeHandler("read-clipboard-html"); } catch {}
+  ipcMain.handle("read-clipboard-html", async () => {
+    try {
+      return clipboard.readHTML() || "";
+    } catch (e) {
+      console.warn("read-clipboard-html error:", e);
       return "";
     }
   });
@@ -4944,7 +5006,7 @@ app.whenReady().then(() => {
     try {
       app.setAboutPanelOptions({
         applicationName: "Luno Note",
-        applicationVersion: app.getVersion ? app.getVersion() : "1.6.1",
+        applicationVersion: app.getVersion ? app.getVersion() : "1.6.2",
         copyright: "Copyright © 2026 phanuwatla",
         authors: ["phanuwatla"],
         website: "https://github.com/phanuwatla",
@@ -4966,12 +5028,107 @@ app.whenReady().then(() => {
   const canvasWebviewIds = new Set();
   const pendingWebviewCanvasFlags = new Map();
 
+  const buildCleanChromeUserAgent = (rawUa) => {
+    const fallback =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
+    if (!rawUa || typeof rawUa !== "string") return fallback;
+    const cleaned = rawUa
+      .replace(/Electron\/\S+\s?/gi, "")
+      .replace(/luno[- ]?notes?\/\S+\s?/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return cleaned || fallback;
+  };
+
+  const AUTH_REDIRECT_QUERY_KEYS = [
+    "continue",
+    "followup",
+    "redirect_uri",
+    "return_to",
+    "next",
+  ];
+
+  const isSensitiveHostOrPath = (host, pathname) =>
+    host === "aistudio.google.com" ||
+    host === "makersuite.google.com" ||
+    host === "console.cloud.google.com" ||
+    host === "console.developers.google.com" ||
+    (host.endsWith(".google.com") && pathname.includes("/app/apikey")) ||
+    host === "platform.openai.com" ||
+    host === "console.anthropic.com" ||
+    host === "console.groq.com" ||
+    host === "openrouter.ai" ||
+    (host === "huggingface.co" && pathname.includes("/settings/tokens"));
+
+  const isSensitiveWebUrl = (rawUrl, depth = 0) => {
+    if (!rawUrl || typeof rawUrl !== "string" || depth > 2) return false;
+    try {
+      const trimmed = rawUrl.trim();
+      if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false;
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const pathname = parsed.pathname.toLowerCase();
+      if (isSensitiveHostOrPath(host, pathname)) {
+        return true;
+      }
+      if (
+        host === "accounts.google.com" ||
+        (host.endsWith(".google.com") &&
+          (pathname.includes("/o/oauth2/") || pathname.includes("/gsi/")))
+      ) {
+        for (const key of AUTH_REDIRECT_QUERY_KEYS) {
+          const target = parsed.searchParams.get(key);
+          if (target && isSensitiveWebUrl(target, depth + 1)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  const isGoogleAuthPopupUrl = (rawUrl) => {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    try {
+      const trimmed = rawUrl.trim();
+      if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false;
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const pathname = parsed.pathname.toLowerCase();
+      if (host === "accounts.google.com") {
+        return true;
+      }
+      return (
+        host.endsWith(".google.com") &&
+        (pathname.includes("/o/oauth2/") ||
+          pathname.includes("/gsi/") ||
+          pathname.includes("/servicelogin") ||
+          pathname.includes("/accountchooser"))
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  // Configure the Luno Browser webview partition with Electron's clean Chromium User-Agent
+  // (removing Electron/app tokens, matching createWindow) without forging browser brand headers.
+  try {
+    const webViewerSession = session.fromPartition("persist:luno_webviewer");
+    const cleanWebViewerUa = buildCleanChromeUserAgent(
+      webViewerSession.getUserAgent() || app.userAgentFallback
+    );
+    webViewerSession.setUserAgent(cleanWebViewerUa);
+  } catch (sessionErr) {
+    console.warn("Could not configure webviewer session user agent:", sessionErr);
+  }
+
   app.on("web-contents-created", (event, contents) => {
     try {
       const ua = contents.userAgent;
       if (ua) {
-        const clean = ua.replace(/Electron\/\S+\s?/, "").replace(/luno-note(s)?\/\S+\s?/, "");
-        contents.setUserAgent(clean);
+        contents.setUserAgent(buildCleanChromeUserAgent(ua));
       }
     } catch {
       /* ignore */
@@ -5019,32 +5176,6 @@ app.whenReady().then(() => {
 
     if (contents.getType() === "webview") {
       systemFixLanguageManager?.attachWebViewShortcut(contents);
-
-      const isSensitiveWebUrl = (rawUrl) => {
-        if (!rawUrl || typeof rawUrl !== "string") return false;
-        try {
-          const trimmed = rawUrl.trim();
-          if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return false;
-          const parsed = new URL(trimmed);
-          const host = parsed.hostname.toLowerCase();
-          const pathname = parsed.pathname.toLowerCase();
-          return (
-            host === "aistudio.google.com" ||
-            host === "console.cloud.google.com" ||
-            host === "accounts.google.com" ||
-            host === "myaccount.google.com" ||
-            host === "drive.google.com" ||
-            (host.endsWith(".google.com") && (pathname.includes("/app/apikey") || pathname.includes("/o/oauth2/") || pathname.includes("/gsi/"))) ||
-            host === "platform.openai.com" ||
-            host === "console.anthropic.com" ||
-            host === "console.groq.com" ||
-            host === "openrouter.ai" ||
-            (host === "huggingface.co" && pathname.includes("/settings/tokens"))
-          );
-        } catch {
-          return false;
-        }
-      };
 
       contents.on("will-navigate", (event, targetUrl) => {
         try {
@@ -5107,19 +5238,84 @@ app.whenReady().then(() => {
         } catch {}
       });
 
-      contents.setWindowOpenHandler(({ url }) => {
+      contents.setWindowOpenHandler(({ url: targetUrl }) => {
         try {
-          if (url && (url.startsWith("http://") || url.startsWith("https://"))) {
-            if (isSensitiveWebUrl(url)) {
-              shell.openExternal(url);
+          if (targetUrl && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
+            if (isSensitiveWebUrl(targetUrl)) {
+              shell.openExternal(targetUrl);
               return { action: "deny" };
             }
-            contents.loadURL(url);
+            if (isGoogleAuthPopupUrl(targetUrl)) {
+              return {
+                action: "allow",
+                overrideBrowserWindowOptions: {
+                  width: 520,
+                  height: 680,
+                  autoHideMenuBar: true,
+                  icon: getAppIconPath(),
+                  webPreferences: {
+                    nodeIntegration: false,
+                    contextIsolation: true,
+                    sandbox: true,
+                    partition: "persist:luno_webviewer",
+                  },
+                },
+              };
+            }
+            contents.loadURL(targetUrl);
           }
         } catch {
           /* ignore */
         }
         return { action: "deny" };
+      });
+
+      contents.on("did-create-window", (childWindow) => {
+        try {
+          const childContents = childWindow.webContents;
+          childContents.setUserAgent(buildCleanChromeUserAgent(childContents.userAgent));
+
+          childContents.on("will-navigate", (navEvent, targetUrl) => {
+            try {
+              const lowerUrl = String(targetUrl || "").trim().toLowerCase();
+              if (
+                !lowerUrl ||
+                lowerUrl.startsWith("javascript:") ||
+                lowerUrl.startsWith("vbscript:") ||
+                lowerUrl.startsWith("file:")
+              ) {
+                navEvent.preventDefault();
+                return;
+              }
+              if (isSensitiveWebUrl(targetUrl)) {
+                navEvent.preventDefault();
+                shell.openExternal(targetUrl);
+                if (!childWindow.isDestroyed()) {
+                  childWindow.close();
+                }
+              }
+            } catch {
+              navEvent.preventDefault();
+            }
+          });
+
+          childContents.setWindowOpenHandler(({ url: popupUrl }) => {
+            try {
+              if (popupUrl && (popupUrl.startsWith("http://") || popupUrl.startsWith("https://"))) {
+                if (isSensitiveWebUrl(popupUrl)) {
+                  shell.openExternal(popupUrl);
+                } else if (isGoogleAuthPopupUrl(popupUrl)) {
+                  childContents.loadURL(popupUrl);
+                }
+              }
+            } catch {
+              /* ignore */
+            }
+            return { action: "deny" };
+          });
+        } catch {
+          /* ignore */
+        }
       });
     }
   });

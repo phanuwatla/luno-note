@@ -1,5 +1,6 @@
 import { toast } from "@/hooks/use-toast";
 import { detectSwappedTargetLanguage, swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
+import { matchesActionShortcut, type CustomShortcutsMap } from "@/lib/shortcuts";
 import { getActiveAppLanguage, translate } from "@/translation/translate";
 
 export const FIX_LANGUAGE_EVENT = "luno:fix-language";
@@ -69,22 +70,14 @@ export async function applyKeyboardSwitchAfterFix(
 }
 
 /**
- * Matches Ctrl+Shift+L (Windows/Linux) or Cmd+Shift+L (macOS),
+ * Matches the active Fix Language shortcut (default Ctrl+Shift+L / Cmd+Shift+L, or user-customized binding),
  * supporting both English QWERTY and Thai Kedmanee keyboard layouts.
  */
-export function isFixLanguageShortcutEvent(event: KeyboardEvent): boolean {
-  if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) {
-    return false;
-  }
-  const key = event.key ? event.key.toLowerCase() : "";
-  const code = event.code || "";
-  return (
-    key === "l" ||
-    code === "KeyL" ||
-    event.key === "ศ" ||
-    event.key === "ส" ||
-    event.keyCode === 76
-  );
+export function isFixLanguageShortcutEvent(
+  event: KeyboardEvent,
+  customShortcuts?: CustomShortcutsMap | null
+): boolean {
+  return matchesActionShortcut(event, "fixLanguage", customShortcuts);
 }
 
 /**

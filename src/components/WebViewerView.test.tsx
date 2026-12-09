@@ -97,11 +97,11 @@ describe("WebViewerView Insert Link Functionality", () => {
     fireEvent.keyDown(insertBtn, { key: "Enter", code: "Enter" });
 
     // Dropdown menu items should appear
-    expect(screen.getByText("My Note 1.md")).toBeInTheDocument();
-    expect(screen.getByText("Project Plan.md")).toBeInTheDocument();
+    expect(screen.getByText("My Note 1")).toBeInTheDocument();
+    expect(screen.getByText("Project Plan")).toBeInTheDocument();
 
     // Clicking an item from dropdown calls onInsertToActiveNote with that note's id
-    fireEvent.click(screen.getByText("Project Plan.md"));
+    fireEvent.click(screen.getByText("Project Plan"));
     expect(onInsertMock).toHaveBeenCalledWith("https://example.com", "Example Page", "note-2");
   });
 
@@ -148,6 +148,34 @@ describe("WebViewerView Insert Link Functionality", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: /Close panel|ปิด/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("shows external browser notice banner when Google rejects embedded-browser sign-in", () => {
+    const mockOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    render(
+      <AppSettingsProvider>
+        <WebViewerView
+          initialUrl="https://accounts.google.com/v3/signin/rejected?flowName=GlifWebSignIn"
+          title="Sign in - Google Accounts"
+          activeNotes={[]}
+        />
+      </AppSettingsProvider>
+    );
+
+    expect(
+      screen.getByText(/Sign-in unavailable in the built-in browser|ไม่สามารถลงชื่อเข้าใช้บัญชีนี้ในเบราว์เซอร์ในตัวได้/i)
+    ).toBeInTheDocument();
+
+    const openBtn = screen.getByRole("button", { name: /Open in External Browser|เปิดในเบราว์เซอร์ภายนอก/i });
+    fireEvent.click(openBtn);
+    expect(mockOpen).toHaveBeenCalledWith(
+      "https://accounts.google.com/v3/signin/rejected?flowName=GlifWebSignIn",
+      "_blank",
+      "noopener,noreferrer"
+    );
+
+    mockOpen.mockRestore();
   });
 });
 

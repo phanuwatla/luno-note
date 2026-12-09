@@ -165,7 +165,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     // Custom note icon
     expect(screen.getByText("📝⭐")).toBeInTheDocument();
     // Note filename
-    expect(screen.getByText("review.md")).toBeInTheDocument();
+    expect(screen.getByText("review")).toBeInTheDocument();
   });
 
   it("remembers expanded/collapsed folder state in localStorage across modal re-renders", () => {
@@ -196,11 +196,11 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     );
 
     expect(screen.getByText("Docs")).toBeInTheDocument();
-    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    expect(screen.queryByText("notes")).not.toBeInTheDocument();
 
     // Click Docs to expand
     fireEvent.click(screen.getByText("Docs"));
-    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText("notes")).toBeInTheDocument();
 
     // Verify localStorage has saved the open folder
     const saved = JSON.parse(storageMap.get("luno_open_folders_workspace-a") || "[]");
@@ -224,11 +224,11 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     );
 
     // It should already be expanded!
-    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText("notes")).toBeInTheDocument();
 
     // Click Docs again to collapse
     fireEvent.click(screen.getByText("Docs"));
-    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    expect(screen.queryByText("notes")).not.toBeInTheDocument();
 
     // Verify collapsed state is saved
     const savedAfterCollapse = JSON.parse(storageMap.get("luno_open_folders_workspace-a") || "[]");
@@ -261,7 +261,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       </TooltipProvider>
     );
 
-    expect(screen.queryByText("sync.md")).not.toBeInTheDocument();
+    expect(screen.queryByText("sync")).not.toBeInTheDocument();
 
     // Dispatch external folder change event (e.g. from Sidebar)
     act(() => {
@@ -275,7 +275,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       );
     });
 
-    expect(screen.getByText("sync.md")).toBeInTheDocument();
+    expect(screen.getByText("sync")).toBeInTheDocument();
   });
 
   it("renders custom note icon inside AttachedFileChipIcon", () => {
@@ -336,7 +336,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       });
 
       // The attached file chip should be visible in the prompt input area
-      expect(await screen.findByText("my-attached-doc.pdf")).toBeInTheDocument();
+      expect(await screen.findByText("my-attached-doc")).toBeInTheDocument();
 
       // Top header bar should NOT contain the attached file name
       const topHeader = container.querySelector(".h-10.shrink-0.px-4.bg-background");
@@ -656,7 +656,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       fireEvent.click(insertBtn);
 
       // Select target note in modal
-      const targetNoteBtn = await screen.findByText("Design Ideas.md");
+      const targetNoteBtn = await screen.findByText("Design Ideas");
       await act(async () => {
         fireEvent.click(targetNoteBtn);
       });
@@ -1285,6 +1285,125 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("shows confirmation modal before clearing all chat history and only deletes on confirm", async () => {
+    const existingSessions: ChatSession[] = [
+      {
+        id: "session-confirm-1",
+        title: "Alpha Session",
+        createdAt: 1000,
+        updatedAt: 1000,
+        messages: [{ id: "m1", role: "user", content: "Hello Alpha", timestamp: 1000 }],
+      },
+      {
+        id: "session-confirm-2",
+        title: "Beta Session",
+        createdAt: 2000,
+        updatedAt: 2000,
+        messages: [{ id: "m2", role: "user", content: "Hello Beta", timestamp: 2000 }],
+      },
+    ];
+
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "en" }));
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify(existingSessions));
+    storageMap.set("luno-ai-last-active-session-id", "session-confirm-1");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const clearAllBtn = screen.getByRole("button", { name: /^Clear all history$/i });
+    fireEvent.click(clearAllBtn);
+
+    // Confirmation modal should appear and sessions must still exist
+    expect(await screen.findByText("Clear all chat history?")).toBeInTheDocument();
+    expect(screen.getAllByText("Alpha Session").length).toBeGreaterThan(0);
+
+    // Clicking Cancel keeps sessions intact
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText("Clear all chat history?")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Alpha Session").length).toBeGreaterThan(0);
+
+    // Triggering via window event also opens confirmation modal
+    act(() => {
+      window.dispatchEvent(new CustomEvent("luno-ai:clear-history"));
+    });
+    expect(await screen.findByText("Clear all chat history?")).toBeInTheDocument();
+
+    // Confirming clears all history
+    const confirmButtons = screen.getAllByRole("button", { name: /^Clear all history$/i });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Alpha Session")).not.toBeInTheDocument();
+      expect(screen.queryByText("Beta Session")).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows confirmation modal before deleting a single chat session", async () => {
+    const existingSessions: ChatSession[] = [
+      {
+        id: "session-del-1",
+        title: "Keep Me Chat",
+        createdAt: 1000,
+        updatedAt: 1000,
+        messages: [{ id: "m1", role: "user", content: "Keep me", timestamp: 1000 }],
+      },
+      {
+        id: "session-del-2",
+        title: "Delete Me Chat",
+        createdAt: 2000,
+        updatedAt: 2000,
+        messages: [{ id: "m2", role: "user", content: "Delete me", timestamp: 2000 }],
+      },
+    ];
+
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "en" }));
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify(existingSessions));
+    storageMap.set("luno-ai-last-active-session-id", "session-del-1");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const deleteButtons = screen.getAllByRole("button", { name: /^Delete chat$/i });
+    fireEvent.click(deleteButtons[0]);
+
+    expect(await screen.findByText("Delete this chat?")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Are you sure you want to permanently delete "Delete Me Chat"\?/i)
+    ).toBeInTheDocument();
+
+    // Cancel preserves the session
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText("Delete this chat?")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Delete Me Chat")).toBeInTheDocument();
+
+    // Re-open and confirm deletes only that session
+    fireEvent.click(screen.getAllByRole("button", { name: /^Delete chat$/i })[0]);
+    expect(await screen.findByText("Delete this chat?")).toBeInTheDocument();
+    const confirmDeleteBtns = screen.getAllByRole("button", { name: /^Delete chat$/i });
+    fireEvent.click(confirmDeleteBtns[confirmDeleteBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Delete Me Chat")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Keep Me Chat").length).toBeGreaterThan(0);
   });
 });
 

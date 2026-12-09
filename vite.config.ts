@@ -6,6 +6,7 @@ import os from "node:os";
 import http from "node:http";
 import https from "node:https";
 import { spawn, execFile } from "node:child_process";
+import { lunoThemeColorRulesPlugin } from "./scripts/lunoThemeColorRulesPlugin";
 
 const ALLOWED_OLLAMA_ENDPOINTS = new Set(["/api/tags", "/api/chat", "/api/generate", "/api/version"]);
 const ALLOWED_OLLAMA_DOWNLOAD_HOSTS = new Set([
@@ -996,7 +997,7 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), lunoOllamaDevPlugin()],
+  plugins: [react(), lunoOllamaDevPlugin(), lunoThemeColorRulesPlugin(__dirname)],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

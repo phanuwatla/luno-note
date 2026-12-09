@@ -472,7 +472,7 @@ export const INKO_MESSAGES_TH: Record<string, string> = {
   'search.close': 'ปิดการค้นหา',
   'search.indexing': 'กำลังเตรียมข้อมูลค้นหา...',
   'search.noResults': 'ไม่พบผลลัพธ์',
-  'bookmark.title': 'สารบัญเอกสาร (Outline)',
+  'bookmark.title': 'สารบัญเอกสาร',
   'bookmark.loading': 'กำลังโหลดสารบัญ...',
   'bookmark.outlineEmpty': 'เอกสาร PDF นี้ไม่มีข้อมูลสารบัญ',
   'bookmark.untitled': 'ไม่มีชื่อหัวข้อ',
@@ -1308,6 +1308,79 @@ function deriveTargetOrigin(src: string): string {
   }
 }
 
+export function syncDocumentFontsToIframe(hostDoc: Document, iframeDoc: Document): void {
+  if (!hostDoc || !iframeDoc?.head) return;
+
+  // 1. Clone external Google Fonts stylesheet links (sheet.cssRules throws CORS SecurityError on them)
+  try {
+    const existingHrefs = new Set<string>();
+    iframeDoc.head
+      .querySelectorAll('link[data-luno-synced-font-href]')
+      .forEach((el) => {
+        const href = el.getAttribute('data-luno-synced-font-href');
+        if (href) existingHrefs.add(href);
+      });
+
+    hostDoc.head
+      ?.querySelectorAll('link[rel="stylesheet"][href]')
+      .forEach((linkEl) => {
+        const href = linkEl.getAttribute('href') || '';
+        if (!/^https:\/\/fonts\.googleapis\.com\//i.test(href)) return;
+        if (existingHrefs.has(href)) return;
+        const cloned = iframeDoc.createElement('link');
+        cloned.rel = 'stylesheet';
+        cloned.href = href;
+        cloned.setAttribute('data-luno-synced-font-href', href);
+        iframeDoc.head.appendChild(cloned);
+        existingHrefs.add(href);
+      });
+  } catch { /* ignore external font link sync errors */ }
+
+  // 2. Sync same-origin & custom @font-face rules (updates dynamically when custom fonts are added)
+  try {
+    const rules: string[] = [];
+    const baseHref = hostDoc.defaultView?.location?.href || '';
+    for (const sheet of Array.from(hostDoc.styleSheets)) {
+      let cssRules: CSSRuleList | null = null;
+      try {
+        cssRules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      if (!cssRules) continue;
+      const sheetBase = sheet.href || baseHref;
+      for (const rule of Array.from(cssRules)) {
+        if (rule.type === 5 /* CSSRule.FONT_FACE_RULE */) {
+          let text = rule.cssText;
+          if (sheetBase) {
+            text = text.replace(/url\((['"]?)([^)'"]+)\1\)/gi, (match, quote, rawUrl) => {
+              if (/^(data:|blob:|https?:|file:)/i.test(rawUrl)) return match;
+              try {
+                return `url(${quote}${new URL(rawUrl, sheetBase).href}${quote})`;
+              } catch {
+                return match;
+              }
+            });
+          }
+          rules.push(text);
+        }
+      }
+    }
+    const nextCss = rules.join('\n');
+    let styleEl = iframeDoc.getElementById('luno-synced-fonts') as HTMLStyleElement | null;
+    if (nextCss) {
+      if (!styleEl) {
+        styleEl = iframeDoc.createElement('style');
+        styleEl.id = 'luno-synced-fonts';
+        iframeDoc.head.appendChild(styleEl);
+      }
+      if (styleEl.textContent !== nextCss) {
+        styleEl.textContent = nextCss;
+      }
+    }
+  } catch { /* ignore font sync errors */ }
+}
+
 export function mountInkoViewer(
   container: HTMLElement,
   options: InkoMountOptions
@@ -1361,44 +1434,11 @@ export function mountInkoViewer(
       iframeRoot.setAttribute('data-app-style', appStyle);
       iframeRoot.setAttribute('data-app-theme', appTheme);
 
-      // Sync host @font-face rules into iframe so bundled & custom fonts render in PDF text boxes
+      // Sync host Google Fonts links & @font-face rules (bundled + custom fonts) into iframe
       try {
         const iframeDoc = iframe.contentDocument;
-        if (iframeDoc?.head && !iframeDoc.getElementById('luno-synced-fonts')) {
-          const rules: string[] = [];
-          const baseHref = typeof window !== 'undefined' ? window.location.href : '';
-          for (const sheet of Array.from(document.styleSheets)) {
-            let cssRules: CSSRuleList | null = null;
-            try {
-              cssRules = sheet.cssRules;
-            } catch {
-              continue;
-            }
-            if (!cssRules) continue;
-            const sheetBase = sheet.href || baseHref;
-            for (const rule of Array.from(cssRules)) {
-              if (rule.type === CSSRule.FONT_FACE_RULE) {
-                let text = rule.cssText;
-                if (sheetBase) {
-                  text = text.replace(/url\((['"]?)([^)'"]+)\1\)/gi, (match, quote, rawUrl) => {
-                    if (/^(data:|blob:|https?:|file:)/i.test(rawUrl)) return match;
-                    try {
-                      return `url(${quote}${new URL(rawUrl, sheetBase).href}${quote})`;
-                    } catch {
-                      return match;
-                    }
-                  });
-                }
-                rules.push(text);
-              }
-            }
-          }
-          if (rules.length > 0) {
-            const styleEl = iframeDoc.createElement('style');
-            styleEl.id = 'luno-synced-fonts';
-            styleEl.textContent = rules.join('\n');
-            iframeDoc.head.appendChild(styleEl);
-          }
+        if (iframeDoc?.head) {
+          syncDocumentFontsToIframe(document, iframeDoc);
         }
       } catch { /* ignore font sync errors */ }
       if (hasEditorBg) {
@@ -1718,6 +1758,13 @@ export function mountInkoViewer(
       if (isDestroyed) {
         return Promise.reject(new Error('PDF viewer is already destroyed'));
       }
+      // Ensure any recently loaded or custom fonts are synced into the iframe before rasterizing
+      try {
+        const iframeDoc = iframe.contentDocument;
+        if (iframeDoc?.head) {
+          syncDocumentFontsToIframe(document, iframeDoc);
+        }
+      } catch { /* ignore font sync errors */ }
       return new Promise<{ pdfBytes: ArrayBuffer; report: InkoFlattenReport }>((resolve, reject) => {
         const requestId = `flatten-${++exportReqSeq}-${Date.now()}`;
         const timer = setTimeout(() => {

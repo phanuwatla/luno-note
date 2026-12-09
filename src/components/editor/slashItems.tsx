@@ -56,6 +56,7 @@ import { BriefcaseBusinessIcon } from "@/components/icons/BriefcaseBusinessIcon"
 import { PenLineIcon } from "@/components/icons/PenLineIcon";
 import type { AiActionType } from "@/lib/geminiApi";
 import { handleToggleClick } from "./extensions/editorExtensions";
+import { insertSmartTable, parseSlashTableQuery } from "./tableUtils";
 
 export type SlashMenuItem = {
   id: string;
@@ -82,6 +83,7 @@ export type SlashMenuItem = {
       openCalculator?: () => void;
       openClock?: () => void;
       triggerAi?: (actionType?: AiActionType) => void;
+      slashQuery?: string;
     }
   ) => void;
 };
@@ -480,7 +482,14 @@ export const SLASH_ITEMS: SlashMenuItem[] = [
     categoryKey: "settings.toolCategoryBlock",
     icon: <TableIcon className="mr-2 h-4 w-4" />,
     keywords: ["table", "grid", "ตาราง", "แถว", "คอลัมน์"],
-    action: (editor) => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    action: (editor, helpers) => {
+      const parsed = parseSlashTableQuery(helpers.slashQuery || "");
+      insertSmartTable(editor, {
+        rows: parsed?.rows ?? 3,
+        cols: parsed?.cols ?? 3,
+        withHeaderRow: true,
+      });
+    },
   },
 
   // 6. Media & Tools

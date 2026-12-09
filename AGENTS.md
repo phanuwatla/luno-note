@@ -10,6 +10,7 @@ All contributors and AI agents working in this repository **MUST** follow the Lu
    - [Architecture Guidelines](docs/standards/architecture-guidelines.md)
 3. **Non-Negotiable Rules**:
    - Reuse before rebuild (`src/components/shared/`, `src/components/ui/`, `src/lib/`).
+   - Always use Luno Note's standard Radix `<Tooltip>` (`src/components/ui/tooltip.tsx`) for hover labels/hints on interactive UI controls — never raw native HTML `title` attributes.
    - Valid Tailwind CSS v3.4 classes only; strictly obey the 7-tier Z-index scale (`z-10`..`z-[90]`).
    - 100% localized UI in both `src/translation/en.ts` and `src/translation/th.ts` (zero inline `isTh?` ternaries, zero dead `t() || ...` fallbacks).
    - Never use wildcard imports on icon packs (`lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, `iconoir-react`); register icons in `src/lib/iconRegistries.ts`.

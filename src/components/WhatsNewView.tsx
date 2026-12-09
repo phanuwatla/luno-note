@@ -72,9 +72,125 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
-    version: "1.6.1",
+    version: "1.6.2",
     releaseDate: "2026",
     isLatest: true,
+    tagline: {
+      en: "Luno AI App Awareness & Safe In-App Control, 48 Visual Styles with Harmonized Text Colors, Customizable Keyboard Shortcuts, In-Note Search, Table Grid Picker & Full PIN Locking Parity",
+      th: "Luno AI รับรู้และสั่งงานภายในแอปอย่างปลอดภัย, 48 สไตล์ธีมพร้อมปรับสีตัวอักษร, ปรับแต่งคีย์ลัดได้เอง, ค้นหาในโน้ต, ตัวเลือกตารางกริด และล็อก PIN ครบทุกไฟล์ที่สร้างได้",
+    },
+    highlights: [
+      {
+        title: {
+          en: "Luno AI App Awareness & 3-Tier Safe In-App Control",
+          th: "Luno AI รับรู้บริบทในแอปและสั่งงานอย่างปลอดภัย 3 ระดับ",
+        },
+        description: {
+          en: "Allow Luno AI to read unlocked workspace awareness and execute safe UI actions (switching themes, opening tabs, finding notes) with 1-click Undo, or propose note creation, tagging, appending, and trashing via preview Confirmation Cards—with API keys and PIN-locked notes strictly isolated.",
+          th: "อนุญาตให้ Luno AI รับรู้ภาพรวมการตั้งค่าและไฟล์ที่ไม่ได้ล็อก พร้อมสั่งปรับธีม เปิดแท็บ หรือจัดการการแสดงผลได้ทันทีโดยมีปุ่มย้อนกลับในคลิกเดียว รวมถึงเสนอสร้าง แก้ชื่อ ติดแท็ก หรือย้ายลงถังขยะผ่านการ์ดยืนยันที่ปลอดภัย โดยไม่เข้าถึงคีย์หรือโน้ตที่ล็อก PIN เด็ดขาด",
+        },
+        icon: Sparkles,
+        badge: { en: "Smart AI", th: "AI สั่งงานได้", variant: "default" },
+      },
+      {
+        title: {
+          en: "48 Visual Styles & Dynamic Accent/Text Color Harmonization",
+          th: "48 สไตล์ธีมพร้อมระบบปรับสมดุลสีอัตโนมัติและสีตัวอักษรแยกอิสระ",
+        },
+        description: {
+          en: "Expanded Visual Styles to 48 curated looks (from Paper, Nord, and Glass to Matcha, Blueprint, Sakura, Terminal, Holo, Velvet, and Honeyglass) paired with automated WCAG accent harmony and independent Interface & Editor text color pickers.",
+          th: "ขยายสไตล์ธีมเป็น 48 รูปแบบ พร้อมระบบคำนวณความกลมกลืนสีเน้นและคอนทราสต์อัตโนมัติ และเพิ่มตัวเลือกกำหนดสีตัวอักษรเมนูกับตัวอักษรเอดิเตอร์แยกกันได้อย่างอิสระ",
+        },
+        icon: Zap,
+        badge: { en: "48 Themes", th: "48 ธีม", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Customizable Keyboard Shortcuts + Global Fix Language Sync",
+          th: "ปรับแต่งคีย์ลัดได้เองทั่วแอปพร้อมซิงก์ไปยังตัวช่วยซ่อมภาษาทั้งระบบ",
+        },
+        description: {
+          en: "Record custom keyboard bindings in Settings → Shortcuts across General, Editor formatting, Canvas, PDF tools, and System-wide Fix Language (with real-time validation and conflict detection synced cleanly to Windows Tray helper LunoFixLang).",
+          th: "บันทึกคีย์ลัดใหม่ได้เองใน การตั้งค่า → ทางลัด ทั้งคำสั่งทั่วไป จัดรูปแบบข้อความ แคนวาส PDF และคีย์ลัดซ่อมภาษาทั้งระบบ พร้อมตรวจจับปุ่มชนและซิงก์ไปยังตัวช่วยพื้นหลัง LunoFixLang บน Windows ทันที",
+        },
+        icon: KeyRound,
+        badge: { en: "Shortcuts", th: "คีย์ลัดอิสระ", variant: "default" },
+      },
+      {
+        title: {
+          en: "In-Note Find, Table Grid Picker, Text/Highlight Colors & Plain Paste",
+          th: "ค้นหาในโน้ต, ตัวเลือกตารางกริด, สีตัวอักษร/ไฮไลต์ และวางข้อความล้วน",
+        },
+        description: {
+          en: "Search inside Markdown and Plain Text notes with Ctrl+F match cycling, insert tables via a 6×8 interactive Grid Picker (or custom size up to 20×12 with column alignment), apply custom per-selection text & highlight colors, and paste clean unformatted text anytime.",
+          th: "ค้นหาข้อความภายในโน้ตด้วย Ctrl+F พร้อมปุ่มถัดไปและก่อนหน้า แทรกตารางด้วยตารางกริดแบบลากเลือกหรือกำหนดขนาดสูงสุด 20×12 พร้อมจัดแนวคอลัมน์ ระบายสีข้อความและไฮไลต์เฉพาะจุด และวางข้อความล้วนได้อย่างสะอาดตา",
+        },
+        icon: FileText,
+        badge: { en: "Editor UX", th: "เอดิเตอร์", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Full-Format PIN Locking Parity, Drive Mirror Sync & Collision Guard",
+          th: "ล็อก PIN ครบทุกไฟล์ที่สร้างได้, Google Drive Mirror Sync และกันไฟล์ซ้ำ",
+        },
+        description: {
+          en: "Unified 6-digit PIN AES-256 locking across every creatable format (.md, .txt, .html, .css, .js, .canvas), added Google Drive Mirror Sync & non-overwriting file/folder collision safety, compact file type badges toggle, and uniform calm Settings-grade copy & tooltips.",
+          th: "รองรับการล็อกรหัส PIN 6 หลักครอบคลุมทุกไฟล์ที่สร้างได้ (.md, .txt, .html, .css, .js, .canvas) ยกระดับซิงก์ Google Drive แบบ Mirror ป้องกันการเขียนทับไฟล์หรือโฟลเดอร์ชื่อซ้ำ เพิ่มสวิตช์ป้ายบอกประเภทไฟล์ และปรับปรุงคำอธิบายกับ Tooltip ให้เป็นมาตรฐานเดียวกัน",
+        },
+        icon: ShieldCheck,
+        badge: { en: "Sync & Security", th: "ซิงก์ & ความปลอดภัย", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "Luno AI Awareness & In-App Control", th: "Luno AI และการสั่งงานภายในแอป" },
+        items: [
+          {
+            en: "Added Real-Time App Awareness, In-App Control, and Confirm Every Action settings with interactive LunoAiActionCard approvals and 1-click Undo snapshots.",
+            th: "เพิ่มสวิตช์รับรู้บริบทแอป การควบคุมภายในแอป และตัวเลือกยืนยันทุกคำสั่ง พร้อมการ์ดพรีวิวและปุ่มย้อนกลับการตั้งค่าในคลิกเดียว",
+          },
+          {
+            en: "Strictly guards against prompt-injection from note/attachment text and blocks access to API keys, credentials, system paths, or PIN-locked notes.",
+            th: "ป้องกันคำสั่งแอบแฝงจากเนื้อหาโน้ตหรือไฟล์แนบ และปิดกั้นการเข้าถึงคีย์ ข้อมูลรับรอง พาธระบบ และโน้ตที่ล็อก PIN อย่างเข้มงวด",
+          },
+        ],
+      },
+      {
+        category: { en: "Visual Themes, Shortcuts & Rich Editor", th: "สไตล์ธีม คีย์ลัด และเอดิเตอร์" },
+        items: [
+          {
+            en: "Expanded Visual Styles to 48 themes with build-time CSS rule harmony and separate Interface & Editor Text Color customization.",
+            th: "ขยายสไตล์ธีมเป็น 48 รูปแบบพร้อมระบบปรับสมดุลสีอัตโนมัติ และเพิ่มการปรับแต่งสีตัวอักษรเมนูและเอดิเตอร์แยกกันได้",
+          },
+          {
+            en: "Added customizable keyboard shortcut recording & conflict validation across General, Formatting, Canvas, PDF, and Windows LunoFixLang global shortcut.",
+            th: "เพิ่มระบบบันทึกและปรับแต่งคีย์ลัดได้เองพร้อมตรวจสอบความซ้ำซ้อน รองรับถึงตัวช่วยซ่อมภาษา LunoFixLang บน Windows",
+          },
+          {
+            en: "Added In-Note Search (Ctrl+F in Markdown/Plain Text), interactive Table Insert Grid Picker with column alignment, per-selection text/highlight colors, Paste Plain Text, and optional file type badges.",
+            th: "เพิ่มค้นหาข้อความภายในโน้ต ตัวเลือกแทรกตารางแบบกริดพร้อมจัดแนวคอลัมน์ สีข้อความและไฮไลต์เฉพาะจุด วางแบบข้อความล้วน และตัวเลือกแสดงป้ายประเภทไฟล์",
+          },
+        ],
+      },
+      {
+        category: { en: "Sync, Security, Standards & Packaging", th: "การซิงก์ ความปลอดภัย และมาตรฐานโค้ด" },
+        items: [
+          {
+            en: "Enforced 6-digit PIN encryption parity across all creatable formats (.md, .markdown, .txt, .html, .css, .js, .canvas) plus atomic case-only file renames and duplicate collision guards.",
+            th: "รองรับการล็อกรหัส PIN ครบทุกชนิดไฟล์ที่สร้างในแอป ปรับการเปลี่ยนชื่อไฟล์ที่ต่างเฉพาะตัวพิมพ์เล็ก-ใหญ่ให้ปลอดภัย และกันการบันทึกทับไฟล์ชื่อซ้ำ",
+          },
+          {
+            en: "Upgraded Google Drive Mirror Sync reconciliation with clearer offline/success sync toasts, Google Workspace popup sign-in support in Web Viewer, and refreshed Tips & AI knowledge.",
+            th: "ปรับปรุงระบบซิงก์ Google Drive แบบ Mirror พร้อมแจ้งเตือนสถานะที่ชัดเจนขึ้น รองรับป๊อปอัปลงชื่อเข้าใช้องค์กรในเบราว์เซอร์ในตัว และอัปเดตเคล็ดลับและคลังความรู้ Luno AI",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    version: "1.6.1",
+    releaseDate: "2026",
+    isLatest: false,
     tagline: {
       en: "Custom Editor Wallpapers, 25 Font Presets & 6 Icon Packs, Instant Settings Search, 12 Canvas Starter Templates, Unified 60fps Color Picker & PDF/AI Refinements",
       th: "วอลเปเปอร์พื้นหลังเอดิเตอร์, 25 ฟอนต์และชุดไอคอน 6 สไตล์, ช่องค้นหาการตั้งค่าทันที, เทมเพลตแคนวาส 12 แบบ, ตัวเลือกสี 60fps และยกระดับ PDF/AI",
@@ -111,7 +227,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Expanded Infinite Canvas with 12 visual starter templates (Mind Map, Kanban, Flowchart, Decision Tree, System Architecture, User Flow, SWOT, Retro, Roadmap, ER Diagram, Weekly Planner, Study), per-card font family, text/border/fill controls, Group Arrange alignment tools, and 100% matching Canvas Preview in Version History.",
-          th: "ขยายเทมเพลตแคนวาสเป็น 12 แบบ (Mind Map, Kanban, Flowchart, Decision Tree, System Architecture, User Flow, SWOT, Retro, Roadmap, ER Diagram, Weekly Planner, Study) เพิ่มตัวเลือกฟอนต์ สีข้อความ/กรอบ/พื้นในการ์ด คำสั่งจัดเรียงการ์ดในกลุ่ม (Group Arrange) และพรีวิวแคนวาสในประวัติเวอร์ชันที่ตรงกับเอดิเตอร์จริง",
+          th: "ขยายเทมเพลตแคนวาสเป็น 12 แบบ (Mind Map, Kanban, Flowchart, Decision Tree, System Architecture, User Flow, SWOT, Retro, Roadmap, ER Diagram, Weekly Planner, Study) เพิ่มตัวเลือกฟอนต์ สีข้อความ/กรอบ/พื้นในการ์ด คำสั่งจัดเรียงการ์ดในกลุ่ม และพรีวิวแคนวาสในประวัติเวอร์ชันที่ตรงกับเอดิเตอร์จริง",
         },
         icon: Layers,
         badge: { en: "Canvas 1.6.1", th: "แคนวาส 1.6.1", variant: "default" },
@@ -164,7 +280,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Added 12 Canvas starter templates, configurable default Canvas template setting, Group Arrange alignment tools, per-card typography/fill/border controls, and live CanvasEditorPreview.",
-            th: "เพิ่มเทมเพลตแคนวาส 12 แบบ, การตั้งค่าเทมเพลตแคนวาสเริ่มต้น, เครื่องมือจัดเรียงในกลุ่ม (Group Arrange), ปรับฟอนต์/สีในระดับการ์ด และ CanvasEditorPreview สำหรับพรีวิวประวัติเวอร์ชัน",
+            th: "เพิ่มเทมเพลตแคนวาส 12 แบบ, การตั้งค่าเทมเพลตแคนวาสเริ่มต้น, เครื่องมือจัดเรียงในกลุ่ม, ปรับฟอนต์/สีในระดับการ์ด และ CanvasEditorPreview สำหรับพรีวิวประวัติเวอร์ชัน",
           },
           {
             en: "Upgraded PDF Editor with corner-proximity rotation & angled SVG cursor, 12 vector shapes, snug multi-line highlight boxes, and unified Save/Export breadcrumb dropdown.",
@@ -203,7 +319,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Build visual workspaces, flowcharts, and mind maps on an infinite pan-and-zoom board. Create Text notes, Sticky notes, 12 Basic/Flowchart shapes, colored Group frames, live Workspace File embeds (Markdown, Code, PDF, DOCX, Audio, Video), live Web preview cards, freehand Pen/Highlighter strokes, and directional connectors—complete with Minimap, Outline/Backlinks inspector, 4 built-in templates, SVG/PNG export, and full Search, Tags, Relations Graph & Trash support.",
-          th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด (Group) การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (มาร์กดาวน์, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
+          th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (มาร์กดาวน์, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
         },
         icon: Layers,
         badge: { en: "Major Feature", th: "ฟีเจอร์ใหญ่ใหม่", variant: "default" },
@@ -263,7 +379,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Full JSON Canvas 1.0 compatible file format (.canvas) extended cleanly under `luno` metadata for custom shapes, freehand strokes, grid style, and snap-to-grid.",
-            th: "ใช้รูปแบบไฟล์มาตรฐานเปิด JSON Canvas 1.0 (.canvas) ที่ขยายฟิลด์ `luno` อย่างเป็นระเบียบสำหรับรูปทรงเรขาคณิต เส้นวาด ปรับรูปแบบตาราง และการจัดแนวอัตโนมัติ (Snap to Grid)",
+            th: "ใช้รูปแบบไฟล์มาตรฐานเปิด JSON Canvas 1.0 (.canvas) ที่ขยายฟิลด์ `luno` อย่างเป็นระเบียบสำหรับรูปทรงเรขาคณิต เส้นวาด ปรับรูปแบบตาราง และการจัดแนวอัตโนมัติ",
           },
           {
             en: "Supports Text & Sticky cards, 12 Basic/Flowchart SVG shapes, Group frames, directional edges with labels, freehand Pen/Highlighter/Eraser, and live previews for PDF, DOCX, Markdown, Code, Images, Audio, Video, and Web links.",
@@ -280,7 +396,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Added Show File Extensions setting (Settings → General) respected uniformly across Sidebar, Tabs, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Search, Media Pickers, and AI context.",
-            th: "เพิ่มการตั้งค่า แสดงนามสกุลไฟล์ (Settings → General) ที่ทำงานสอดคล้องกันทั้งในแถบข้าง แท็บ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ และ AI",
+            th: "เพิ่มการตั้งค่า แสดงนามสกุลไฟล์ (ตั้งค่า → ทั่วไป) ที่ทำงานสอดคล้องกันทั้งในแถบข้าง แท็บ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ และ AI",
           },
           {
             en: "Added Auto-Switch Keyboard Layout option to System Fix Language powered by compiled Win32 helper LunoFixLang.exe with live layout monitoring.",
@@ -359,7 +475,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Smooth, GPU-composited transitions across views, sidebars, tabs, trees, switches, checkboxes, and dialogs with crisp tactile press feedback—while honoring the Toggle Animations accessibility setting down to 0.001ms across every component.",
-          th: "การเปลี่ยนผ่านหน้าจอ แถบข้าง แท็บ รายการต้นไม้ สวิตช์ และกล่องโต้ตอบที่นุ่มนวลและตอบสนองฉับไวด้วย GPU Compositing พร้อมเคารพการตั้งค่าปิด-เปิดแอนิเมชัน (Reduce Motion) อย่างสมบูรณ์ทั้งระบบ",
+          th: "การเปลี่ยนผ่านหน้าจอ แถบข้าง แท็บ รายการต้นไม้ สวิตช์ และกล่องโต้ตอบที่นุ่มนวลและตอบสนองฉับไวด้วย GPU Compositing พร้อมเคารพการตั้งค่าปิด-เปิดแอนิเมชันอย่างสมบูรณ์ทั้งระบบ",
         },
         icon: Zap,
         badge: { en: "UX Polish", th: "ความลื่นไหล UX", variant: "secondary" },
@@ -383,7 +499,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Unified AI Provider switcher (Gemini Cloud / Ollama Local) directly in Luno AI chat header and Settings → AI Assistant.",
-            th: "สลับผู้ให้บริการ AI ระหว่าง Gemini (Cloud) และ Ollama (บนเครื่อง) ได้ทั้งจากหน้าแชต Luno AI และหน้า ตั้งค่า → ผู้ช่วย AI",
+            th: "สลับผู้ให้บริการ AI ระหว่าง Gemini (คลาวด์) และ Ollama (บนเครื่อง) ได้ทั้งจากหน้าแชต Luno AI และหน้า ตั้งค่า → ผู้ช่วย AI",
           },
           {
             en: "Full Ollama execution support across multi-turn chat and all 10 inline Editor AI actions (with automatic small-model selection in Fast style).",
@@ -449,17 +565,17 @@ const RELEASES: ReleaseVersion[] = [
     isLatest: false,
     tagline: {
       en: "System-wide Fix Language (Thai/English mistyping converter), AI Vision Image Attachments, Interactive Table Overlay & Media Polish",
-      th: "ระบบสลับแก้ภาษาไทย-อังกฤษทั้งระบบ (System Fix Language), แนบรูปภาพถามตอบกับ Luno AI, แถบเครื่องมือตารางอินเตอร์แอคทีฟ และปรับปรุงระบบสื่อมัลติมีเดีย",
+      th: "ระบบสลับแก้ภาษาไทย-อังกฤษทั้งระบบ, แนบรูปภาพถามตอบกับ Luno AI, แถบเครื่องมือตารางอินเตอร์แอคทีฟ และปรับปรุงระบบสื่อมัลติมีเดีย",
     },
     highlights: [
       {
         title: {
           en: "System-wide Language Mistyping Fixer (System Fix Language)",
-          th: "ระบบแก้พิมพ์ผิดภาษาไทย-อังกฤษทั้งระบบ (System Fix Language)",
+          th: "ระบบแก้พิมพ์ผิดภาษาไทย-อังกฤษทั้งระบบ",
         },
         description: {
           en: "Instantly convert mistyped text between Thai (Kedmanee) and English (QWERTY) layouts across any active application or inside Luno Note with a global shortcut. Powered by a high-efficiency native background helper and intelligent dictionary detection.",
-          th: "สลับแก้ข้อความที่พิมพ์ผิดภาษาไปมาระหว่างภาษาไทย (เกษมณี) และภาษาอังกฤษ (QWERTY) ได้ทันทีในทุกโปรแกรมบน Windows หรือภายใน Luno Note ด้วยคีย์ลัดสากล (Global Shortcut) ขับเคลื่อนด้วยระบบผู้ช่วยเบื้องหลังความเร็วสูงพร้อมพจนานุกรมตรวจจับภาษาอัจฉริยะ",
+          th: "สลับแก้ข้อความที่พิมพ์ผิดภาษาไปมาระหว่างภาษาไทย (เกษมณี) และภาษาอังกฤษ (QWERTY) ได้ทันทีในทุกโปรแกรมบน Windows หรือภายใน Luno Note ด้วยคีย์ลัดสากล ขับเคลื่อนด้วยระบบผู้ช่วยเบื้องหลังความเร็วสูงพร้อมพจนานุกรมตรวจจับภาษาอัจฉริยะ",
         },
         icon: Languages,
         badge: { en: "System", th: "ระบบ", variant: "default" },
@@ -467,7 +583,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Multimodal AI Vision & Image Attachments in Luno AI",
-          th: "แนบรูปภาพถามตอบและวิเคราะห์ภาพด้วย Luno AI (Vision)",
+          th: "แนบรูปภาพถามตอบและวิเคราะห์ภาพด้วย Luno AI",
         },
         description: {
           en: "Attach and upload images directly to the Luno AI chat panel for visual analysis, OCR translation, diagram explanations, and instant contextual assistance powered by Gemini multimodal vision models.",
@@ -479,11 +595,11 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Interactive Table Controls & Column/Row Manager",
-          th: "แถบเครื่องมือจัดการตารางแบบอินเตอร์แอคทีฟ (Interactive Table Overlay)",
+          th: "แถบเครื่องมือจัดการตารางแบบอินเตอร์แอคทีฟ",
         },
         description: {
           en: "Manage rich-text tables with effortless one-click controls to insert, delete, and reorder rows and columns, toggle header rows, and merge cells without navigating complex nested menus.",
-          th: "จัดการและแก้ไขตารางในโน้ตได้อย่างสะดวกรวดเร็ว ด้วยแถบควบคุมแบบอินเตอร์แอคทีฟ เพิ่ม/ลบคอลัมน์และแถว สลับแถวส่วนหัว (Header) และจัดการเซลล์ได้ในคลิกเดียว",
+          th: "จัดการและแก้ไขตารางในโน้ตได้อย่างสะดวกรวดเร็ว ด้วยแถบควบคุมแบบอินเตอร์แอคทีฟ เพิ่ม/ลบคอลัมน์และแถว สลับแถวส่วนหัว และจัดการเซลล์ได้ในคลิกเดียว",
         },
         icon: Table,
         badge: { en: "Editor", th: "เอดิเตอร์", variant: "secondary" },
@@ -503,7 +619,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "System Architecture & Engineering Standards Compliance",
-          th: "ยกระดับสถาปัตยกรรมระบบตามมาตรฐานกลาง (Standards Compliance)",
+          th: "ยกระดับสถาปัตยกรรมระบบตามมาตรฐานกลาง",
         },
         description: {
           en: "Comprehensive code quality overhaul adopting strict repository standards: symlink-aware Electron path confinement, safeStorage credential encryption, pruned legacy components down to 15 core Radix primitives, tree-shaken icon registries, and 100% dictionary-driven localization.",
@@ -615,7 +731,7 @@ const RELEASES: ReleaseVersion[] = [
     isLatest: false,
     tagline: {
       en: "Interactive Inko PDF Editor & Annotations, CodeMirror 6 Engine, Collapsible Headings, Dual View Modes & JavaScript Support",
-      th: "ระบบแก้ไขและขีดเขียน PDF (Inko Editor), เอนจินโค้ด CodeMirror 6, พับเก็บเนื้อหาตามหัวข้อ (Heading Fold), มุมมองการ์ด/รายการ และรองรับไฟล์ JavaScript",
+      th: "ระบบแก้ไขและขีดเขียน PDF (Inko Editor), เอนจินโค้ด CodeMirror 6, พับเก็บเนื้อหาตามหัวข้อ, มุมมองการ์ด/รายการ และรองรับไฟล์ JavaScript",
     },
     highlights: [
       {
@@ -633,11 +749,11 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "CodeMirror 6 Engine with Visual Indent Guides",
-          th: "เอนจินเขียนโค้ด CodeMirror 6 พร้อมเส้นนำสายตาย่อหน้า (Indent Guides)",
+          th: "เอนจินเขียนโค้ด CodeMirror 6 พร้อมเส้นนำสายตาย่อหน้า",
         },
         description: {
           en: "Upgraded HTML, CSS, and JavaScript editor powered by CodeMirror 6, featuring customizable vertical indentation guide lines, interactive color badges with color picker, code folding, smart tab indenting, and integrated Find and Replace.",
-          th: "ยกระดับการเขียนโค้ด HTML, CSS และ JavaScript ด้วยเอนจิน CodeMirror 6 สมรรถนะสูง มาพร้อมเส้นนำสายตาการย่อหน้า (Indent Guides), วิดเจ็ตพรีวิวสีและ Color Picker บนโค้ดสี Hex, การพับเก็บโค้ด (Code Folding) และระบบค้นหาแทนที่ข้อความ (Find & Replace)",
+          th: "ยกระดับการเขียนโค้ด HTML, CSS และ JavaScript ด้วยเอนจิน CodeMirror 6 สมรรถนะสูง มาพร้อมเส้นนำสายตาการย่อหน้า, วิดเจ็ตพรีวิวสีและ Color Picker บนโค้ดสี Hex, การพับเก็บโค้ด และระบบค้นหาแทนที่ข้อความ",
         },
         icon: FileCode,
         badge: { en: "Code Editor", th: "ตัวแก้ไขโค้ด", variant: "default" },
@@ -645,7 +761,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Collapsible Headings & Document Sections (Heading Toggle)",
-          th: "พับเก็บเนื้อหาตามระดับหัวข้อ (Collapsible Headings)",
+          th: "พับเก็บเนื้อหาตามระดับหัวข้อ",
         },
         description: {
           en: "Collapse and expand any section under H1–H6 headings in the note editor with interactive chevron toggles, keeping long notes clean and organized. Folds are preserved per-note across tab switches and app restarts.",
@@ -657,11 +773,11 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Favorites & Tags Dual View Modes (List / Card View)",
-          th: "สลับมุมมองแบบรายการหรือการ์ดในหน้ารายการโปรดและแท็ก (List & Card Views)",
+          th: "สลับมุมมองแบบรายการหรือการ์ดในหน้ารายการโปรดและแท็ก",
         },
         description: {
           en: "Switch between compact list view and visual card grid view in Favorites and Tags tab views, with synchronized custom note and folder icons and colors matching the sidebar tree.",
-          th: "เลือกดูรายการโน้ตโปรดและแท็กได้ทั้งแบบตารางสรุปย่อ (List View) หรือมุมมองการ์ด (Card View) พร้อมดึงไอคอนและสีประจำโน้ต/โฟลเดอร์มาแสดงผลตรงกับแถบด้านข้างอย่างสวยงามลงตัว",
+          th: "เลือกดูรายการโน้ตโปรดและแท็กได้ทั้งแบบตารางสรุปย่อหรือมุมมองการ์ด พร้อมดึงไอคอนและสีประจำโน้ต/โฟลเดอร์มาแสดงผลตรงกับแถบด้านข้างอย่างสวยงามลงตัว",
         },
         icon: Layers,
         badge: { en: "UI / UX", th: "ประสบการณ์ผู้ใช้", variant: "outline" },
@@ -673,7 +789,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Create and edit .js, .mjs, and .cjs files natively with syntax highlighting. Workspace settings now isolate personal usernames to preserve portability across different devices and shared folders.",
-          th: "สร้างและแก้ไขไฟล์ .js, .mjs, .cjs ได้โดยตรง พร้อมระบบคัดแยกชื่อผู้ใช้ส่วนตัว (UserName) ออกจากการตั้งค่า Workspace ทำให้พกพาหรือซิงค์โฟลเดอร์ข้ามเครื่องได้อย่างปลอดภัยโดยไม่ทับชื่อโปรไฟล์",
+          th: "สร้างและแก้ไขไฟล์ .js, .mjs, .cjs ได้โดยตรง พร้อมระบบคัดแยกชื่อผู้ใช้ส่วนตัวออกจากการตั้งค่า Workspace ทำให้พกพาหรือซิงค์โฟลเดอร์ข้ามเครื่องได้อย่างปลอดภัยโดยไม่ทับชื่อโปรไฟล์",
         },
         icon: Globe,
         badge: { en: "Workspace", th: "เวิร์กสเปซ", variant: "default" },
@@ -697,11 +813,11 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Export support for Flattened PDF (baked annotations) and standard PDF with form data.",
-            th: "รองรับการส่งออก PDF รวมลายเส้น (Flattened) และส่งออกพร้อมข้อมูลแบบฟอร์ม",
+            th: "รองรับการส่งออก PDF รวมลายเส้น และส่งออกพร้อมข้อมูลแบบฟอร์ม",
           },
           {
             en: "Interactive in-PDF search, zoom scale controls, page thumbnail drawer, and page bookmarking.",
-            th: "ระบบค้นหาข้อความใน PDF, ปรับระดับการซูม, ถาดภาพขนาดย่อของหน้า และการคั่นหน้า (Bookmarks)",
+            th: "ระบบค้นหาข้อความใน PDF, ปรับระดับการซูม, ถาดภาพขนาดย่อของหน้า และการคั่นหน้า",
           },
         ],
       },
@@ -714,7 +830,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Visual indentation guide lines with customizable toggle in Settings > General.",
-            th: "เพิ่มเส้นนำสายตาการย่อหน้าโค้ด (Indent Guides) พร้อมสวิตช์เปิด-ปิดในการตั้งค่า",
+            th: "เพิ่มเส้นนำสายตาการย่อหน้าโค้ด พร้อมสวิตช์เปิด-ปิดในการตั้งค่า",
           },
           {
             en: "Interactive color badge widgets and color picker popup on hex colors.",
@@ -726,7 +842,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Code folding gutter and smooth horizontal scrolling extension for wide code lines.",
-            th: "แถบพับเก็บโค้ด (Code Folding) และระบบเลื่อนหน้าจอแนวนอนที่ลื่นไหลสำหรับบรรทัดยาว",
+            th: "แถบพับเก็บโค้ด และระบบเลื่อนหน้าจอแนวนอนที่ลื่นไหลสำหรับบรรทัดยาว",
           },
         ],
       },
@@ -752,7 +868,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Favorites and Tags tab views now support toggling between List View and visual Card Grid View.",
-            th: "หน้ารายการโปรดและแท็กรองรับการสลับมุมมองระหว่างแบบรายการ (List) และแบบการ์ด (Card Grid)",
+            th: "หน้ารายการโปรดและแท็กรองรับการสลับมุมมองระหว่างแบบรายการและแบบการ์ด",
           },
           {
             en: "Custom note and folder icons and colors are synchronized across Favorites and Tags views.",
@@ -764,7 +880,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Workspace configuration (.luno/settings.json) isolates personal username, preventing profile overwrite across devices.",
-            th: "แยกการบันทึกชื่อผู้ใช้ (UserName) ออกจากการตั้งค่า Workspace ทำให้แชร์โฟลเดอร์ข้ามเครื่องได้อย่างปลอดภัย",
+            th: "แยกการบันทึกชื่อผู้ใช้ออกจากการตั้งค่า Workspace ทำให้แชร์โฟลเดอร์ข้ามเครื่องได้อย่างปลอดภัย",
           },
           {
             en: "Version history accurately tracks and previews all file formats (.md, .html, .css, .js, .txt) and cleans up on rename or deletion.",
@@ -838,7 +954,7 @@ const RELEASES: ReleaseVersion[] = [
     ],
     changes: [
       {
-        category: { en: "Luno AI Assistant", th: "ผู้ช่วย AI (Luno AI)" },
+        category: { en: "Luno AI Assistant", th: "ผู้ช่วย Luno AI" },
         items: [
           {
             en: "Built dedicated renderLunoAiMarkdown engine with lowlight code syntax highlighting and language labels.",
@@ -909,7 +1025,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Refined footnote insert dialog button styling and hover interactions in note editor.",
-            th: "ปรับแต่งสไตล์ปุ่มแทรกและล้างเชิงอรรถ (Footnote) ในเอดิเตอร์ให้กลมกลืนและสวยงาม",
+            th: "ปรับแต่งสไตล์ปุ่มแทรกและล้างเชิงอรรถในเอดิเตอร์ให้กลมกลืนและสวยงาม",
           },
         ],
       },
@@ -975,7 +1091,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Added localized 'Retry' action in update toast for quick re-checks or re-downloads.",
-            th: "เพิ่มปุ่ม 'ลองใหม่' (Retry) ที่รองรับสองภาษาบนป๊อปอัปแจ้งเตือนอัปเดตเมื่อดาวน์โหลดขัดข้อง",
+            th: "เพิ่มปุ่ม 'ลองใหม่' ที่รองรับสองภาษาบนป๊อปอัปแจ้งเตือนอัปเดตเมื่อดาวน์โหลดขัดข้อง",
           },
           {
             en: "Polished error toast title styling and prevented duplicate toast notifications on manual update checks.",
@@ -1095,7 +1211,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Initialize new workspaces with an optional comprehensive Welcome guide showcasing Markdown shortcuts, media features, and task management tips.",
-          th: "ตัวเลือกสร้างโน้ตต้อนรับ (Welcome Note) อัตโนมัติเมื่อสร้างโฟลเดอร์งานใหม่ รวบรวมคำแนะนำการใช้งาน ทางลัด และฟีเจอร์เด่นเพื่อเริ่มต้นใช้งานได้ทันที",
+          th: "ตัวเลือกสร้างโน้ตต้อนรับอัตโนมัติเมื่อสร้างโฟลเดอร์งานใหม่ รวบรวมคำแนะนำการใช้งาน ทางลัด และฟีเจอร์เด่นเพื่อเริ่มต้นใช้งานได้ทันที",
         },
         icon: FileText,
         badge: { en: "Onboarding", th: "เริ่มต้นใช้งาน", variant: "outline" },
@@ -1107,7 +1223,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Dedicated accessible checklist elements with custom styling, streamlined typography shortcuts, and reduced input latency during rapid note editing.",
-          th: "ปรับแต่งช่องกาเครื่องหมาย (Checkbox) ในเอดิเตอร์ให้รองรับการเข้าถึงและคลิกได้ลื่นไหล ลดการกระตุกขณะพิมพ์งานอย่างรวดเร็ว และปรับปรุงทางลัดจัดรูปแบบอัตโนมัติ",
+          th: "ปรับแต่งช่องกาเครื่องหมายในเอดิเตอร์ให้รองรับการเข้าถึงและคลิกได้ลื่นไหล ลดการกระตุกขณะพิมพ์งานอย่างรวดเร็ว และปรับปรุงทางลัดจัดรูปแบบอัตโนมัติ",
         },
         icon: Zap,
         badge: { en: "Editor", th: "เอดิเตอร์", variant: "default" },
@@ -1182,7 +1298,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Accessible and responsive EditorCheckbox component for task lists.",
-            th: "ปรับปรุงช่อง Checkbox ในรายการสิ่งที่ต้องทำ (To-Do List) ให้คลิกง่าย ตอบสนองรวดเร็ว และเป็นมิตรกับผู้ใช้",
+            th: "ปรับปรุงช่อง Checkbox ในรายการสิ่งที่ต้องทำให้คลิกง่าย ตอบสนองรวดเร็ว และเป็นมิตรกับผู้ใช้",
           },
           {
             en: "Optimized editor state updates to eliminate input latency during rapid typing.",
@@ -1190,7 +1306,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Extracted and modularized reusable template definitions and typography helpers.",
-            th: "แยกโครงสร้างแม่แบบเอกสาร (Templates) และตัวช่วยแปลงตัวอักษรให้อยู่ในโมดูลที่สะอาดและเป็นระบบ",
+            th: "แยกโครงสร้างแม่แบบเอกสาร และตัวช่วยแปลงตัวอักษรให้อยู่ในโมดูลที่สะอาดและเป็นระบบ",
           },
         ],
       },
@@ -1202,7 +1318,7 @@ const RELEASES: ReleaseVersion[] = [
     isLatest: false,
     tagline: {
       en: "HTML Browser & URL Navigation, Comprehensive Tooltip System, Slash Command Toggle, Media PiP & High-Fidelity Exports",
-      th: "พรีวิวไฟล์ HTML พร้อมแถบ URL นำทาง, ปรับระบบ Tooltip ทั้งโปรแกรม, ตั้งค่าเปิด-ปิด Slash Command, หน้าต่างวิดีโอลอยตัว (PiP) และปรับปรุงระบบส่งออกเอกสาร",
+      th: "พรีวิวไฟล์ HTML พร้อมแถบ URL นำทาง, ปรับระบบ Tooltip ทั้งโปรแกรม, ตั้งค่าเปิด-ปิด Slash Command, หน้าต่างวิดีโอลอยตัว และปรับปรุงระบบส่งออกเอกสาร",
     },
     highlights: [
       {
@@ -1244,11 +1360,11 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Floating Video Picture-in-Picture (PiP) & Media Pickers",
-          th: "หน้าต่างวิดีโอลอยตัวข้ามแท็บ (PiP) และระบบเลือกสื่อ",
+          th: "หน้าต่างวิดีโอลอยตัวข้ามแท็บ และระบบเลือกสื่อ",
         },
         description: {
           en: "Watch videos seamlessly across tabs with floating Picture-in-Picture playback, dedicated workspace video pickers, and custom protocol caching.",
-          th: "รับชมวิดีโอต่อเนื่องได้ทุกแท็บด้วยหน้าต่างลอยตัว (Picture-in-Picture) พร้อมหน้าต่างเลือกวิดีโอจากโฟลเดอร์งาน และโปรโตคอล luno-asset:// ที่รวดเร็วปลอดภัย",
+          th: "รับชมวิดีโอต่อเนื่องได้ทุกแท็บด้วยหน้าต่างลอยตัว พร้อมหน้าต่างเลือกวิดีโอจากโฟลเดอร์งาน และโปรโตคอล luno-asset:// ที่รวดเร็วปลอดภัย",
         },
         icon: Video,
         badge: { en: "Media", th: "มัลติมีเดีย", variant: "default" },
@@ -1296,7 +1412,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Display relative file paths and file:/// URLs directly in the preview address bar.",
-            th: "แสดงพาธสัมพันธ์ (Relative Path) และ URL แบบ file:/// ในแถบที่อยู่ของหน้าพรีวิว",
+            th: "แสดงพาธสัมพันธ์ และ URL แบบ file:/// ในแถบที่อยู่ของหน้าพรีวิว",
           },
           {
             en: "Added 'Open in default browser' button to launch the rendered HTML document externally.",
@@ -1350,11 +1466,11 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Preserved multi-selection state during drag-and-drop operations in the Sidebar tree.",
-            th: "คงสถานะการเลือกหลายไฟล์พร้อมกันเมื่อลากย้าย (Drag and drop) ในรายการไฟล์ของแถบข้าง",
+            th: "คงสถานะการเลือกหลายไฟล์พร้อมกันเมื่อลากย้ายในรายการไฟล์ของแถบข้าง",
           },
           {
             en: "Expanded Tip of the Day library with modern, practical productivity and workflow tips.",
-            th: "อัปเดตคลังเกร็ดความรู้ประจำวัน (Tip of the day) ด้วยคำแนะนำการใช้งานและเทคนิคการทำงานใหม่ ๆ",
+            th: "อัปเดตคลังเกร็ดความรู้ประจำวันด้วยคำแนะนำการใช้งานและเทคนิคการทำงานใหม่ ๆ",
           },
         ],
       },
@@ -1363,7 +1479,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Introduced Global Video Picture-in-Picture (PiP) floating player across tab navigations.",
-            th: "เพิ่มระบบเล่นวิดีโอแบบ Picture-in-Picture (PiP) ลอยตัวข้ามหน้าต่างและสลับแท็บได้อย่างต่อเนื่อง",
+            th: "เพิ่มระบบเล่นวิดีโอแบบภาพซ้อนภาพลอยตัวข้ามหน้าต่างและสลับแท็บได้อย่างต่อเนื่อง",
           },
           {
             en: "Registered custom luno-asset:// protocol in Electron for fast, sandbox-safe local media streaming.",
@@ -1379,7 +1495,7 @@ const RELEASES: ReleaseVersion[] = [
           },
           {
             en: "Added native window fullscreen toggle controls via IPC.",
-            th: "เพิ่มคำสั่งควบคุมโหมดเต็มหน้าจอ (Fullscreen) ผ่าน IPC บนระบบเดสก์ท็อป",
+            th: "เพิ่มคำสั่งควบคุมโหมดเต็มหน้าจอผ่าน IPC บนระบบเดสก์ท็อป",
           },
           {
             en: "Added webmClassifier for accurate container detection between audio-only and video WebM media.",
@@ -1405,7 +1521,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Embedded Video Support & Playback",
-          th: "แทรกและเล่นวิดีโอในตัว (Video Embedding)",
+          th: "แทรกและเล่นวิดีโอในตัว",
         },
         description: {
           en: "Embed and play MP4, WebM, and local workspace video files directly within your notes with alignment and width controls.",
@@ -1453,7 +1569,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Progressive Anti-Brute Force Lockout",
-          th: "ระบบหน่วงเวลาและป้องกันการสุ่มรหัส (Anti-Brute Force)",
+          th: "ระบบหน่วงเวลาและป้องกันการสุ่มรหัส",
         },
         description: {
           en: "Escalating lockout cooldowns protect locked notes against automated PIN guessing. Lockout timers remain enforced even across tab switches.",
@@ -1469,7 +1585,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Toolbars, sensitive action buttons, and save status indicators are automatically hidden when viewing a locked note until unlocked.",
-          th: "ซ่อนแถบเครื่องมือ (Toolbar), ปุ่มคำสั่งที่เกี่ยวข้อง และสถานะการบันทึกระหว่างล็อก เพื่อความเป็นส่วนตัวและความเรียบง่ายสูงสุด",
+          th: "ซ่อนแถบเครื่องมือ, ปุ่มคำสั่งที่เกี่ยวข้อง และสถานะการบันทึกระหว่างล็อก เพื่อความเป็นส่วนตัวและความเรียบง่ายสูงสุด",
         },
         icon: EyeOff,
         badge: { en: "UI / UX", th: "หน้าตาโปรแกรม", variant: "outline" },
@@ -1481,7 +1597,7 @@ const RELEASES: ReleaseVersion[] = [
         },
         description: {
           en: "Insert footnotes at cursor with an anchored floating popover, and explore update release notes anytime from Settings, Help, or on first startup.",
-          th: "แทรกเชิงอรรถ (Footnote) ตรงจุดเคอร์เซอร์ด้วยป๊อปอัปแบบลอยตัว และเปิดดูบันทึกการอัปเดตเวอร์ชันได้จากทั้ง Settings, Help หรือเมื่อเปิดโปรแกรมครั้งแรก",
+          th: "แทรกเชิงอรรถตรงจุดเคอร์เซอร์ด้วยป๊อปอัปแบบลอยตัว และเปิดดูบันทึกการอัปเดตเวอร์ชันได้จากทั้ง Settings, Help หรือเมื่อเปิดโปรแกรมครั้งแรก",
         },
         icon: Sparkles,
         badge: { en: "Update", th: "การอัปเดต", variant: "secondary" },
@@ -1558,13 +1674,13 @@ const RELEASES: ReleaseVersion[] = [
     releaseDate: "2026",
     tagline: {
       en: "Major Overhaul: Interactive Knowledge Graph, Custom Fonts, QR Code Generator, and Custom Accent Theming",
-      th: "อัปเกรดฟีเจอร์ใหญ่: ผังความสัมพันธ์ (Relations Graph), ระบบฟอนต์ใน Workspace, เครื่องมือสร้าง QR Code และธีมสี Accent",
+      th: "อัปเกรดฟีเจอร์ใหญ่: ผังความสัมพันธ์, ระบบฟอนต์ใน Workspace, เครื่องมือสร้าง QR Code และธีมสี Accent",
     },
     highlights: [
       {
         title: {
           en: "Interactive Knowledge Graph (Relations View)",
-          th: "ผังความสัมพันธ์โครงข่ายโน้ต (Relations View)",
+          th: "ผังความสัมพันธ์โครงข่ายโน้ต",
         },
         description: {
           en: "Dynamic canvas-based force-directed graph visualizing bi-directional links, wikilinks, and cross-references.",
@@ -1586,7 +1702,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Integrated QR Code Generator",
-          th: "ระบบสร้างคิวอาร์โค้ด (QR Code) ในตัว",
+          th: "ระบบสร้างคิวอาร์โค้ดในตัว",
         },
         description: {
           en: "Generate ISO-compliant QR codes with custom colors, transparency, ECC levels, and direct insertion into notes.",
@@ -1798,7 +1914,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Superscript and Subscript Formatting",
-          th: "จัดรูปแบบตัวยกและตัวห้อย (Superscript / Subscript)",
+          th: "จัดรูปแบบตัวยกและตัวห้อย",
         },
         description: {
           en: "Write mathematical formulas, chemical compounds, and footnotes with dedicated superscript and subscript controls.",
@@ -1853,13 +1969,13 @@ const RELEASES: ReleaseVersion[] = [
     releaseDate: "2026",
     tagline: {
       en: "Gemini Voice Dictation, Custom Icon Support, Folder Sync & English README",
-      th: "พิมพ์ด้วยเสียงผ่าน Gemini AI (Voice Dictation), รองรับไอคอนกำหนดเอง และซิงก์โฟลเดอร์",
+      th: "พิมพ์ด้วยเสียงผ่าน Gemini AI, รองรับไอคอนกำหนดเอง และซิงก์โฟลเดอร์",
     },
     highlights: [
       {
         title: {
           en: "Gemini Voice Dictation",
-          th: "พิมพ์ด้วยเสียงผ่าน Gemini AI (Voice Dictation)",
+          th: "พิมพ์ด้วยเสียงผ่าน Gemini AI",
         },
         description: {
           en: "Speak naturally and let Gemini AI transcribe and punctuate your speech directly into clean markdown notes.",
@@ -1948,7 +2064,7 @@ const RELEASES: ReleaseVersion[] = [
       {
         title: {
           en: "Dual Pane Split Editor",
-          th: "แบ่งหน้าจอทำงานสองฝั่ง (Split View)",
+          th: "แบ่งหน้าจอทำงานสองฝั่ง",
         },
         description: {
           en: "Open and edit two notes simultaneously side-by-side with independent scroll positions and toolbars.",
@@ -2072,7 +2188,7 @@ const RELEASES: ReleaseVersion[] = [
         items: [
           {
             en: "Added wrong language detection and Thai-English keyboard mapper utility.",
-            th: "เพิ่มระบบวิเคราะห์และแปลงภาษาแป้นพิมพ์ไทย-อังกฤษ (Thai Keyboard Mapper)",
+            th: "เพิ่มระบบวิเคราะห์และแปลงภาษาแป้นพิมพ์ไทย-อังกฤษ",
           },
           {
             en: "Added dedicated HtmlCodeEditor with line numbering and responsive preview pane.",
@@ -2100,7 +2216,7 @@ const RELEASES: ReleaseVersion[] = [
     releaseDate: "2026",
     tagline: {
       en: "Note Templates, Audio Voice Memos, and Trash Recovery",
-      th: "ระบบแม่แบบเอกสาร (Templates), บันทึกเสียง และระบบถังขยะกู้คืนข้อมูล",
+      th: "ระบบแม่แบบเอกสาร, บันทึกเสียง และระบบถังขยะกู้คืนข้อมูล",
     },
     highlights: [
       {

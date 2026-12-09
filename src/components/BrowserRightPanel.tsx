@@ -113,6 +113,7 @@ export default function BrowserRightPanel({
   const [copiedMd, setCopiedMd] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [clearHistoryDialogOpen, setClearHistoryDialogOpen] = useState(false);
+  const [clearCookiesDialogOpen, setClearCookiesDialogOpen] = useState(false);
   const [clearAllDataDialogOpen, setClearAllDataDialogOpen] = useState(false);
 
   // Sync history and bookmarks when storage events occur
@@ -175,6 +176,7 @@ export default function BrowserRightPanel({
   };
 
   const handleClearCookies = async () => {
+    setClearCookiesDialogOpen(false);
     setIsClearing(true);
     try {
       const electronAPI = (window as unknown as { electronAPI?: { clearBrowserData?: (o: any) => Promise<{ success: boolean }> } })?.electronAPI;
@@ -616,7 +618,7 @@ export default function BrowserRightPanel({
                   <button
                     type="button"
                     disabled={isClearing}
-                    onClick={handleClearCookies}
+                    onClick={() => setClearCookiesDialogOpen(true)}
                     className="w-full py-1.5 px-3 text-xs font-medium rounded-xl border border-border/70 hover:bg-muted text-foreground transition-all cursor-pointer active:scale-95 disabled:opacity-50"
                   >
                     {t("webViewer.clearCookies")}
@@ -868,6 +870,29 @@ export default function BrowserRightPanel({
               onClick={handleConfirmClearHistory}
             >
               {t("webViewer.clearHistory")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirmation Dialog: Clear Cookies */}
+      <AlertDialog open={clearCookiesDialogOpen} onOpenChange={setClearCookiesDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("webViewer.clearCookies")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("webViewer.clearCookiesConfirm")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleClearCookies}
+            >
+              {t("webViewer.clearCookies")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -71,6 +71,10 @@
 4. **No Dead Fallbacks**: Never write `t("common.cancel") || "Cancel"`. Every key in `en.ts` and `th.ts` is verified non-empty by unit tests.
 5. **Interpolation Placeholders**: Use `{name}` placeholders identically in both `en.ts` and `th.ts` (placeholder parity is enforced by `translations.test.ts`).
 6. **Date & Time Formatting**: Always format user-facing dates/times via `src/lib/dateTimeFormatter.ts` (`formatDate`, `formatTime`, `formatRelativeDateTime`, `formatDateForFileName`) so user `dateFormat` / `timeFormat` preferences apply everywhere.
+7. **Concise Thai Copy (No Redundant Parenthetical English)**: Do NOT append unnecessary English translations in parentheses in `src/translation/th.ts` or Thai content modules (`"ทำซ้ำ"` not `"ทำซ้ำ (Duplicate)"`, `"สีเน้น"` not `"สีเน้น (Accent Color)"`, `"แบ่งหน้าต่างทำงาน"` not `"Split View (แบ่งหน้าต่างทำงาน)"`). Reserve parentheses for shortcuts, file extensions/filename patterns, protocols/heading tags/math symbols, dimensions/units/placeholders, examples, or truly necessary technical identifiers.
+8. **Uniform Product Copy Register, Tone & Terminology**: Keep all user-facing text (settings, banners, toasts, dialogs, errors, empty states, tooltips, browser notices, AI messages) aligned with the calm, neutral-polite voice of `settings.*` in `src/translation/th.ts` and `src/translation/en.ts`:
+   - **Thai**: Use canonical terms (`"ลงชื่อเข้าใช้"` / `"เข้าสู่ระบบ"` instead of `"ล็อกอิน"`; `"เบราว์เซอร์ในตัว"` & `"เบราว์เซอร์ภายนอก"` instead of `"เบราว์เซอร์ฝังตัว"` / `"เว็บวิว"`; `"ไม่สามารถ...ได้"` / `"จำกัดการ..."` instead of blunt `"บล็อก..."`), polite actionable phrasing (`"สามารถ..."`, `"กรุณา..."`), and plain user concepts rather than internal jargon (`SSO`, `WebView`, `IPC`, `@gmail.com`) unless a setting explicitly targets that technical field.
+   - **English**: Use the same calm, plain-language desktop-app tone (`"built-in browser"` / `"external browser"`, `"Sign-in unavailable..."` / `"Could not..."` / `"restricts..."` rather than blunt `"blocked"` or internal jargon).
 
 ---
 

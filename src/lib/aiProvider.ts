@@ -1,5 +1,6 @@
 import {
   type AiActionType,
+  type AiChatRuntimeContext,
   type GeminiActionResult,
   type GeminiChatMessage,
   isGeminiFallbackEligibleError,
@@ -156,7 +157,8 @@ export async function executeAiChatHistory(
   attachedFilesContext?: string,
   selectedStyle: "smart" | "fast" | "creative" = "smart",
   lang: AppLanguage = "th",
-  streamOptions?: AiChatStreamOptions
+  streamOptions?: AiChatStreamOptions,
+  runtimeContext?: AiChatRuntimeContext
 ): Promise<GeminiActionResult> {
   if (config.aiProvider === "ollama") {
     return runOllamaChatHistory(
@@ -167,7 +169,8 @@ export async function executeAiChatHistory(
       selectedStyle,
       lang,
       config.ollamaModel || "auto",
-      streamOptions
+      streamOptions,
+      runtimeContext
     );
   }
   try {
@@ -178,7 +181,9 @@ export async function executeAiChatHistory(
       attachedFilesContext,
       selectedStyle,
       lang,
-      config.aiModel || "auto"
+      config.aiModel || "auto",
+      streamOptions?.signal,
+      runtimeContext
     );
     if (streamOptions?.signal?.aborted) {
       const abortErr = new Error("ABORTED");
@@ -196,7 +201,8 @@ export async function executeAiChatHistory(
         selectedStyle,
         lang,
         targetModel,
-        streamOptions
+        streamOptions,
+        runtimeContext
       )
     );
   }

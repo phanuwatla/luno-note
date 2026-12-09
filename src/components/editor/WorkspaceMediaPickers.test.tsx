@@ -285,7 +285,7 @@ describe("WorkspaceMediaPickers - Image & Video Thumbnail Previews", () => {
       }
 
       await waitFor(() => {
-        expect(screen.getByText("root_image.png")).toBeDefined();
+        expect(screen.getByText("root_image")).toBeDefined();
       });
 
       // Check that it does not display "/" alone as the folder name
@@ -331,7 +331,7 @@ describe("WorkspaceMediaPickers - Image & Video Thumbnail Previews", () => {
       }
 
       await waitFor(() => {
-        expect(screen.getByText("root_video.mp4")).toBeDefined();
+        expect(screen.getByText("root_video")).toBeDefined();
       });
 
       // Check that it does not display "/" alone as the folder name

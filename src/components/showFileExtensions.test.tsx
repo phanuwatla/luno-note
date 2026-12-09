@@ -113,7 +113,7 @@ describe("showFileExtensions setting & formatting helpers", () => {
   });
 
   describe("Settings UI toggle", () => {
-    it("defaults Show file extensions to enabled in Files & Trash and toggles cleanly", () => {
+    it("defaults Show file extensions to disabled in Files & Trash and toggles cleanly", () => {
       render(
         <AppSettingsProvider>
           <SettingsTabView initialCategory="files" />
@@ -121,13 +121,13 @@ describe("showFileExtensions setting & formatting helpers", () => {
       );
 
       const toggle = screen.getByTestId("show-file-extensions-switch");
-      expect(toggle).toHaveAttribute("aria-checked", "true");
-
-      fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-checked", "false");
 
       fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-checked", "false");
     });
   });
 
@@ -148,15 +148,15 @@ describe("showFileExtensions setting & formatting helpers", () => {
         />
       );
 
-      expect(screen.getByText("test.md")).toBeInTheDocument();
-      expect(screen.getByText("cover.png")).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
-
       expect(screen.queryByText("test.md")).not.toBeInTheDocument();
       expect(screen.queryByText("cover.png")).not.toBeInTheDocument();
       expect(screen.getByText("test")).toBeInTheDocument();
       expect(screen.getByText("cover")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
+
+      expect(screen.getByText("test.md")).toBeInTheDocument();
+      expect(screen.getByText("cover.png")).toBeInTheDocument();
     });
 
     it("updates TabBar labels for note tabs when showFileExtensions toggles", () => {
@@ -173,12 +173,12 @@ describe("showFileExtensions setting & formatting helpers", () => {
         />
       );
 
-      expect(screen.getByText("meeting.md")).toBeInTheDocument();
+      expect(screen.queryByText("meeting.md")).not.toBeInTheDocument();
+      expect(screen.getByText("meeting")).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("harness-toggle-ext"));
 
-      expect(screen.queryByText("meeting.md")).not.toBeInTheDocument();
-      expect(screen.getByText("meeting")).toBeInTheDocument();
+      expect(screen.getByText("meeting.md")).toBeInTheDocument();
     });
 
     it("updates Breadcrumb current file segment when showFileExtensions toggles", () => {
@@ -198,12 +198,12 @@ describe("showFileExtensions setting & formatting helpers", () => {
         />
       );
 
-      expect(screen.getAllByText("spec.md").length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByText("spec.md")).not.toBeInTheDocument();
+      expect(screen.getAllByText("spec").length).toBeGreaterThanOrEqual(1);
 
       fireEvent.click(screen.getByTestId("harness-toggle-ext"));
 
-      expect(screen.queryByText("spec.md")).not.toBeInTheDocument();
-      expect(screen.getAllByText("spec").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText("spec.md").length).toBeGreaterThanOrEqual(1);
     });
 
     it("updates FavoritesTabView and TagsTabView items when showFileExtensions toggles", () => {
@@ -232,12 +232,12 @@ describe("showFileExtensions setting & formatting helpers", () => {
         </>
       );
 
-      expect(screen.getAllByText("roadmap.md").length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText("roadmap.md")).not.toBeInTheDocument();
+      expect(screen.getAllByText("roadmap").length).toBeGreaterThanOrEqual(2);
 
       fireEvent.click(screen.getByTestId("harness-toggle-ext"));
 
-      expect(screen.queryByText("roadmap.md")).not.toBeInTheDocument();
-      expect(screen.getAllByText("roadmap").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("roadmap.md").length).toBeGreaterThanOrEqual(2);
     });
 
     it("updates RightPanel file name and backlinks when showFileExtensions toggles", () => {
@@ -265,19 +265,19 @@ describe("showFileExtensions setting & formatting helpers", () => {
       );
 
       fireEvent.click(screen.getByRole("tab", { name: "Properties" }));
-      expect(screen.getByText("target.md")).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
-
       expect(screen.queryByText("target.md")).not.toBeInTheDocument();
       expect(screen.getByText("target")).toBeInTheDocument();
 
+      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
+
+      expect(screen.getByText("target.md")).toBeInTheDocument();
+
       fireEvent.click(screen.getByRole("tab", { name: "Backlinks" }));
-      expect(screen.queryByText("source.md")).not.toBeInTheDocument();
-      expect(screen.getByText("source")).toBeInTheDocument();
+      expect(screen.getByText("source.md")).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("harness-toggle-ext"));
-      expect(screen.getByText("source.md")).toBeInTheDocument();
+      expect(screen.queryByText("source.md")).not.toBeInTheDocument();
+      expect(screen.getByText("source")).toBeInTheDocument();
     });
 
     it("updates HomeView and TrashView when fileName is shown", () => {
@@ -308,15 +308,15 @@ describe("showFileExtensions setting & formatting helpers", () => {
         </>
       );
 
-      expect(screen.getByText("daily.md")).toBeInTheDocument();
-      expect(screen.getByText("old-draft.md")).toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
-
       expect(screen.queryByText("daily.md")).not.toBeInTheDocument();
       expect(screen.queryByText("old-draft.md")).not.toBeInTheDocument();
       expect(screen.getByText("daily")).toBeInTheDocument();
       expect(screen.getByText("old-draft")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("harness-toggle-ext"));
+
+      expect(screen.getByText("daily.md")).toBeInTheDocument();
+      expect(screen.getByText("old-draft.md")).toBeInTheDocument();
     });
   });
 });

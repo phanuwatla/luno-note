@@ -28,6 +28,7 @@ import { WorkspaceLauncher } from "@/components/WorkspaceLauncher";
 import GlobalVideoPip from "@/components/editor/GlobalVideoPip";
 import { FloatingWidgetsHost } from "@/components/shared/FloatingWidgetsHost";
 import { PageLoader } from "@/components/shared/PageLoader";
+import { LunoAiBridgeProvider, type LunoAiBridgeHandlers } from "@/hooks/useLunoAiBridge";
 import type { Note } from "@/hooks/useNotes";
 import { useNotes, extractBaseTitleFromFileName, isSystemGeneratedUntitledName } from "@/hooks/useNotes";
 import { useAppSettings, saveWorkspaceSettings, loadWorkspaceSettings, type AppSettings } from "@/hooks/useAppSettings";
@@ -53,6 +54,7 @@ import { clearNoteVersionHistory, renameNoteVersionHistory } from "@/lib/version
 import { getNoteTemplateContent, getNoteTemplateMetadata, getTemplateIcon, getDefaultTemplateForExtension, replaceFirstH1InMarkdown, type NoteTemplateType } from "@/lib/templates";
 import { formatDateForFileName } from "@/lib/dateTimeFormatter";
 import { clearNoteEditorState, noteEditorStateMap } from "@/components/Editor";
+import { getExistingFileNamesInFolder, resolveUniqueFileNameAsync, resolveUniqueFolderNameAsync } from "@/lib/fileNameCollision";
 import { getNoteDisplayName } from "@/lib/fileIconUtils";
 import { getAutoFolderIconAndColor } from "@/lib/iconPacks";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
@@ -65,6 +67,16 @@ import {
   showSelectTextToFixToast,
   triggerInAppFixLanguage,
 } from "@/lib/fixLanguageSystem";
+import {
+  formatShortcutCompact,
+  formatShortcutDisplay,
+  getEffectiveShortcut,
+  isShortcutCustomized,
+  isShortcutRecordingActive,
+  matchesActionShortcut,
+  matchesShortcutEvent,
+  toElectronAccelerator,
+} from "@/lib/shortcuts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -491,7 +503,94 @@ export default function Index() {
   // Tracks the current Electron workspace path (for Electron desktop mode only)
   const electronWorkspacePathRef = useRef<string | null>(null);
 
-  const { queueSync, trashDriveNote, importDriveNotes, setRootFolderName, setRootDirHandle, setElectronWorkspacePath, triggerSync, renameDriveNote, status: syncStatus } = useGoogleDriveSync();
+  const {
+    queueSync,
+    createDriveFolder,
+    renameDriveNote,
+    renameDriveFolder,
+    moveDriveNote,
+    moveDriveNotes,
+    moveDriveFolder,
+    trashDriveNote,
+    trashDriveNotes,
+    trashDriveFolder,
+    unmarkDeletedNotes,
+    scheduleWorkspaceSync,
+    setWorkspaceSnapshotProvider,
+    importDriveNotes,
+    setRootFolderName,
+    setRootDirHandle,
+    setElectronWorkspacePath,
+    triggerSync,
+    status: syncStatus,
+  } = useGoogleDriveSync();
+
+  const openedFolderPathsRef = useRef<string[]>(openedFolderPaths);
+  openedFolderPathsRef.current = openedFolderPaths;
+  const storageModeRef = useRef(settings.storageMode);
+  storageModeRef.current = settings.storageMode;
+  const isWorkspaceLoadingRef = useRef(isWorkspaceLoading);
+  isWorkspaceLoadingRef.current = isWorkspaceLoading;
+  const lastSyncedStructureSignatureRef = useRef<string | null>(null);
+
+  const computeWorkspaceStructureSignature = useCallback(
+    (
+      noteList: Array<{ folderPath?: string; fileName?: string; title?: string; fileType?: string; id?: string }>,
+      folderList: string[]
+    ) => {
+      const normFolders = Array.from(
+        new Set(
+          (folderList || [])
+            .map((fp) => (fp || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim())
+            .filter(Boolean)
+        )
+      ).sort();
+      const normFiles = Array.from(
+        new Set(
+          (noteList || [])
+            .filter((n) => n && n.fileName)
+            .map((n) => {
+              const fp = (n.folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+              return fp ? `${fp}/${n.fileName!.trim()}` : n.fileName!.trim();
+            })
+        )
+      ).sort();
+      return `F:${normFolders.join("|")}::N:${normFiles.join("|")}`;
+    },
+    []
+  );
+
+  const recordHandledWorkspaceStructure = useCallback(
+    (
+      noteList: Array<{ folderPath?: string; fileName?: string; title?: string; fileType?: string; id?: string }>,
+      folderList: string[]
+    ) => {
+      lastSyncedStructureSignatureRef.current = computeWorkspaceStructureSignature(noteList, folderList);
+    },
+    [computeWorkspaceStructureSignature]
+  );
+
+  useEffect(() => {
+    setWorkspaceSnapshotProvider(() => ({
+      notes: notesRef.current,
+      folderPaths: openedFolderPathsRef.current,
+      isAutoSyncEnabled: storageModeRef.current === "gdrive",
+      isWorkspaceReady: !isWorkspaceLoadingRef.current,
+      onNotesUpdated: (updatedNotes) => {
+        for (const updated of updatedNotes) {
+          if (updated.driveFileId || updated.driveSyncedAt) {
+            updateNote(updated.id, {
+              driveFileId: updated.driveFileId,
+              driveSyncedAt: updated.driveSyncedAt,
+            });
+          }
+        }
+      },
+    }));
+    return () => {
+      setWorkspaceSnapshotProvider(null);
+    };
+  }, [setWorkspaceSnapshotProvider, updateNote]);
 
   useEffect(() => {
     const folderName = openedFolderName || "Luno Notes";
@@ -1245,14 +1344,20 @@ export default function Index() {
   }, []);
 
   const handleConfirmSetPin = useCallback(async (noteId: string, pin: string) => {
+    const flushDetail: { noteId: string; skipDiskSave: boolean; flushedContent?: string } = {
+      noteId,
+      skipDiskSave: true,
+    };
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId } }));
+      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: flushDetail }));
     }
     const target = notesRef.current.find((n) => n.id === noteId);
     if (!target) return;
 
+    const plainContent = flushDetail.flushedContent ?? target.content ?? "";
+
     // Encrypt current content
-    const encrypted = await encryptNoteContent(target.content || "", pin);
+    const encrypted = await encryptNoteContent(plainContent, pin);
     unlockedSessionPinsRef.current.delete(noteId);
 
     // Clear version history so unencrypted versions aren't leaked!
@@ -1299,17 +1404,23 @@ export default function Index() {
   }, [t, updateNote]);
 
   const handleConfirmRemovePin = useCallback(async (noteId: string, pin: string) => {
+    const flushDetail: { noteId: string; skipDiskSave: boolean; flushedContent?: string } = {
+      noteId,
+      skipDiskSave: true,
+    };
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId } }));
+      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: flushDetail }));
     }
     const target = notesRef.current.find((n) => n.id === noteId);
     if (!target) return;
 
-    let decryptedText = target.content;
+    let decryptedText = flushDetail.flushedContent ?? target.content;
     if (isEncryptedNote(target.content)) {
       decryptedText = await decryptNoteContent(target.content, pin);
     } else if (target.encryptedContent && isEncryptedNote(target.encryptedContent)) {
-      decryptedText = await decryptNoteContent(target.encryptedContent, pin);
+      // Verify PIN against ciphertext; preserve any unsaved edits from the unlocked session
+      const verifiedCipherPlain = await decryptNoteContent(target.encryptedContent, pin);
+      decryptedText = target.isDecrypted ? (flushDetail.flushedContent ?? target.content) : verifiedCipherPlain;
     }
 
     unlockedSessionPinsRef.current.delete(noteId);
@@ -1356,17 +1467,22 @@ export default function Index() {
   }, [t, updateNote]);
 
   const handleConfirmChangePin = useCallback(async (noteId: string, currentPin: string, newPin: string) => {
+    const flushDetail: { noteId: string; skipDiskSave: boolean; flushedContent?: string } = {
+      noteId,
+      skipDiskSave: true,
+    };
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId } }));
+      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: flushDetail }));
     }
     const target = notesRef.current.find((n) => n.id === noteId);
     if (!target) return;
 
-    let plainText = target.content;
+    let plainText = flushDetail.flushedContent ?? target.content;
     if (isEncryptedNote(target.content)) {
       plainText = await decryptNoteContent(target.content, currentPin);
     } else if (target.encryptedContent && isEncryptedNote(target.encryptedContent)) {
-      plainText = await decryptNoteContent(target.encryptedContent, currentPin);
+      const verifiedCipherPlain = await decryptNoteContent(target.encryptedContent, currentPin);
+      plainText = target.isDecrypted ? (flushDetail.flushedContent ?? target.content) : verifiedCipherPlain;
     } else {
       const oldEncrypted = await encryptNoteContent(plainText, currentPin);
       await decryptNoteContent(oldEncrypted, currentPin);
@@ -1453,18 +1569,23 @@ export default function Index() {
   }, [updateNote]);
 
   const handleRelockNote = useCallback(async (noteId: string) => {
+    const flushDetail: { noteId: string; skipDiskSave: boolean; flushedContent?: string } = {
+      noteId,
+      skipDiskSave: true,
+    };
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId } }));
+      window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: flushDetail }));
     }
     const target = notesRef.current.find((n) => n.id === noteId);
     const pin = unlockedSessionPinsRef.current.get(noteId);
     unlockedSessionPinsRef.current.delete(noteId);
 
     if (target) {
-      let encrypted = target.content;
-      if (pin && !isEncryptedNote(target.content)) {
+      const latestPlain = flushDetail.flushedContent ?? target.content;
+      let encrypted = latestPlain;
+      if (pin && !isEncryptedNote(latestPlain)) {
         try {
-          encrypted = await encryptNoteContent(target.content, pin);
+          encrypted = await encryptNoteContent(latestPlain, pin);
         } catch { /* ignore */ }
       } else if (target.encryptedContent && isEncryptedNote(target.encryptedContent)) {
         encrypted = target.encryptedContent;
@@ -1475,6 +1596,7 @@ export default function Index() {
         isLocked: true,
         isDecrypted: false,
       });
+      clearNoteEditorHistory(noteId);
 
       // Write encrypted content directly to disk immediately upon relocking!
       const electronAPI = window.electronAPI;
@@ -2048,6 +2170,15 @@ export default function Index() {
 
       await clearAllStoredFileHandles();
       const nextNotes = replaceNotes(nextItems, isNewWorkspace);
+      const nextStructureSig = computeWorkspaceStructureSignature(nextNotes, scannedFolderPaths);
+      if (isNewWorkspace || lastSyncedStructureSignatureRef.current === null) {
+        lastSyncedStructureSignatureRef.current = nextStructureSig;
+      } else if (nextStructureSig !== lastSyncedStructureSignatureRef.current) {
+        lastSyncedStructureSignatureRef.current = nextStructureSig;
+        if (storageModeRef.current === "gdrive" && isGoogleDriveConnected() && !isWorkspaceLoadingRef.current) {
+          scheduleWorkspaceSync(1500);
+        }
+      }
       await Promise.all(
         nextNotes.map((note) => {
           const relPath = note.fileName ? getRelativePath(note.folderPath || "", note.fileName) : "";
@@ -2089,7 +2220,7 @@ export default function Index() {
       }
       return nextNotes;
     },
-    [activeTabId, replaceNotes, scanFolderEntries, openTab, setActiveTabId, removeTabsForDeletedNotes, openTabIds.length, restoreTabsFromSession, settings.reopenTabs, settings.onStartup, resetTabs]
+    [activeTabId, replaceNotes, scanFolderEntries, openTab, setActiveTabId, removeTabsForDeletedNotes, openTabIds.length, restoreTabsFromSession, settings.reopenTabs, settings.onStartup, resetTabs, computeWorkspaceStructureSignature, scheduleWorkspaceSync]
   );
 
   const createNoteInFolder = async (
@@ -2128,9 +2259,18 @@ export default function Index() {
     if (electronAPI?.getSavedWorkspace && electronAPI?.writeFileContent && electronAPI?.readWorkspaceTree) {
       const saved = await electronAPI.getSavedWorkspace();
       if (saved?.folderPath) {
+        let finalFileName = desiredFileName;
+        if (electronAPI.fileExists) {
+          finalFileName = await resolveUniqueFileNameAsync(desiredFileName, async (candidate) => {
+            const candidatePath = normalizedPath
+              ? `${saved.folderPath}/${normalizedPath}/${candidate}`
+              : `${saved.folderPath}/${candidate}`;
+            return Boolean(await electronAPI.fileExists!(candidatePath));
+          });
+        }
         const fullPath = normalizedPath
-          ? `${saved.folderPath}/${normalizedPath}/${desiredFileName}`
-          : `${saved.folderPath}/${desiredFileName}`;
+          ? `${saved.folderPath}/${normalizedPath}/${finalFileName}`
+          : `${saved.folderPath}/${finalFileName}`;
 
         await electronAPI.writeFileContent({ fullPath, content: initialContent });
 
@@ -2144,8 +2284,8 @@ export default function Index() {
             .map((n) => [getRelativePath(n.folderPath || "", n.fileName as string), n] as const)
         );
 
-        const createdRelPath = getRelativePath(normalizedPath, desiredFileName);
-        if (options?.icon && (isCodeOrPlain || isCanvas || contentFormat === "html" || desiredFileName.endsWith(".html") || desiredFileName.endsWith(".htm") || desiredFileName.endsWith(".txt"))) {
+        const createdRelPath = getRelativePath(normalizedPath, finalFileName);
+        if (options?.icon && (isCodeOrPlain || isCanvas || contentFormat === "html" || finalFileName.endsWith(".html") || finalFileName.endsWith(".htm") || finalFileName.endsWith(".txt"))) {
           setFileIcon(createdRelPath, options.icon, options.iconColor);
         }
 
@@ -2159,6 +2299,7 @@ export default function Index() {
         });
 
         const nextNotes = replaceNotes(nextItems);
+        recordHandledWorkspaceStructure(nextNotes, folderPaths);
         const createdNote = nextNotes.find(
           (n) => n.fileName && getRelativePath(n.folderPath || "", n.fileName) === createdRelPath
         );
@@ -2170,6 +2311,17 @@ export default function Index() {
             icon: options?.icon,
             iconColor: options?.iconColor,
           });
+        } else if (createdNote && settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+          queueSync(
+            createdNote,
+            (syncedNote) => {
+              updateNote(syncedNote.id, {
+                driveFileId: syncedNote.driveFileId,
+                driveSyncedAt: syncedNote.driveSyncedAt,
+              });
+            },
+            300
+          );
         }
         newlyCreatedNoteIdRef.current = targetId;
         openTab(targetId);
@@ -2181,7 +2333,7 @@ export default function Index() {
             newlyCreatedNoteIdRef.current = null;
           }
         }, 150);
-        return createdNote ?? ({ id: targetId, fileName: desiredFileName, folderPath: normalizedPath } as any);
+        return createdNote ?? ({ id: targetId, fileName: finalFileName, folderPath: normalizedPath } as any);
       }
     }
 
@@ -2190,7 +2342,7 @@ export default function Index() {
       const note = createNote(normalizedPath || undefined);
       clearNoteVersionHistory(note.id, desiredFileName);
       unmarkNoteAsDeleted(note.id);
-      updateNote(note.id, {
+      const createdPatch = {
         fileName: desiredFileName,
         title: initialTitle,
         content: initialContent,
@@ -2198,7 +2350,20 @@ export default function Index() {
         contentFormat,
         icon: options?.icon,
         iconColor: options?.iconColor,
-      });
+      };
+      updateNote(note.id, createdPatch);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        queueSync(
+          { ...note, ...createdPatch },
+          (syncedNote) => {
+            updateNote(syncedNote.id, {
+              driveFileId: syncedNote.driveFileId,
+              driveSyncedAt: syncedNote.driveSyncedAt,
+            });
+          },
+          300
+        );
+      }
       openTab(note.id);
       return note;
     }
@@ -2243,7 +2408,7 @@ export default function Index() {
       const note = createNote(normalizedPath || undefined);
       clearNoteVersionHistory(note.id, relPath, openedRootDirHandle);
       unmarkNoteAsDeleted(note.id);
-      updateNote(note.id, {
+      const createdWebPatch = {
         fileName,
         title: fileTitle,
         content: fileContent,
@@ -2251,12 +2416,25 @@ export default function Index() {
         contentFormat,
         icon: options?.icon,
         iconColor: options?.iconColor,
-      });
+      };
+      updateNote(note.id, createdWebPatch);
+      recordHandledWorkspaceStructure([...notesRef.current, { ...note, ...createdWebPatch }], openedFolderPathsRef.current);
       if (options?.icon || options?.iconColor) {
         handleUpdateNote(note.id, {
           icon: options?.icon,
           iconColor: options?.iconColor,
         });
+      } else if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        queueSync(
+          { ...note, ...createdWebPatch },
+          (syncedNote) => {
+            updateNote(syncedNote.id, {
+              driveFileId: syncedNote.driveFileId,
+              driveSyncedAt: syncedNote.driveSyncedAt,
+            });
+          },
+          300
+        );
       }
       openTab(note.id);
       await setStoredFileHandle(note.id, fileHandle);
@@ -2266,7 +2444,7 @@ export default function Index() {
       const note = createNote(normalizedPath || undefined);
       clearNoteVersionHistory(note.id, desiredFileName);
       unmarkNoteAsDeleted(note.id);
-      updateNote(note.id, {
+      const createdPatch = {
         fileName: desiredFileName,
         title: initialTitle,
         content: initialContent,
@@ -2274,7 +2452,20 @@ export default function Index() {
         contentFormat,
         icon: options?.icon,
         iconColor: options?.iconColor,
-      });
+      };
+      updateNote(note.id, createdPatch);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        queueSync(
+          { ...note, ...createdPatch },
+          (syncedNote) => {
+            updateNote(syncedNote.id, {
+              driveFileId: syncedNote.driveFileId,
+              driveSyncedAt: syncedNote.driveSyncedAt,
+            });
+          },
+          300
+        );
+      }
       openTab(note.id);
       return note;
     }
@@ -2325,7 +2516,11 @@ export default function Index() {
           return mapTreeEntryToItem(e, existing);
         });
 
-        replaceNotes(nextItems);
+        const nextNotes = replaceNotes(nextItems);
+        recordHandledWorkspaceStructure(nextNotes, folderPaths);
+        if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+          void createDriveFolder(newFolderPath);
+        }
         return;
       }
     }
@@ -2356,6 +2551,10 @@ export default function Index() {
         }
       }
 
+      recordHandledWorkspaceStructure(notesRef.current, [...openedFolderPathsRef.current, newFolderPath]);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void createDriveFolder(newFolderPath);
+      }
       await syncFolderFromDisk(openedRootDirHandle);
     } catch (error) {
       console.error("Create folder failed", error);
@@ -2380,9 +2579,7 @@ export default function Index() {
     activeRenameLocksRef.current.add(currentNote.id);
     const oldRelPath = getRelativePath(currentNote.folderPath || "", currentNote.fileName);
     const tentativeSafeName = proposed.replace(/[\\/:*?"<>|]/g, "_") || currentNote.fileName;
-    const tentativeNewRelPath = getRelativePath(currentNote.folderPath || "", tentativeSafeName);
     inFlightRenamesRef.current.set(oldRelPath, currentNote.id);
-    inFlightRenamesRef.current.set(tentativeNewRelPath, currentNote.id);
     trackDeletedRelativePath(oldRelPath);
 
     const flushQueuedRenameIfAny = () => {
@@ -2401,7 +2598,28 @@ export default function Index() {
       try {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
-          const safeName = tentativeSafeName;
+          const existingNamesInFolder = getExistingFileNamesInFolder(
+            currentNote.folderPath || "",
+            notesRef.current,
+            currentNote.id
+          );
+          const isCaseOnlyForCurrent = (candidate: string) =>
+            candidate.toLowerCase() === currentNote.fileName!.toLowerCase();
+          const safeName = await resolveUniqueFileNameAsync(tentativeSafeName, async (candidate) => {
+            if (existingNamesInFolder.has(candidate.toLowerCase())) return true;
+            if (isCaseOnlyForCurrent(candidate)) return false;
+            if (electronAPI.fileExists) {
+              const candidateFullPath = currentNote.folderPath
+                ? `${saved.folderPath}/${currentNote.folderPath}/${candidate}`
+                : `${saved.folderPath}/${candidate}`;
+              return Boolean(await electronAPI.fileExists(candidateFullPath));
+            }
+            return false;
+          });
+          if (safeName === currentNote.fileName) {
+            clearDeletedRelativePath(oldRelPath);
+            return;
+          }
           const newRelPath = getRelativePath(currentNote.folderPath || "", safeName);
           inFlightRenamesRef.current.set(newRelPath, currentNote.id);
           const oldFullPath = currentNote.folderPath
@@ -2434,8 +2652,12 @@ export default function Index() {
             );
 
             const isGdrive = settings.storageMode === "gdrive" && isGoogleDriveConnected();
-            if (isGdrive && currentNote.driveFileId) {
-              void renameDriveNote(currentNote, safeName);
+            if (isGdrive) {
+              void renameDriveNote(currentNote, safeName, currentNote.fileName).then((driveId) => {
+                if (driveId && driveId !== currentNote.driveFileId) {
+                  updateNote(currentNote.id, { driveFileId: driveId });
+                }
+              });
             }
 
             if (settings.fileIcons?.[oldRelPath]) {
@@ -2464,12 +2686,25 @@ export default function Index() {
               );
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (safeName !== tentativeSafeName) {
+              toast({
+                title: t("sidebar.fileNameExistsTitle"),
+                description: t("sidebar.fileRenamedToAvoidOverwrite", {
+                  original: tentativeSafeName,
+                  renamed: safeName,
+                }),
+                duration: 4000,
+              });
+            }
             return;
           }
+          clearDeletedRelativePath(oldRelPath);
         }
       } catch (error) {
         console.error("Electron rename file failed", error);
+        clearDeletedRelativePath(oldRelPath);
       } finally {
         activeRenameLocksRef.current.delete(currentNote.id);
         flushQueuedRenameIfAny();
@@ -2486,7 +2721,8 @@ export default function Index() {
       if (!sourceDir) return;
 
       const safeName = tentativeSafeName;
-      const finalName = await resolveUniqueFileName(sourceDir, safeName);
+      const isCaseOnlyRename = safeName.toLowerCase() === currentNote.fileName.toLowerCase();
+      const finalName = isCaseOnlyRename ? safeName : await resolveUniqueFileName(sourceDir, safeName);
       const newRelPath = getRelativePath(currentNote.folderPath || "", finalName);
       inFlightRenamesRef.current.set(newRelPath, currentNote.id);
       clearDeletedRelativePath(newRelPath);
@@ -2508,11 +2744,26 @@ export default function Index() {
       updateNote(currentNote.id, { fileName: finalName, title: extractBaseTitleFromFileName(finalName) });
       void renameNoteVersionHistory(oldRelPath, newRelPath, currentNote.id, openedRootDirHandle);
 
-      if (settings.storageMode === "gdrive" && isGoogleDriveConnected() && currentNote.driveFileId) {
-        void renameDriveNote(currentNote, finalName);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void renameDriveNote(currentNote, finalName, currentNote.fileName).then((driveId) => {
+          if (driveId && driveId !== currentNote.driveFileId) {
+            updateNote(currentNote.id, { driveFileId: driveId });
+          }
+        });
       }
 
+      recordHandledWorkspaceStructure(notesRef.current, openedFolderPathsRef.current);
       await syncFolderFromDisk(openedRootDirHandle, newRelPath);
+      if (finalName !== safeName) {
+        toast({
+          title: t("sidebar.fileNameExistsTitle"),
+          description: t("sidebar.fileRenamedToAvoidOverwrite", {
+            original: safeName,
+            renamed: finalName,
+          }),
+          duration: 4000,
+        });
+      }
     } catch (error) {
       console.error("Rename file failed", error);
       clearDeletedRelativePath(oldRelPath);
@@ -2545,7 +2796,24 @@ export default function Index() {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
           const parentPath = segments.slice(0, -1).join("/");
-          const safeName = proposed.replace(/[\\/:*?"<>|]/g, "_") || currentName;
+          const rawSafeName = proposed.replace(/[\\/:*?"<>|]/g, "_") || currentName;
+          const existingFolderLower = new Set(
+            openedFolderPaths
+              .filter((p) => p.toLowerCase() !== folderPath.toLowerCase())
+              .map((p) => p.toLowerCase())
+          );
+          const safeName = await resolveUniqueFolderNameAsync(rawSafeName, async (candidate) => {
+            const candidateRel = parentPath ? `${parentPath}/${candidate}` : candidate;
+            if (existingFolderLower.has(candidateRel.toLowerCase())) return true;
+            if (candidate.toLowerCase() === currentName.toLowerCase()) return false;
+            if (electronAPI.fileExists) {
+              const candidateFullPath = parentPath
+                ? `${saved.folderPath}/${parentPath}/${candidate}`
+                : `${saved.folderPath}/${candidate}`;
+              return Boolean(await electronAPI.fileExists(candidateFullPath));
+            }
+            return false;
+          });
           const oldFullPath = `${saved.folderPath}/${folderPath}`;
           const newFullPath = parentPath
             ? `${saved.folderPath}/${parentPath}/${safeName}`
@@ -2576,12 +2844,30 @@ export default function Index() {
             );
 
             const nextItems = entries.map((e: any) => {
-              const relPath = e.relativePath;
-              const existing = existingByPath.get(relPath);
+              const relPath = (e.relativePath || "").replace(/\\/g, "/");
+              let existing = existingByPath.get(relPath);
+              if (!existing && (relPath === renamedPath || relPath.startsWith(`${renamedPath}/`))) {
+                const oldMappedPath = `${folderPath}${relPath.slice(renamedPath.length)}`;
+                existing = existingByPath.get(oldMappedPath);
+              }
               return mapTreeEntryToItem(e, existing);
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              void renameDriveFolder(folderPath, safeName);
+            }
+            if (safeName !== rawSafeName) {
+              toast({
+                title: t("sidebar.folderNameExistsTitle"),
+                description: t("sidebar.folderRenamedToAvoidOverwrite", {
+                  original: rawSafeName,
+                  renamed: safeName,
+                }),
+                duration: 4000,
+              });
+            }
             return;
           }
         }
@@ -2623,6 +2909,23 @@ export default function Index() {
         updateNote(n.id, { folderPath: updatedPath });
       });
 
+      const updatedWebFolders = openedFolderPathsRef.current.map((p) =>
+        p === folderPath || p.startsWith(`${folderPath}/`)
+          ? `${renamedPath}${p.slice(folderPath.length)}`
+          : p
+      );
+      const updatedWebNotes = notesRef.current.map((n) => {
+        if (n.folderPath === folderPath || n.folderPath?.startsWith(`${folderPath}/`)) {
+          const suffix = (n.folderPath || "").slice(folderPath.length);
+          return { ...n, folderPath: `${renamedPath}${suffix}`.replace(/^\/+/, "") };
+        }
+        return n;
+      });
+      recordHandledWorkspaceStructure(updatedWebNotes, updatedWebFolders);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void renameDriveFolder(folderPath, newFolderName);
+      }
+
       await syncFolderFromDisk(openedRootDirHandle);
     } catch (error) {
       console.error("Rename folder failed", error);
@@ -2660,7 +2963,11 @@ export default function Index() {
               return mapTreeEntryToItem(e, existing);
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              scheduleWorkspaceSync(600);
+            }
             return;
           }
         }
@@ -2722,7 +3029,11 @@ export default function Index() {
             return mapTreeEntryToItem(e, existing);
           });
 
-          replaceNotes(nextItems);
+          const nextNotes = replaceNotes(nextItems);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths);
+          if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            scheduleWorkspaceSync(600);
+          }
           return;
         }
       } catch (error) {
@@ -2823,7 +3134,11 @@ export default function Index() {
               return mapTreeEntryToItem(e, existing);
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              scheduleWorkspaceSync(600);
+            }
             return;
           }
         }
@@ -2964,7 +3279,11 @@ export default function Index() {
             return mapTreeEntryToItem(e, existing);
           });
 
-          replaceNotes(nextItems);
+          const nextNotes = replaceNotes(nextItems);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths);
+          if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            scheduleWorkspaceSync(600);
+          }
           toast({
             title: t("sidebar.pasteAction"),
             description: targetFolderPath ? `Pasted into '${targetFolderPath}'` : "Pasted into workspace",
@@ -3068,16 +3387,31 @@ export default function Index() {
       try {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
+          const existingInTarget = getExistingFileNamesInFolder(
+            targetFolderPath,
+            notesRef.current,
+            note.id
+          );
+          const targetName = await resolveUniqueFileNameAsync(note.fileName, async (candidate) => {
+            if (existingInTarget.has(candidate.toLowerCase())) return true;
+            if (electronAPI.fileExists) {
+              const candidateFullPath = targetFolderPath
+                ? `${saved.folderPath}/${targetFolderPath}/${candidate}`
+                : `${saved.folderPath}/${candidate}`;
+              return Boolean(await electronAPI.fileExists(candidateFullPath));
+            }
+            return false;
+          });
           const oldFullPath = sourcePath
             ? `${saved.folderPath}/${sourcePath}/${note.fileName}`
             : `${saved.folderPath}/${note.fileName}`;
           const newFullPath = targetFolderPath
-            ? `${saved.folderPath}/${targetFolderPath}/${note.fileName}`
-            : `${saved.folderPath}/${note.fileName}`;
+            ? `${saved.folderPath}/${targetFolderPath}/${targetName}`
+            : `${saved.folderPath}/${targetName}`;
 
           const ok = await electronAPI.renameFileOrFolder({ oldFullPath, newFullPath });
           if (ok) {
-            const newRelPath = getRelativePath(targetFolderPath, note.fileName);
+            const newRelPath = getRelativePath(targetFolderPath, targetName);
             void renameNoteVersionHistory(oldRelPath, newRelPath, note.id, null);
             const { entries, folderPaths } = await electronAPI.readWorkspaceTree(saved.folderPath);
             setOpenedFolderPaths(folderPaths);
@@ -3092,13 +3426,43 @@ export default function Index() {
             const nextItems = entries.map((e: any) => {
               const relPath = e.relativePath;
               const existing = existingByPath.get(relPath);
-              const isMoved = relPath === (targetFolderPath ? `${targetFolderPath}/${note.fileName}` : note.fileName);
-              return mapTreeEntryToItem(e, existing, isMoved ? note.id : undefined);
+              const isMoved = relPath === (targetFolderPath ? `${targetFolderPath}/${targetName}` : targetName);
+              return mapTreeEntryToItem(
+                e,
+                existing,
+                isMoved ? note.id : undefined,
+                isMoved ? note.driveFileId : undefined
+              );
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              void moveDriveNote({
+                note,
+                oldFolderPath: sourcePath,
+                oldFileName: note.fileName,
+                newFolderPath: targetFolderPath,
+                newFileName: targetName,
+              }).then((driveId) => {
+                if (driveId && driveId !== note.driveFileId) {
+                  updateNote(note.id, { driveFileId: driveId });
+                }
+              });
+            }
+            if (targetName !== note.fileName) {
+              toast({
+                title: t("sidebar.fileNameExistsTitle"),
+                description: t("sidebar.fileRenamedToAvoidOverwrite", {
+                  original: note.fileName,
+                  renamed: targetName,
+                }),
+                duration: 4000,
+              });
+            }
             return;
           }
+          clearDeletedRelativePath(oldRelPath);
         }
       } catch (error) {
         console.error("Electron move file failed", error);
@@ -3127,6 +3491,23 @@ export default function Index() {
       void renameNoteVersionHistory(oldRelPath, newRelPath, note.id, openedRootDirHandle);
 
       await sourceDir.removeEntry(note.fileName);
+      const updatedWebNotes = notesRef.current.map((n) =>
+        n.id === note.id ? { ...n, folderPath: targetFolderPath, fileName: targetName } : n
+      );
+      recordHandledWorkspaceStructure(updatedWebNotes, openedFolderPathsRef.current);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void moveDriveNote({
+          note,
+          oldFolderPath: sourcePath,
+          oldFileName: note.fileName,
+          newFolderPath: targetFolderPath,
+          newFileName: targetName,
+        }).then((driveId) => {
+          if (driveId && driveId !== note.driveFileId) {
+            updateNote(note.id, { driveFileId: driveId });
+          }
+        });
+      }
       await syncFolderFromDisk(openedRootDirHandle, newRelPath);
     } catch (error) {
       console.error("Move file failed", error);
@@ -3150,28 +3531,43 @@ export default function Index() {
       try {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
-          const movedIds = new Set<string>();
+          const movedNameById = new Map<string, string>();
+          const existingInTarget = getExistingFileNamesInFolder(targetFolderPath, notesRef.current);
           for (const note of validNotes) {
             const sourcePath = note.folderPath || "";
             const oldRelPath = getRelativePath(sourcePath, note.fileName!);
             trackDeletedRelativePath(oldRelPath);
 
+            const targetName = await resolveUniqueFileNameAsync(note.fileName!, async (candidate) => {
+              if (existingInTarget.has(candidate.toLowerCase())) return true;
+              if (electronAPI.fileExists) {
+                const candidateFullPath = targetFolderPath
+                  ? `${saved.folderPath}/${targetFolderPath}/${candidate}`
+                  : `${saved.folderPath}/${candidate}`;
+                return Boolean(await electronAPI.fileExists(candidateFullPath));
+              }
+              return false;
+            });
+
             const oldFullPath = sourcePath
               ? `${saved.folderPath}/${sourcePath}/${note.fileName}`
               : `${saved.folderPath}/${note.fileName}`;
             const newFullPath = targetFolderPath
-              ? `${saved.folderPath}/${targetFolderPath}/${note.fileName}`
-              : `${saved.folderPath}/${note.fileName}`;
+              ? `${saved.folderPath}/${targetFolderPath}/${targetName}`
+              : `${saved.folderPath}/${targetName}`;
 
             const ok = await electronAPI.renameFileOrFolder({ oldFullPath, newFullPath });
             if (ok) {
-              movedIds.add(note.id);
-              const newRelPath = getRelativePath(targetFolderPath, note.fileName!);
+              existingInTarget.add(targetName.toLowerCase());
+              movedNameById.set(note.id, targetName);
+              const newRelPath = getRelativePath(targetFolderPath, targetName);
               void renameNoteVersionHistory(oldRelPath, newRelPath, note.id, null);
+            } else {
+              clearDeletedRelativePath(oldRelPath);
             }
           }
 
-          if (movedIds.size > 0) {
+          if (movedNameById.size > 0) {
             const { entries, folderPaths } = await electronAPI.readWorkspaceTree(saved.folderPath);
             setOpenedFolderPaths(folderPaths);
 
@@ -3185,18 +3581,36 @@ export default function Index() {
             const nextItems = entries.map((e: any) => {
               const relPath = e.relativePath;
               const existing = existingByPath.get(relPath);
-              const movedNote = validNotes.find(
-                (vn) =>
-                  movedIds.has(vn.id) &&
-                  relPath === (targetFolderPath ? `${targetFolderPath}/${vn.fileName}` : vn.fileName)
+              const movedNote = validNotes.find((vn) => {
+                const resolvedName = movedNameById.get(vn.id);
+                if (!resolvedName) return false;
+                return relPath === (targetFolderPath ? `${targetFolderPath}/${resolvedName}` : resolvedName);
+              });
+              return mapTreeEntryToItem(
+                e,
+                existing,
+                movedNote ? movedNote.id : undefined,
+                movedNote ? movedNote.driveFileId : undefined
               );
-              return mapTreeEntryToItem(e, existing, movedNote ? movedNote.id : undefined);
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              const movePayload = validNotes
+                .filter((vn) => movedNameById.has(vn.id))
+                .map((vn) => ({
+                  note: vn,
+                  oldFolderPath: vn.folderPath || "",
+                  oldFileName: vn.fileName!,
+                  newFolderPath: targetFolderPath,
+                  newFileName: movedNameById.get(vn.id)!,
+                }));
+              void moveDriveNotes(movePayload);
+            }
             toast({
               title: t("sidebar.filesMovedTitle"),
-              description: t("sidebar.filesMoved", { count: movedIds.size }),
+              description: t("sidebar.filesMoved", { count: movedNameById.size }),
               duration: 2500,
             });
             return;
@@ -3213,6 +3627,13 @@ export default function Index() {
         if (!targetDir) return;
 
         let movedCount = 0;
+        const movedWebDriveItems: Array<{
+          note: Note;
+          oldFolderPath: string;
+          oldFileName: string;
+          newFolderPath: string;
+          newFileName: string;
+        }> = [];
         for (const note of validNotes) {
           const sourcePath = note.folderPath || "";
           const oldRelPath = getRelativePath(sourcePath, note.fileName!);
@@ -3236,10 +3657,26 @@ export default function Index() {
           void renameNoteVersionHistory(oldRelPath, newRelPath, note.id, openedRootDirHandle);
 
           await sourceDir.removeEntry(note.fileName!);
+          movedWebDriveItems.push({
+            note,
+            oldFolderPath: sourcePath,
+            oldFileName: note.fileName!,
+            newFolderPath: targetFolderPath,
+            newFileName: targetName,
+          });
           movedCount++;
         }
 
         if (movedCount > 0) {
+          const movedMap = new Map(movedWebDriveItems.map((m) => [m.note.id, m] as const));
+          const updatedWebNotes = notesRef.current.map((n) => {
+            const moved = movedMap.get(n.id);
+            return moved ? { ...n, folderPath: moved.newFolderPath, fileName: moved.newFileName } : n;
+          });
+          recordHandledWorkspaceStructure(updatedWebNotes, openedFolderPathsRef.current);
+          if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            void moveDriveNotes(movedWebDriveItems);
+          }
           await syncFolderFromDisk(openedRootDirHandle);
           toast({
             title: t("sidebar.filesMovedTitle"),
@@ -3260,6 +3697,17 @@ export default function Index() {
       count++;
     }
     if (count > 0) {
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void moveDriveNotes(
+          validNotes.map((note) => ({
+            note,
+            oldFolderPath: note.folderPath || "",
+            oldFileName: note.fileName!,
+            newFolderPath: targetFolderPath,
+            newFileName: note.fileName!,
+          }))
+        );
+      }
       toast({
         title: t("sidebar.filesMovedTitle"),
         description: t("sidebar.filesMoved", { count }),
@@ -3293,14 +3741,29 @@ export default function Index() {
       try {
         const saved = await electronAPI.getSavedWorkspace();
         if (saved?.folderPath) {
+          const existingFolderLower = new Set(openedFolderPaths.map((p) => p.toLowerCase()));
+          const targetFolderName = await resolveUniqueFolderNameAsync(folderName, async (candidate) => {
+            const candidateRel = targetFolderPath ? `${targetFolderPath}/${candidate}` : candidate;
+            if (existingFolderLower.has(candidateRel.toLowerCase())) return true;
+            if (electronAPI.fileExists) {
+              const candidateFullPath = targetFolderPath
+                ? `${saved.folderPath}/${targetFolderPath}/${candidate}`
+                : `${saved.folderPath}/${candidate}`;
+              return Boolean(await electronAPI.fileExists(candidateFullPath));
+            }
+            return false;
+          });
+          const resolvedNewFolderPath = targetFolderPath
+            ? `${targetFolderPath}/${targetFolderName}`
+            : targetFolderName;
           const oldFullPath = `${saved.folderPath}/${sourceFolderPath}`;
           const newFullPath = targetFolderPath
-            ? `${saved.folderPath}/${targetFolderPath}/${folderName}`
-            : `${saved.folderPath}/${folderName}`;
+            ? `${saved.folderPath}/${targetFolderPath}/${targetFolderName}`
+            : `${saved.folderPath}/${targetFolderName}`;
 
           const ok = await electronAPI.renameFileOrFolder({ oldFullPath, newFullPath });
           if (ok) {
-            moveFolderIcons(sourceFolderPath, newFolderPath);
+            moveFolderIcons(sourceFolderPath, resolvedNewFolderPath);
             const { entries, folderPaths } = await electronAPI.readWorkspaceTree(saved.folderPath);
             setOpenedFolderPaths(folderPaths);
 
@@ -3312,12 +3775,23 @@ export default function Index() {
             );
 
             const nextItems = entries.map((e: any) => {
-              const relPath = e.relativePath;
-              const existing = existingByPath.get(relPath);
+              const relPath = (e.relativePath || "").replace(/\\/g, "/");
+              let existing = existingByPath.get(relPath);
+              if (
+                !existing &&
+                (relPath === resolvedNewFolderPath || relPath.startsWith(`${resolvedNewFolderPath}/`))
+              ) {
+                const oldMappedPath = `${sourceFolderPath}${relPath.slice(resolvedNewFolderPath.length)}`;
+                existing = existingByPath.get(oldMappedPath);
+              }
               return mapTreeEntryToItem(e, existing);
             });
 
-            replaceNotes(nextItems);
+            const nextNotes = replaceNotes(nextItems);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
+            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+              void moveDriveFolder(sourceFolderPath, targetFolderPath, targetFolderName);
+            }
             return;
           }
         }
@@ -3342,9 +3816,28 @@ export default function Index() {
       const targetDir = await getDirectoryHandleByPath(targetFolderPath);
       if (!targetDir) return;
 
-      await copyDirectoryRecursive(sourceDir, targetDir, sourceName);
+      const movedWebFolderName = await copyDirectoryRecursive(sourceDir, targetDir, sourceName);
       await sourceParentDir.removeEntry(sourceName, { recursive: true });
-      moveFolderIcons(sourceFolderPath, newFolderPath);
+      const resolvedWebNewFolderPath = targetFolderPath
+        ? `${targetFolderPath}/${movedWebFolderName}`
+        : movedWebFolderName;
+      moveFolderIcons(sourceFolderPath, resolvedWebNewFolderPath);
+      const updatedWebFolders = openedFolderPathsRef.current.map((p) =>
+        p === sourceFolderPath || p.startsWith(`${sourceFolderPath}/`)
+          ? `${resolvedWebNewFolderPath}${p.slice(sourceFolderPath.length)}`
+          : p
+      );
+      const updatedWebNotes = notesRef.current.map((n) => {
+        if (n.folderPath === sourceFolderPath || n.folderPath?.startsWith(`${sourceFolderPath}/`)) {
+          const suffix = (n.folderPath || "").slice(sourceFolderPath.length);
+          return { ...n, folderPath: `${resolvedWebNewFolderPath}${suffix}`.replace(/^\/+/, "") };
+        }
+        return n;
+      });
+      recordHandledWorkspaceStructure(updatedWebNotes, updatedWebFolders);
+      if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+        void moveDriveFolder(sourceFolderPath, targetFolderPath, movedWebFolderName);
+      }
       await syncFolderFromDisk(openedRootDirHandle);
     } catch (error) {
       console.error("Move folder failed", error);
@@ -3423,8 +3916,17 @@ export default function Index() {
             return mapTreeEntryToItem(e, existing);
           });
 
-          replaceNotes(nextItems);
+          const nextNotes = replaceNotes(nextItems);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths);
           removeTabsForDeletedNotes(new Set(nextItems.map((n) => n.id)));
+          if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            void trashDriveNote({
+              driveFileId: targetNote.driveFileId,
+              noteId: targetNote.id,
+              folderPath: targetNote.folderPath,
+              fileName: targetNote.fileName,
+            });
+          }
 
           const deletedFileName = targetNote.fileName || targetNote.title || t("editor.untitled");
           toast({
@@ -3455,6 +3957,13 @@ export default function Index() {
     if (targetNotes.length === 0) return;
 
     const count = targetNotes.length;
+    const shouldTrashOnDrive = settings.storageMode === "gdrive" && isGoogleDriveConnected();
+    const driveTrashTargets = targetNotes.map((n) => ({
+      driveFileId: n.driveFileId,
+      noteId: n.id,
+      folderPath: n.folderPath,
+      fileName: n.fileName,
+    }));
     const electronAPI = window.electronAPI;
     if (electronAPI?.getSavedWorkspace && electronAPI?.deleteFileOrFolder && electronAPI?.readWorkspaceTree) {
       try {
@@ -3527,8 +4036,12 @@ export default function Index() {
             return mapTreeEntryToItem(e, existing);
           });
 
-          replaceNotes(nextItems);
+          const nextNotes = replaceNotes(nextItems);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths);
           removeTabsForDeletedNotes(new Set(nextItems.map((n) => n.id)));
+          if (shouldTrashOnDrive) {
+            void trashDriveNotes(driveTrashTargets);
+          }
           toast({
             title: t("trash.title"),
             description: t("trash.movedBatchToTrash", { count }),
@@ -3546,6 +4059,14 @@ export default function Index() {
     }
 
     if (openedRootDirHandle) {
+      if (shouldTrashOnDrive) {
+        void trashDriveNotes(driveTrashTargets);
+      }
+      const deletedIdsSet = new Set(targetNotes.map((n) => n.id));
+      recordHandledWorkspaceStructure(
+        notesRef.current.filter((n) => !deletedIdsSet.has(n.id)),
+        openedFolderPathsRef.current
+      );
       void (async () => {
         const notesToTrash: Note[] = [];
         const relPaths = new Set<string>();
@@ -3624,6 +4145,9 @@ export default function Index() {
       closeTab(n.id, notes.map((item) => item.id));
       deleteNote(n.id);
     });
+    if (shouldTrashOnDrive) {
+      void trashDriveNotes(driveTrashTargets);
+    }
     moveToTrash(targetNotes);
 
     toast({
@@ -3706,6 +4230,9 @@ export default function Index() {
       moveToTrash(notesToTrash);
     }
 
+    const shouldTrashFolderOnDrive = settings.storageMode === "gdrive" && isGoogleDriveConnected();
+    const noteIdsInDeletedFolder = notesInFolder.map((n) => n.id);
+
     if (electronAPI?.getSavedWorkspace && electronAPI?.deleteFileOrFolder && electronAPI?.readWorkspaceTree) {
       try {
         if (saved?.folderPath) {
@@ -3730,8 +4257,12 @@ export default function Index() {
             return mapTreeEntryToItem(e, existing);
           });
 
-          replaceNotes(nextItems);
+          const nextNotes = replaceNotes(nextItems);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths);
           removeTabsForDeletedNotes(new Set(nextItems.map((n) => n.id)));
+          if (shouldTrashFolderOnDrive) {
+            void trashDriveFolder(folderPath, noteIdsInDeletedFolder);
+          }
           toast({
             title: t("trash.title"),
             description: notesToTrash.length > 0
@@ -3750,7 +4281,18 @@ export default function Index() {
       }
     }
 
+    if (shouldTrashFolderOnDrive) {
+      void trashDriveFolder(folderPath, noteIdsInDeletedFolder);
+    }
+
     if (openedRootDirHandle) {
+      const remainingFolders = openedFolderPathsRef.current.filter(
+        (p) => p !== folderPath && !p.startsWith(`${folderPath}/`)
+      );
+      const remainingNotes = notesRef.current.filter(
+        (n) => n.folderPath !== folderPath && !n.folderPath?.startsWith(`${folderPath}/`)
+      );
+      recordHandledWorkspaceStructure(remainingNotes, remainingFolders);
       try {
         const segments = folderPath.split("/").filter(Boolean);
         if (segments.length > 0) {
@@ -3922,6 +4464,7 @@ export default function Index() {
           const nextItems = (entries || []).map((e: any) => mapTreeEntryToItem(e));
 
           const nextNotes = replaceNotes(nextItems, true);
+          recordHandledWorkspaceStructure(nextNotes, folderPaths || []);
           resetTabs(true);
 
           if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
@@ -4034,6 +4577,7 @@ export default function Index() {
             const nextItems = (tree?.entries || []).map((e: any) => mapTreeEntryToItem(e));
 
             const nextNotes = replaceNotes(nextItems, true);
+            recordHandledWorkspaceStructure(nextNotes, tree?.folderPaths || []);
             resetTabs(true);
 
             // Automatically open Welcome note if created
@@ -4085,6 +4629,7 @@ export default function Index() {
       setOpenedFolderName(null);
       setRootFolderName("Luno Notes");
       setOpenedFolderPaths([]);
+      lastSyncedStructureSignatureRef.current = null;
       resetTabs(true);
       replaceNotes([], true);
       setIsWorkspaceLoading(false);
@@ -4114,8 +4659,12 @@ export default function Index() {
         setElectronWorkspacePath(null);
         await setStoredDirectoryHandle(null);
 
-        await importDriveNotes([], (imported) => {
+        await importDriveNotes([], (imported, importedFolderPaths) => {
           const nextNotes = replaceNotes(imported, true);
+          if (importedFolderPaths) {
+            setOpenedFolderPaths(importedFolderPaths);
+          }
+          recordHandledWorkspaceStructure(nextNotes, importedFolderPaths || []);
           resetTabs();
           if (nextNotes.length === 1) {
             const welcomeNote = nextNotes.find(
@@ -4193,8 +4742,12 @@ export default function Index() {
       resetTabs();
       replaceNotes([], true);
 
-      await importDriveNotes([], (imported) => {
+      await importDriveNotes([], (imported, importedFolderPaths) => {
         const nextNotes = replaceNotes(imported, true);
+        if (importedFolderPaths) {
+          setOpenedFolderPaths(importedFolderPaths);
+        }
+        recordHandledWorkspaceStructure(nextNotes, importedFolderPaths || []);
         resetTabs();
       });
 
@@ -4287,6 +4840,7 @@ export default function Index() {
             const nextItems = entries.map((e: any) => mapTreeEntryToItem(e));
 
             const nextNotes = replaceNotes(nextItems, true);
+            recordHandledWorkspaceStructure(nextNotes, folderPaths);
             restoreTabsFromSession(nextNotes, settings.reopenTabs, settings.onStartup, undefined, isFirstTimeOnVersionRef.current);
             isFirstTimeOnVersionRef.current = false;
             void loadCustomFonts();
@@ -4349,7 +4903,7 @@ export default function Index() {
                 if (token) {
                   triggerSync(notesRef.current, (updated) => {
                     replaceNotes(updated);
-                  });
+                  }, openedFolderPathsRef.current);
                 }
               })();
             }
@@ -4371,9 +4925,13 @@ export default function Index() {
           replaceNotes([], true);
 
           try {
-            await importDriveNotes([], (imported) => {
+            await importDriveNotes([], (imported, importedFolderPaths) => {
               if (active) {
                 const nextNotes = replaceNotes(imported, true);
+                if (importedFolderPaths) {
+                  setOpenedFolderPaths(importedFolderPaths);
+                }
+                recordHandledWorkspaceStructure(nextNotes, importedFolderPaths || []);
                 restoreTabsFromSession(nextNotes, settings.reopenTabs, settings.onStartup, undefined, isFirstTimeOnVersionRef.current);
                 isFirstTimeOnVersionRef.current = false;
               }
@@ -4473,13 +5031,22 @@ export default function Index() {
         return mapTreeEntryToItemRef.current(e, existing);
       });
 
-      replaceNotes(nextItems);
+      const nextNotes = replaceNotes(nextItems);
+      const nextStructureSig = computeWorkspaceStructureSignature(nextNotes, data.folderPaths || []);
+      if (lastSyncedStructureSignatureRef.current === null) {
+        lastSyncedStructureSignatureRef.current = nextStructureSig;
+      } else if (nextStructureSig !== lastSyncedStructureSignatureRef.current) {
+        lastSyncedStructureSignatureRef.current = nextStructureSig;
+        if (storageModeRef.current === "gdrive" && isGoogleDriveConnected() && !isWorkspaceLoadingRef.current) {
+          scheduleWorkspaceSync(1500);
+        }
+      }
     });
 
     return () => {
       if (typeof unsubscribe === "function") unsubscribe();
     };
-  }, [replaceNotes]);
+  }, [replaceNotes, computeWorkspaceStructureSignature, scheduleWorkspaceSync]);
 
   // Ensure default workspace folders (.luno, .luno/fonts, and attachments) exist when workspace opens
   useEffect(() => {
@@ -4643,9 +5210,12 @@ export default function Index() {
     setActiveTabId(openTabNotes[nextIndex].id);
   }, [openTabNotes, activeTabId, setActiveTabId]);
 
-  // Global App-level Keyboard Shortcuts (Ctrl+N, Ctrl+O, Ctrl+W, Ctrl+B, Ctrl+\, Ctrl+K, Ctrl+F, Ctrl+Tab, etc.)
+  // Global App-level Keyboard Shortcuts (customizable via settings.customShortcuts)
   useEffect(() => {
+    const customShortcuts = settings.customShortcuts;
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (isShortcutRecordingActive()) return;
+
       const isCtrlOrCmd = e.ctrlKey || e.metaKey;
 
       if (e.key === "Escape") {
@@ -4654,15 +5224,6 @@ export default function Index() {
         }
         return;
       }
-
-      if (e.key === "F1") {
-        e.preventDefault();
-        e.stopPropagation();
-        handleOpenHelp();
-        return;
-      }
-
-      if (!isCtrlOrCmd) return;
 
       const target = e.target as HTMLElement | null;
       const isEditing = Boolean(
@@ -4679,24 +5240,24 @@ export default function Index() {
       const key = e.key ? e.key.toLowerCase() : "";
       const code = e.code || "";
 
-      // 1. Ctrl + N / Cmd + N (New Note)
-      if ((key === "n" || code === "KeyN" || key === "ื" || e.keyCode === 78 || e.which === 78) && !e.shiftKey && !e.altKey) {
+      // 1. New Note (default Ctrl + N)
+      if (matchesActionShortcut(e, "newNote", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         void createNoteInFolder();
         return;
       }
 
-      // 2. Ctrl + O / Cmd + O (Open Workspace Folder)
-      if ((key === "o" || code === "KeyO" || key === "น" || e.keyCode === 79 || e.which === 79) && !e.shiftKey && !e.altKey) {
+      // 2. Open Workspace Folder (default Ctrl + O)
+      if (matchesActionShortcut(e, "openFolder", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         void handleOpenFolder();
         return;
       }
 
-      // 3. Ctrl + W / Cmd + W (Close Active Tab)
-      if ((key === "w" || code === "KeyW" || key === "ไ" || e.keyCode === 87 || e.which === 87) && !e.shiftKey && !e.altKey) {
+      // 3. Close Active Tab (default Ctrl + W)
+      if (matchesActionShortcut(e, "closeTab", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         if (activeTabId) {
@@ -4706,39 +5267,63 @@ export default function Index() {
       }
 
       // 4. Ctrl + Tab / Ctrl + Shift + Tab (Cycle Open Tabs)
-      if (key === "tab" || code === "Tab") {
+      if (isCtrlOrCmd && !e.altKey && (key === "tab" || code === "Tab")) {
         e.preventDefault();
         e.stopPropagation();
         cycleActiveTab(e.shiftKey ? -1 : 1);
         return;
       }
 
-      // 5. Ctrl + \ or Ctrl + | (Toggle Sidebar) or Ctrl + B (only when not editing)
-      if (((key === "\\" || key === "|" || code === "Backslash") && !e.shiftKey && !e.altKey) || ((key === "b" || code === "KeyB") && !e.shiftKey && !e.altKey && !isEditing)) {
+      // 5. Toggle Sidebar (default Ctrl + \, plus legacy Ctrl + B outside editor when not customized)
+      const isToggleSidebar =
+        matchesActionShortcut(e, "toggleSidebar", customShortcuts) ||
+        (!isShortcutCustomized("toggleSidebar", customShortcuts) &&
+          !isEditing &&
+          matchesShortcutEvent(e, "Ctrl+B"));
+      if (isToggleSidebar) {
         e.preventDefault();
         e.stopPropagation();
         setSidebarOpen((prev) => !prev);
         return;
       }
 
-      // 6. Ctrl + , (Open Settings)
-      if ((key === "," || code === "Comma") && !e.shiftKey && !e.altKey) {
+      // 6. Open Settings (default Ctrl + ,)
+      if (matchesActionShortcut(e, "openSettings", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         handleOpenSettings();
         return;
       }
 
-      // 7. Ctrl + K / Ctrl + F (Universal Search Focus)
-      // When cursor is inside rich-text ProseMirror, let Ctrl+K open the Editor's Insert/Edit Link dialog.
+      // 7. Quick Search (default Ctrl + K / Ctrl + F, customizable)
+      // When cursor is inside rich-text ProseMirror and search shares Ctrl+K with insertLink, let insertLink handle it.
       const isInsideRichTextEditor = Boolean(target?.closest?.(".ProseMirror"));
-      const isSearchTrigger =
-        ((key === "k" || code === "KeyK" || key === "า" || e.keyCode === 75) && !isInsideRichTextEditor) ||
-        ((key === "f" || code === "KeyF" || key === "ด" || e.keyCode === 70) && !isEditing);
+      const isSearchCustomized = isShortcutCustomized("search", customShortcuts);
+      const searchSharesLinkShortcut =
+        getEffectiveShortcut("search", customShortcuts) ===
+        getEffectiveShortcut("insertLink", customShortcuts);
+      const isDefaultCtrlF = !isSearchCustomized && matchesShortcutEvent(e, "Ctrl+F") && !isEditing;
+      const isSearchTrigger = isSearchCustomized
+        ? matchesActionShortcut(e, "search", customShortcuts) &&
+          !(isInsideRichTextEditor && searchSharesLinkShortcut)
+        : (matchesShortcutEvent(e, "Ctrl+K") && !isInsideRichTextEditor) || isDefaultCtrlF;
 
-      if (isSearchTrigger && !e.shiftKey && !e.altKey) {
+      if (isSearchTrigger) {
         e.preventDefault();
         e.stopPropagation();
+
+        // If Ctrl+F was pressed inside a specific editor pane (e.g. Reading Mode in split/main pane),
+        // let that Editor handle in-note search first.
+        const targetEditorPaneId = target?.closest?.("[data-editor-pane]")?.getAttribute("data-editor-pane");
+        if (isDefaultCtrlF && !target?.closest?.("aside") && targetEditorPaneId) {
+          const editorSearchEvent = new CustomEvent("luno:focus-editor-search", {
+            cancelable: true,
+            detail: { paneId: targetEditorPaneId },
+          });
+          if (!window.dispatchEvent(editorSearchEvent)) {
+            return;
+          }
+        }
 
         // 1. If Chat History search is currently visible (either in sidebar or full tab), focus it!
         const historySearchInputs = Array.from(
@@ -4835,6 +5420,17 @@ export default function Index() {
           }
         }
 
+        // If Ctrl+F was pressed on an editor page (outside sidebar), try in-note editor search first
+        if (isDefaultCtrlF && !target?.closest?.("aside")) {
+          const editorSearchEvent = new CustomEvent("luno:focus-editor-search", {
+            cancelable: true,
+            detail: { paneId: targetEditorPaneId || "main" },
+          });
+          if (!window.dispatchEvent(editorSearchEvent)) {
+            return;
+          }
+        }
+
         // On any other page (editor, web tab, etc.), open sidebar and focus sidebar search
         setSidebarOpen(true);
         window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
@@ -4859,32 +5455,32 @@ export default function Index() {
         return;
       }
 
-      // 8. Ctrl + Shift + C (Toggle Floating Calculator)
-      if (e.shiftKey && (key === "c" || code === "KeyC")) {
+      // 8. Toggle Floating Calculator (default Ctrl + Shift + C)
+      if (matchesActionShortcut(e, "toggleCalculator", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         window.dispatchEvent(new CustomEvent("app:toggle-calculator"));
         return;
       }
 
-      // 9. Ctrl + Shift + T (Toggle Floating Clock)
-      if (e.shiftKey && (key === "t" || code === "KeyT")) {
+      // 9. Toggle Floating Clock (default Ctrl + Shift + T)
+      if (matchesActionShortcut(e, "toggleClock", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         window.dispatchEvent(new CustomEvent("app:toggle-clock"));
         return;
       }
 
-      // 10. Ctrl + Shift + L (System-wide Fix Mistyped Language TH/EN everywhere in app)
-      if (isFixLanguageShortcutEvent(e)) {
+      // 10. System-wide Fix Mistyped Language TH/EN everywhere in app (default Ctrl + Shift + L)
+      if (isFixLanguageShortcutEvent(e, customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         triggerInAppFixLanguage();
         return;
       }
 
-      // 11. Ctrl + Shift + A (Open Luno AI)
-      if (e.shiftKey && !e.altKey && (key === "a" || code === "KeyA")) {
+      // 11. Open Luno AI (default Ctrl + Shift + A)
+      if (matchesActionShortcut(e, "openAi", customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
         if (settings.appLayout === "compact") {
@@ -4895,17 +5491,26 @@ export default function Index() {
         }
         return;
       }
+
+      // 12. F1 (Open Help — checked after custom shortcuts so F1 can be bound if desired)
+      if (e.key === "F1" && !isCtrlOrCmd && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenHelp();
+        return;
+      }
     };
 
     window.addEventListener("keydown", handleGlobalKeyDown, true);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown, true);
-  }, [createNoteInFolder, handleOpenFolder, activeTabId, closeTab, notes, setSidebarOpen, openTab, isMobile, sidebarOpen, cycleActiveTab, handleOpenHelp, handleOpenSettings, settings.appLayout]);
+  }, [createNoteInFolder, handleOpenFolder, activeTabId, closeTab, notes, setSidebarOpen, openTab, isMobile, sidebarOpen, cycleActiveTab, handleOpenHelp, handleOpenSettings, settings.appLayout, settings.customShortcuts]);
 
   // Subscribe to Electron main-process global Fix Language triggers & feedback
   useEffect(() => {
     const electronAPI = window.electronAPI;
     if (!electronAPI) return;
     const unsubTrigger = electronAPI.onTriggerFixLanguage?.(() => {
+      if (isShortcutRecordingActive()) return;
       triggerInAppFixLanguage();
     });
     const unsubFeedback = electronAPI.onFixLanguageFeedback?.((payload) => {
@@ -4919,25 +5524,30 @@ export default function Index() {
     };
   }, []);
 
-  // Sync OS-wide Fix Language setting, background helper & localized labels with Electron main process
+  // Sync OS-wide Fix Language setting, custom shortcut, background helper & localized labels with Electron main process
   useEffect(() => {
     const configure = window.electronAPI?.configureGlobalFixLanguage;
     if (!configure) return;
+    const fixLangBinding = getEffectiveShortcut("fixLanguage", settings.customShortcuts);
+    const fixLangAccelerator = toElectronAccelerator(fixLangBinding);
+    const fixLangDisplay = formatShortcutDisplay(fixLangBinding);
+    const fixLangCompact = formatShortcutCompact(fixLangBinding);
     void configure({
       enabled: settings.globalFixLanguage !== false,
+      shortcut: fixLangAccelerator,
       backgroundHelper: settings.backgroundFixLanguageHelper !== false,
       switchKeyboardLayout: settings.fixLanguageSwitchKeyboard !== false,
       language: settings.language,
       labels: {
         title: t("editor.fixLanguage"),
         selectTextFirst: t("editor.selectTextToFix"),
-        trayTooltipActive: t("settings.helperTrayTooltipActive"),
-        trayTooltipPaused: t("settings.helperTrayTooltipPaused"),
-        menuHeader: t("settings.helperMenuHeader"),
-        menuEnabled: t("settings.helperMenuEnabled"),
+        trayTooltipActive: t("settings.helperTrayTooltipActive", { shortcut: fixLangCompact }),
+        trayTooltipPaused: t("settings.helperTrayTooltipPaused", { shortcut: fixLangCompact }),
+        menuHeader: t("settings.helperMenuHeader", { shortcut: fixLangCompact }),
+        menuEnabled: t("settings.helperMenuEnabled", { shortcut: fixLangCompact }),
         menuOpenApp: t("settings.helperMenuOpenApp"),
         menuExit: t("settings.helperMenuExit"),
-        conflictBalloon: t("settings.helperConflictBalloon"),
+        conflictBalloon: t("settings.helperConflictBalloon", { shortcut: fixLangDisplay }),
       },
     })
       .then((status) => {
@@ -4946,7 +5556,7 @@ export default function Index() {
       .catch((err) => {
         console.warn("Failed configuring global Fix Language shortcut:", err);
       });
-  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, settings.fixLanguageSwitchKeyboard, settings.language, t]);
+  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, settings.fixLanguageSwitchKeyboard, settings.customShortcuts, settings.language, t]);
 
   useEffect(() => {
     const handleOpenSettingsEvent = (e: Event) => {
@@ -5313,7 +5923,7 @@ export default function Index() {
         openTab(newNote.id);
         toast({
           title: t("editor.duplicateTab"),
-          description: getNoteDisplayName(newNote, settings.showFileExtensions !== false),
+          description: getNoteDisplayName(newNote, settings.showFileExtensions === true),
         });
       }
     },
@@ -5495,7 +6105,7 @@ export default function Index() {
         toast({
           title: t("lunoAi.insertSuccessTitle"),
           description: t("lunoAi.insertToNoteSuccess", {
-            name: getNoteDisplayName(targetNote, settings.showFileExtensions !== false, "Note"),
+            name: getNoteDisplayName(targetNote, settings.showFileExtensions === true, "Note"),
           }),
         });
       }
@@ -5548,6 +6158,7 @@ export default function Index() {
     });
 
     // Clear deleted path tracking
+    unmarkDeletedNotes(newNotes.map((n) => n.id));
     for (const n of newNotes) {
       if (n.fileName) {
         const relPath = getRelativePath(n.folderPath || "", n.fileName);
@@ -5555,6 +6166,8 @@ export default function Index() {
       }
       unmarkNoteAsDeleted(n.id);
     }
+
+    const shouldSyncRestoredToDrive = settings.storageMode === "gdrive" && isGoogleDriveConnected();
 
     // Write restored files to physical disk (Electron workspace)
     const electronAPI = window.electronAPI;
@@ -5592,16 +6205,18 @@ export default function Index() {
                   .map((item) => [item.folderPath ? `${item.folderPath}/${item.fileName}` : (item.fileName as string), item] as const)
               );
               const nextItems = entries.map((e: any) => mapTreeEntryToItem(e, existingByPath.get(e.relativePath)));
-              replaceNotes(nextItems);
+              const nextRestoredNotes = replaceNotes(nextItems);
+              recordHandledWorkspaceStructure(nextRestoredNotes, folderPaths);
+            }
+            if (shouldSyncRestoredToDrive) {
+              scheduleWorkspaceSync(600);
             }
           }
         } catch (err) {
           console.warn("Failed to restore file in Electron workspace:", err);
         }
       })();
-    }
-
-    if (openedRootDirHandle) {
+    } else if (openedRootDirHandle) {
       void (async () => {
         try {
           for (const n of newNotes) {
@@ -5628,10 +6243,15 @@ export default function Index() {
             }
           }
           await syncFolderFromDisk(openedRootDirHandle);
+          if (shouldSyncRestoredToDrive) {
+            scheduleWorkspaceSync(600);
+          }
         } catch (err) {
           console.warn("Failed to write restored file to File System Access:", err);
         }
       })();
+    } else if (shouldSyncRestoredToDrive) {
+      scheduleWorkspaceSync(600);
     }
 
     replaceNotes([...newNotes, ...currentNotes]);
@@ -5640,7 +6260,7 @@ export default function Index() {
       toast({
         title: t("trash.title"),
         description: t("trash.restoreSuccess", {
-          file: getNoteDisplayName(newNotes[0], settings.showFileExtensions !== false, "Note"),
+          file: getNoteDisplayName(newNotes[0], settings.showFileExtensions === true, "Note"),
         }),
       });
     } else {
@@ -5649,7 +6269,7 @@ export default function Index() {
         description: t("trash.restoreBatchSuccess", { count: newNotes.length }),
       });
     }
-  }, [restoreFromTrash, replaceNotes, openedRootDirHandle, t, syncFolderFromDisk]);
+  }, [restoreFromTrash, replaceNotes, openedRootDirHandle, t, syncFolderFromDisk, settings.storageMode, settings.showFileExtensions, unmarkDeletedNotes, scheduleWorkspaceSync, recordHandledWorkspaceStructure]);
 
   const handleDeletePermanently = useCallback((ids: string[]) => {
     ids.forEach((id) => {
@@ -5680,8 +6300,13 @@ export default function Index() {
     const targetNote = notes.find((n) => n.id === id);
     if (!targetNote) return false;
 
-    if (targetNote.driveFileId && settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
-      trashDriveNote(targetNote.driveFileId);
+    if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+      void trashDriveNote({
+        driveFileId: targetNote.driveFileId,
+        noteId: targetNote.id,
+        folderPath: targetNote.folderPath,
+        fileName: targetNote.fileName,
+      });
     }
 
     if (targetNote.fileName) {
@@ -5748,7 +6373,8 @@ export default function Index() {
                   .map((n) => [n.folderPath ? `${n.folderPath}/${n.fileName}` : (n.fileName as string), n] as const)
               );
               const nextItems = entries.map((e: any) => mapTreeEntryToItem(e, existingByPath.get(e.relativePath)));
-              replaceNotes(nextItems);
+              const nextNotes = replaceNotes(nextItems);
+              recordHandledWorkspaceStructure(nextNotes, folderPaths);
               removeTabsForDeletedNotes(new Set(nextItems.map((n) => n.id)));
             }
           }
@@ -5823,6 +6449,10 @@ export default function Index() {
         } catch (e) {
           console.warn("Disk file removal warning:", e);
         } finally {
+          recordHandledWorkspaceStructure(
+            notesRef.current.filter((n) => n.id !== id),
+            openedFolderPathsRef.current
+          );
           await syncFolderFromDisk(openedRootDirHandle, relPath);
         }
       })();
@@ -5832,7 +6462,7 @@ export default function Index() {
 
     const deletedFileName = getNoteDisplayName(
       targetNote,
-      settings.showFileExtensions !== false,
+      settings.showFileExtensions === true,
       t("editor.untitled")
     );
     toast({
@@ -6013,7 +6643,16 @@ export default function Index() {
                 onViewAllTemplates={() => openTab("templates")}
                 onToggleFavorite={handleToggleFavorite}
                 onOpenSearch={() => {
-                  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+                  const homeSearchInput = document.querySelector<HTMLInputElement>(
+                    'input[data-home-search="true"]'
+                  );
+                  if (homeSearchInput) {
+                    homeSearchInput.focus();
+                    homeSearchInput.select();
+                    return;
+                  }
+                  setSidebarOpen(true);
+                  window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
                 }}
                 onViewAllNotes={() => {
                   setSidebarOpen(true);
@@ -6282,7 +6921,54 @@ export default function Index() {
     );
   };
 
+  const lunoAiBridgeHandlers: LunoAiBridgeHandlers = {
+    getNotes: () => notesRef.current,
+    getActiveNote: () => {
+      const currentNotes = notesRef.current;
+      if (splitTabId && !isSystemOrWebTab(splitTabId)) {
+        const splitMatch = currentNotes.find((n) => n.id === splitTabId);
+        if (splitMatch) return splitMatch;
+      }
+      if (activeTabId && !isSystemOrWebTab(activeTabId)) {
+        const activeMatch = currentNotes.find((n) => n.id === activeTabId);
+        if (activeMatch) return activeMatch;
+      }
+      const firstOpenNoteId = openTabIds.find((id) => !isSystemOrWebTab(id));
+      return firstOpenNoteId ? currentNotes.find((n) => n.id === firstOpenNoteId) ?? null : null;
+    },
+    getOpenedFolderName: () => openedFolderName,
+    getOpenTabIds: () => openTabIds,
+    getSplitTabId: () => splitTabId,
+    getSidebarOpen: () => sidebarOpen,
+    getTrashCount: () => trashedNotes.length,
+    getIsGoogleDriveConnected: () => isGoogleDriveConnected(),
+    openTab: (tabId) => openTab(tabId),
+    openSettings: (category) => handleOpenSettings(category || "general"),
+    openWebTab: (url) => handleOpenWebTab(url),
+    setSidebarOpen: (open) => setSidebarOpen(open),
+    createNote: async (fileName, content, folderPath) => {
+      await createNoteInFolder(folderPath || "", {
+        fileName,
+        initialContent: content,
+      });
+    },
+    createFolder: async (parentFolderPath, folderName) => {
+      await createFolderInFolder(parentFolderPath || "", folderName);
+    },
+    appendToNote: (note, content) => {
+      handleInsertAiTextToNote(note, content, true);
+    },
+    renameNote: async (note, newName) => {
+      await renameFileInFolder(note, newName);
+    },
+    updateNoteMetadata: async (noteId, patch) => {
+      await handleUpdateNote(noteId, patch);
+    },
+    moveNoteToTrash: (noteId) => handleDeleteNote(noteId),
+  };
+
   return (
+    <LunoAiBridgeProvider handlers={lunoAiBridgeHandlers}>
     <div className="flex h-full w-full max-h-full max-w-full overflow-hidden bg-background">
       {/* Overlay for mobile sidebar */}
       {isMobile && sidebarOpen && (
@@ -6523,7 +7209,7 @@ export default function Index() {
               {(() => {
                 const pdfName = getNoteDisplayName(
                   pendingPdfTargetNote,
-                  settings.showFileExtensions !== false,
+                  settings.showFileExtensions === true,
                   "PDF"
                 );
                 return t("workspace.hasUnsavedChangesDoYou", { pdfName });
@@ -6574,5 +7260,6 @@ export default function Index() {
       {/* Global Floating Utility Windows (Single instance across Split View & Tabs) */}
       <FloatingWidgetsHost rootDirHandle={openedRootDirHandle} />
     </div>
+    </LunoAiBridgeProvider>
   );
 }

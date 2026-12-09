@@ -704,7 +704,7 @@ function RightPanelComponent({
                 <div className="space-y-2 text-xs luno-section-enter">
                   <div className="flex items-center justify-between py-0.5">
                     <span className="text-muted-foreground">{t("rightPanel.fileName")}</span>
-                    <span className="font-medium text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}</span>
+                    <span className="font-medium text-foreground">{getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}</span>
                   </div>
                   <div className="flex items-center justify-between py-0.5">
                     <span className="text-muted-foreground">{t("rightPanel.fileType")}</span>
@@ -749,7 +749,7 @@ function RightPanelComponent({
                         className="flex w-full items-center gap-2 rounded-lg border border-border/60 p-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer"
                       >
                         {renderIcon("link", "h-3.5 w-3.5 text-primary shrink-0")}
-                        <span className="font-medium text-foreground truncate">{getNoteDisplayName(linkNote, settings?.showFileExtensions !== false, t("editor.untitled"))}</span>
+                        <span className="font-medium text-foreground truncate">{getNoteDisplayName(linkNote, settings?.showFileExtensions === true, t("editor.untitled"))}</span>
                       </button>
                     ))
                   ) : (

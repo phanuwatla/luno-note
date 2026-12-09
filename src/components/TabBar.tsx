@@ -536,7 +536,7 @@ function TabBarComponent({
                 ? (t("sidebar.tags"))
                 : isWebViewer
                 ? (note.title || note.fileName || t("webViewer.title"))
-                : getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"));
+                : getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"));
               const isDragging = draggedIndex === index;
 
               return (

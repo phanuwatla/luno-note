@@ -21,26 +21,84 @@ export interface EncryptedPayload {
 }
 
 /**
- * Checks if a given file name / note can be locked with PIN encryption.
- * Supported text types: Markdown (.md, .markdown), Text (.txt), HTML (.html, .htm), CSS (.css), and JavaScript (.js, .mjs, .cjs).
+ * Canonical extensions of file types that can be created inside Luno Note
+ * and therefore MUST support 6-digit PIN locking (LN-LOCK-01).
+ * Update this list whenever a new creatable file format is added to Luno Note.
  */
-export function isLockableTextFile(fileName?: string, fileType?: string): boolean {
-  if (fileType === "image" || fileType === "binary" || fileType === "settings" || fileType === "luno-ai" || fileType === "web-viewer") {
+export const CREATABLE_LOCKABLE_EXTENSIONS = [
+  ".md",
+  ".markdown",
+  ".txt",
+  ".html",
+  ".htm",
+  ".css",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".canvas",
+] as const;
+
+export const CREATABLE_LOCKABLE_CONTENT_FORMATS = [
+  "markdown",
+  "plain",
+  "html",
+  "css",
+  "javascript",
+  "js",
+  "canvas",
+] as const;
+
+const NON_LOCKABLE_FILE_TYPES = new Set([
+  "image",
+  "video",
+  "audio",
+  "binary",
+  "settings",
+  "luno-ai",
+  "web-viewer",
+  "whats-new",
+  "help",
+  "home",
+  "trash",
+  "templates",
+  "relations",
+  "favorites",
+  "tags",
+  "other",
+]);
+
+/**
+ * Checks if a given file name / note can be locked with PIN encryption.
+ * Every file type that can be created inside Luno Note MUST be lockable (LN-LOCK-01):
+ * Markdown (.md, .markdown), Text (.txt), HTML (.html, .htm), CSS (.css),
+ * JavaScript (.js, .mjs, .cjs), and Canvas (.canvas).
+ */
+export function isLockableTextFile(
+  fileName?: string,
+  fileType?: string,
+  contentFormat?: string
+): boolean {
+  if (fileType && NON_LOCKABLE_FILE_TYPES.has(fileType)) {
     return false;
   }
-  if (!fileName) return true; // untitled notes are markdown by default
-  const lower = fileName.toLowerCase();
-  return (
-    lower.endsWith(".md") ||
-    lower.endsWith(".markdown") ||
-    lower.endsWith(".txt") ||
-    lower.endsWith(".html") ||
-    lower.endsWith(".htm") ||
-    lower.endsWith(".css") ||
-    lower.endsWith(".js") ||
-    lower.endsWith(".mjs") ||
-    lower.endsWith(".cjs")
+  const normalizedFormat = contentFormat?.toLowerCase();
+  const isCreatableFormat = Boolean(
+    normalizedFormat &&
+      (CREATABLE_LOCKABLE_CONTENT_FORMATS as readonly string[]).includes(normalizedFormat)
   );
+  if (!fileName) {
+    return contentFormat ? isCreatableFormat : true; // untitled notes are markdown by default
+  }
+  const lower = fileName.toLowerCase();
+  if (CREATABLE_LOCKABLE_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+    return true;
+  }
+  // Allow extensionless files explicitly tagged with a creatable contentFormat
+  const hasExtension = lower.includes(".") && lower.lastIndexOf(".") > 0;
+  if (!hasExtension && isCreatableFormat) {
+    return true;
+  }
+  return false;
 }
 
 /** Converts an ArrayBuffer to a Base64 string */
@@ -257,7 +315,7 @@ export async function encryptNoteContent(
   const base64Iv = bufferToBase64(iv);
   const base64Ciphertext = bufferToBase64(encryptedBuffer);
 
-  // Portable envelope that works cleanly across .md, .txt, .html, and .css
+  // Portable envelope that works cleanly across all creatable formats (.md, .txt, .html, .css, .js, .canvas)
   return [
     "---",
     "luno_locked: true",

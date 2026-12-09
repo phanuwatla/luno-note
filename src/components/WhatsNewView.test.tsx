@@ -26,7 +26,7 @@ describe("WhatsNewView Component", () => {
         <WhatsNewView onOpenHelp={handleHelp} />
       </AppSettingsProvider>
     );
-    const helpBtn = screen.getByRole("button", { name: /help|คู่มือ/i });
+    const helpBtn = screen.getByRole("button", { name: /^(help|คู่มือ)$/i });
     fireEvent.click(helpBtn);
     expect(handleHelp).toHaveBeenCalledWith("features");
   });
@@ -38,7 +38,7 @@ describe("WhatsNewView Component", () => {
         <WhatsNewView onOpenSettings={handleSettings} />
       </AppSettingsProvider>
     );
-    const settingsBtn = screen.getByRole("button", { name: /settings|ตั้งค่า/i });
+    const settingsBtn = screen.getByRole("button", { name: /^(settings|ตั้งค่า)$/i });
     fireEvent.click(settingsBtn);
     expect(handleSettings).toHaveBeenCalledWith("about");
   });

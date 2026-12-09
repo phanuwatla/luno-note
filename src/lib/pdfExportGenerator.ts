@@ -11,6 +11,7 @@ export interface GeneratePdfHtmlOptions {
   bodyHtml: string;
   tags?: string[];
   editorFontFamily?: string;
+  editorFontFamilyCss?: string;
   editorFontSize?: number;
   lineHeight?: string | number;
   theme?: AppTheme;
@@ -295,6 +296,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
     bodyHtml,
     tags,
     editorFontFamily = "inter",
+    editorFontFamilyCss,
     editorFontSize = 15,
     lineHeight = "1.6",
     theme = "emerald",
@@ -309,9 +311,14 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
   const docTitle = title?.trim() || "Untitled";
   const primaryColor = getPrimaryColor(theme, customAccentColor);
 
-  // Resolve CSS font-family string
+  // Resolve CSS font-family string (supports built-in IDs, custom font CSS stacks, and fallback names)
   const safeFontFamily = String(editorFontFamily || "inter").replace(/['";{}<>\\]/g, "");
+  const safeExplicitCss =
+    typeof editorFontFamilyCss === "string"
+      ? editorFontFamilyCss.replace(/[;{}<>\\\r\n]/g, "").trim()
+      : "";
   const resolvedFontFamily =
+    safeExplicitCss ||
     FONT_FAMILY_CSS[editorFontFamily as FontFamilyOption] ||
     `'${safeFontFamily}', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif`;
 
@@ -339,14 +346,14 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
   }
 
   return `<!DOCTYPE html>
-<html lang="${lang}">
+<html lang="${lang}" data-editor-font="${escapeHtml(safeFontFamily)}">
 <head>
   <meta charset="UTF-8">
   <title>${escapeHtml(docTitle)}</title>
   <!-- Google Fonts for complete Thai and English typography parity -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Chonburi&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@400;500&family=Kanit:wght@400;500;600;700&family=Krona+One&family=Mali:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Sriracha&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@400;500;600;700&family=Charm:wght@400;700&family=Chonburi&family=Fira+Code:wght@400;500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@400;500&family=K2D:wght@400;500;600;700&family=Kanit:wght@400;500;600;700&family=Krona+One&family=Mali:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Pixelify+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Pridi:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Sriracha&family=Trirong:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <style>
     /* Custom Fonts registered by the user */
@@ -377,6 +384,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
       content-visibility: visible !important;
     }
 
+    html,
     body {
       margin: 0;
       padding: 0;
@@ -394,6 +402,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
       width: 100%;
       max-width: 100%;
       margin: 0 auto;
+      font-family: var(--editor-font-family);
     }
 
     /* Note Tags Header */
@@ -504,10 +513,15 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
 
     /* Highlights & Marks */
     mark, .luno-highlight {
-      background-color: rgba(250, 204, 21, 0.45) !important;
       color: inherit;
       padding: 0.1em 0.3em;
       border-radius: 4px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    mark:not([data-color]):not([style*="background"]),
+    .luno-highlight:not([data-color]):not([style*="background"]) {
+      background-color: rgba(250, 204, 21, 0.45) !important;
     }
 
     /* Inline Code */

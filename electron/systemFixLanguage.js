@@ -2,9 +2,243 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
-const { swapKeyboardLayout, detectSwappedTargetLanguage, buildWebViewFixLanguageScript } = require("./thaiKeyboardMapper");
+const {
+  TH_TO_EN_MAP,
+  swapKeyboardLayout,
+  detectSwappedTargetLanguage,
+  buildWebViewFixLanguageScript,
+} = require("./thaiKeyboardMapper");
 
 const GLOBAL_FIX_LANGUAGE_SHORTCUT = "CommandOrControl+Shift+L";
+
+const SHORTCUT_KEY_SPECS = {
+  Space: { code: "Space", vk: 0x20 },
+  Tab: { code: "Tab", vk: 0x09 },
+  Return: { code: "Enter", vk: 0x0d },
+  Backspace: { code: "Backspace", vk: 0x08 },
+  Delete: { code: "Delete", vk: 0x2e },
+  Insert: { code: "Insert", vk: 0x2d },
+  Home: { code: "Home", vk: 0x24 },
+  End: { code: "End", vk: 0x23 },
+  PageUp: { code: "PageUp", vk: 0x21 },
+  PageDown: { code: "PageDown", vk: 0x22 },
+  Up: { code: "ArrowUp", vk: 0x26 },
+  Down: { code: "ArrowDown", vk: 0x28 },
+  Left: { code: "ArrowLeft", vk: 0x25 },
+  Right: { code: "ArrowRight", vk: 0x27 },
+  "`": { code: "Backquote", vk: 0xc0 },
+  "-": { code: "Minus", vk: 0xbd },
+  "=": { code: "Equal", vk: 0xbb },
+  "[": { code: "BracketLeft", vk: 0xdb },
+  "]": { code: "BracketRight", vk: 0xdd },
+  "\\": { code: "Backslash", vk: 0xdc },
+  ";": { code: "Semicolon", vk: 0xba },
+  "'": { code: "Quote", vk: 0xde },
+  ",": { code: "Comma", vk: 0xbc },
+  ".": { code: "Period", vk: 0xbe },
+  "/": { code: "Slash", vk: 0xbf },
+};
+
+const SHIFTED_SYMBOL_TO_BASE = {
+  "!": "1",
+  "@": "2",
+  "#": "3",
+  $: "4",
+  "%": "5",
+  "^": "6",
+  "&": "7",
+  "*": "8",
+  "(": "9",
+  ")": "0",
+  _: "-",
+  "+": "=",
+  "{": "[",
+  "}": "]",
+  "|": "\\",
+  ":": ";",
+  '"': "'",
+  "<": ",",
+  ">": ".",
+  "?": "/",
+  "~": "`",
+};
+
+const NAMED_KEY_ALIASES = {
+  space: "Space",
+  spacebar: "Space",
+  tab: "Tab",
+  enter: "Return",
+  return: "Return",
+  backspace: "Backspace",
+  delete: "Delete",
+  del: "Delete",
+  insert: "Insert",
+  ins: "Insert",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pgup: "PageUp",
+  pagedown: "PageDown",
+  pgdn: "PageDown",
+  up: "Up",
+  arrowup: "Up",
+  down: "Down",
+  arrowdown: "Down",
+  left: "Left",
+  arrowleft: "Left",
+  right: "Right",
+  arrowright: "Right",
+  plus: "=",
+  minus: "-",
+  backslash: "\\",
+  comma: ",",
+  period: ".",
+  slash: "/",
+  semicolon: ";",
+  quote: "'",
+  backquote: "`",
+};
+
+const RESERVED_GLOBAL_ACCELERATORS = new Set([
+  "Alt+Tab",
+  "Alt+F4",
+  "CommandOrControl+Alt+Delete",
+  "CommandOrControl+C",
+  "CommandOrControl+V",
+  "CommandOrControl+X",
+  "CommandOrControl+A",
+  "CommandOrControl+Z",
+  "CommandOrControl+Y",
+]);
+
+function normalizeMainAcceleratorKey(rawToken) {
+  if (!rawToken || typeof rawToken !== "string") return null;
+  const trimmed = rawToken.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.length === 1) {
+    const mapped = TH_TO_EN_MAP[trimmed] || trimmed;
+    const base = SHIFTED_SYMBOL_TO_BASE[mapped] || mapped;
+    if (/^[a-zA-Z]$/.test(base)) {
+      const upper = base.toUpperCase();
+      return { key: upper, code: `Key${upper}`, vk: upper.charCodeAt(0) };
+    }
+    if (/^[0-9]$/.test(base)) {
+      return { key: base, code: `Digit${base}`, vk: base.charCodeAt(0) };
+    }
+    if (SHORTCUT_KEY_SPECS[base]) {
+      return { key: base, ...SHORTCUT_KEY_SPECS[base] };
+    }
+    return null;
+  }
+
+  if (/^F([1-9]|1[0-2])$/i.test(trimmed)) {
+    const upper = trimmed.toUpperCase();
+    const fnNum = parseInt(upper.slice(1), 10);
+    return { key: upper, code: upper, vk: 0x6f + fnNum };
+  }
+
+  const alias = NAMED_KEY_ALIASES[trimmed.toLowerCase()];
+  if (alias && SHORTCUT_KEY_SPECS[alias]) {
+    return { key: alias, ...SHORTCUT_KEY_SPECS[alias] };
+  }
+  return null;
+}
+
+function parseGlobalShortcutAccelerator(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const tokens = trimmed
+    .split("+")
+    .map((p) => p.trim())
+    .filter((p, idx, arr) => p.length > 0 || (idx === arr.length - 1 && trimmed.endsWith("++")));
+
+  if (tokens.length === 0) return null;
+
+  let ctrl = false;
+  let alt = false;
+  let shift = false;
+  let keySpec = null;
+
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    if (
+      lower === "commandorcontrol" ||
+      lower === "cmdorctrl" ||
+      lower === "ctrl" ||
+      lower === "control" ||
+      lower === "cmd" ||
+      lower === "command" ||
+      lower === "mod"
+    ) {
+      ctrl = true;
+      continue;
+    }
+    if (lower === "alt" || lower === "option" || lower === "opt") {
+      alt = true;
+      continue;
+    }
+    if (lower === "shift") {
+      shift = true;
+      continue;
+    }
+    const spec = normalizeMainAcceleratorKey(token === "" ? "+" : token);
+    if (!spec || keySpec !== null) return null;
+    keySpec = spec;
+  }
+
+  if (!keySpec) return null;
+
+  const isFnKey = /^F([1-9]|1[0-2])$/.test(keySpec.key);
+  if (!ctrl && !alt && !isFnKey) return null;
+
+  const parts = [];
+  if (ctrl) parts.push("CommandOrControl");
+  if (alt) parts.push("Alt");
+  if (shift) parts.push("Shift");
+  parts.push(keySpec.key);
+  const accelerator = parts.join("+");
+
+  if (RESERVED_GLOBAL_ACCELERATORS.has(accelerator)) return null;
+
+  return {
+    accelerator,
+    ctrl,
+    alt,
+    shift,
+    key: keySpec.key,
+    code: keySpec.code,
+    vk: keySpec.vk,
+  };
+}
+
+function normalizeGlobalShortcutAccelerator(raw) {
+  const parsed = parseGlobalShortcutAccelerator(raw);
+  return parsed ? parsed.accelerator : GLOBAL_FIX_LANGUAGE_SHORTCUT;
+}
+
+function matchesBeforeInputShortcut(input, parsed) {
+  if (!input || !parsed || input.type !== "keyDown") return false;
+  const ctrlOrCmd = Boolean(input.control || input.meta);
+  if (ctrlOrCmd !== parsed.ctrl) return false;
+  if (Boolean(input.alt) !== parsed.alt) return false;
+  if (Boolean(input.shift) !== parsed.shift) return false;
+
+  if (typeof input.code === "string" && input.code) {
+    if (input.code === parsed.code) return true;
+    if (parsed.key === "Return" && input.code === "NumpadEnter") return true;
+    if (/^[0-9]$/.test(parsed.key) && input.code === `Numpad${parsed.key}`) return true;
+  }
+
+  if (typeof input.key === "string" && input.key) {
+    const spec = normalizeMainAcceleratorKey(input.key);
+    if (spec && spec.key === parsed.key) return true;
+  }
+
+  return false;
+}
 const WM_INPUTLANGCHANGE = 0x0051;
 const WM_LUNO_FIX_LANGUAGE = 0x804c; // WM_APP + 'L'
 const WM_LUNO_KEYBOARD_LANG_CHANGED = 0x804d; // WM_APP + 'M'
@@ -192,12 +426,12 @@ public static class LunoWin32Input {
     return inp;
   }
 
-  private static void WaitForModifiersRelease(int maxWaitMs) {
+  private static void WaitForModifiersRelease(int maxWaitMs, ushort triggerVk) {
     int[] keys = new int[] {
       VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
       VK_LCONTROL, VK_RCONTROL, VK_CONTROL,
       VK_LMENU, VK_RMENU, VK_MENU,
-      VK_L
+      triggerVk != 0 ? (int)triggerVk : (int)VK_L
     };
     int elapsed = 0;
     while (elapsed < maxWaitMs) {
@@ -214,11 +448,11 @@ public static class LunoWin32Input {
     }
   }
 
-  private static void ReleaseConflictingModifiers() {
+  private static void ReleaseConflictingModifiers(ushort triggerVk) {
     ushort[] toRelease = new ushort[] {
       VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
       VK_LMENU, VK_RMENU, VK_MENU,
-      VK_L,
+      triggerVk != 0 ? triggerVk : VK_L,
       VK_LCONTROL, VK_RCONTROL, VK_CONTROL
     };
     List<INPUT> list = new List<INPUT>();
@@ -233,8 +467,8 @@ public static class LunoWin32Input {
     }
   }
 
-  private static void SendCtrlKey(ushort vk) {
-    ReleaseConflictingModifiers();
+  private static void SendCtrlKey(ushort vk, ushort triggerVk) {
+    ReleaseConflictingModifiers(triggerVk);
     INPUT[] inputs = new INPUT[] {
       MakeKey(VK_LCONTROL, false),
       MakeKey(vk, false),
@@ -244,10 +478,10 @@ public static class LunoWin32Input {
     SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
   }
 
-  public static string CopySelection(int releaseWaitMs, int clipboardWaitMs) {
-    WaitForModifiersRelease(releaseWaitMs);
+  public static string CopySelection(int releaseWaitMs, int clipboardWaitMs, ushort triggerVk) {
+    WaitForModifiersRelease(releaseWaitMs, triggerVk);
     uint seqBefore = GetClipboardSequenceNumber();
-    SendCtrlKey(VK_C);
+    SendCtrlKey(VK_C, triggerVk);
     int elapsed = 0;
     while (elapsed < clipboardWaitMs) {
       if (GetClipboardSequenceNumber() != seqBefore) {
@@ -260,8 +494,8 @@ public static class LunoWin32Input {
     return "UNCHANGED";
   }
 
-  public static string PasteClipboard() {
-    SendCtrlKey(VK_V);
+  public static string PasteClipboard(ushort triggerVk) {
+    SendCtrlKey(VK_V, triggerVk);
     return "PASTED";
   }
 
@@ -349,13 +583,29 @@ while ($true) {
   if ($null -eq $line) { break }
   $cmd = $line.Trim()
   if ($cmd -eq "EXIT") { break }
-  elseif ($cmd -eq "COPY") {
-    $res = [LunoWin32Input]::CopySelection(400, 300)
+  elseif ($cmd -eq "COPY" -or $cmd.StartsWith("COPY ")) {
+    $parts = $cmd.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)
+    [uint16]$vkArg = 0x4C
+    if ($parts.Length -ge 2) {
+      [uint16]$parsedVk = 0
+      if ([uint16]::TryParse($parts[1], [ref]$parsedVk) -and $parsedVk -gt 0) {
+        $vkArg = $parsedVk
+      }
+    }
+    $res = [LunoWin32Input]::CopySelection(400, 300, $vkArg)
     [Console]::Out.WriteLine($res)
     [Console]::Out.Flush()
   }
-  elseif ($cmd -eq "PASTE") {
-    $res = [LunoWin32Input]::PasteClipboard()
+  elseif ($cmd -eq "PASTE" -or $cmd.StartsWith("PASTE ")) {
+    $parts = $cmd.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)
+    [uint16]$vkArg = 0x4C
+    if ($parts.Length -ge 2) {
+      [uint16]$parsedVk = 0
+      if ([uint16]::TryParse($parts[1], [ref]$parsedVk) -and $parsedVk -gt 0) {
+        $vkArg = $parsedVk
+      }
+    }
+    $res = [LunoWin32Input]::PasteClipboard($vkArg)
     [Console]::Out.WriteLine($res)
     [Console]::Out.Flush()
   }
@@ -569,8 +819,10 @@ function createWin32InputWorker(spawnImpl = spawn) {
         console.warn("Win32 global fix-language worker warm-up failed:", err?.message || err);
       });
     },
-    copySelection: () => sendCommand("COPY", 2000),
-    pasteClipboard: () => sendCommand("PASTE", 1500),
+    copySelection: (triggerVk = 0x4c) =>
+      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `COPY ${triggerVk}` : "COPY", 2000),
+    pasteClipboard: (triggerVk = 0x4c) =>
+      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `PASTE ${triggerVk}` : "PASTE", 1500),
     switchKeyboardLayout: (targetLang, hwndStr = "") => {
       if (targetLang !== "th" && targetLang !== "en") return Promise.resolve("UNSUPPORTED");
       const cmd = hwndStr ? `SWITCH_LANG ${targetLang} ${hwndStr}` : `SWITCH_LANG ${targetLang}`;
@@ -697,6 +949,7 @@ function createNativeHelperController({
 
   const startOrSync = async ({
     enabled,
+    shortcut = GLOBAL_FIX_LANGUAGE_SHORTCUT,
     switchKeyboardLayout = true,
     language,
     labels,
@@ -709,6 +962,7 @@ function createNativeHelperController({
 
     writeConfigFile({
       enabled: Boolean(enabled),
+      shortcut: normalizeGlobalShortcutAccelerator(shortcut),
       switchKeyboardLayout: switchKeyboardLayout !== false,
       language: language || "en",
       lunoPid,
@@ -770,10 +1024,17 @@ function createNativeHelperController({
     return { running: false, registered: false, autoStart: false };
   };
 
-  const detachFromLunoOnQuit = ({ enabled, switchKeyboardLayout = true, language, labels }) => {
+  const detachFromLunoOnQuit = ({
+    enabled,
+    shortcut = GLOBAL_FIX_LANGUAGE_SHORTCUT,
+    switchKeyboardLayout = true,
+    language,
+    labels,
+  }) => {
     if (!configPath) return;
     writeConfigFile({
       enabled: Boolean(enabled),
+      shortcut: normalizeGlobalShortcutAccelerator(shortcut),
       switchKeyboardLayout: switchKeyboardLayout !== false,
       language: language || "en",
       lunoPid: 0,
@@ -876,6 +1137,9 @@ function createSystemFixLanguageManager({
   restoreDelayMs = 240,
 } = {}) {
   let enabled = false;
+  let shortcut = GLOBAL_FIX_LANGUAGE_SHORTCUT;
+  let parsedShortcut = parseGlobalShortcutAccelerator(GLOBAL_FIX_LANGUAGE_SHORTCUT);
+  let registeredElectronShortcut = null;
   let backgroundHelperEnabled = false;
   let switchKeyboardOnFix = true;
   let language = "en";
@@ -920,7 +1184,7 @@ function createSystemFixLanguageManager({
     },
     copySelection: async () => {
       if (win32Worker) {
-        return await win32Worker.copySelection();
+        return await win32Worker.copySelection(parsedShortcut?.vk || 0x4c);
       }
       if (platform === "darwin") {
         await delay(140);
@@ -934,7 +1198,7 @@ function createSystemFixLanguageManager({
     },
     pasteClipboard: async () => {
       if (win32Worker) {
-        return await win32Worker.pasteClipboard();
+        return await win32Worker.pasteClipboard(parsedShortcut?.vk || 0x4c);
       }
       if (platform === "darwin") {
         await runOsascript('tell application "System Events" to keystroke "v" using command down');
@@ -1275,27 +1539,34 @@ function createSystemFixLanguageManager({
   };
 
   const unregisterElectronShortcut = () => {
+    const targetAccelerator = registeredElectronShortcut || shortcut;
     if (electronRegistered && globalShortcut && typeof globalShortcut.unregister === "function") {
       try {
-        globalShortcut.unregister(GLOBAL_FIX_LANGUAGE_SHORTCUT);
+        globalShortcut.unregister(targetAccelerator);
       } catch {
         /* ignore unregister failure */
       }
     }
     electronRegistered = false;
+    registeredElectronShortcut = null;
   };
 
   const registerElectronShortcut = () => {
+    if (electronRegistered && registeredElectronShortcut !== shortcut) {
+      unregisterElectronShortcut();
+    }
     if (!electronRegistered && globalShortcut && typeof globalShortcut.register === "function") {
       try {
         electronRegistered = Boolean(
-          globalShortcut.register(GLOBAL_FIX_LANGUAGE_SHORTCUT, () => {
+          globalShortcut.register(shortcut, () => {
             void handleShortcutTrigger();
           })
         );
+        registeredElectronShortcut = electronRegistered ? shortcut : null;
       } catch (err) {
         console.warn("Failed registering global Fix Language shortcut:", err?.message || err);
         electronRegistered = false;
+        registeredElectronShortcut = null;
       }
     }
     if (electronRegistered) {
@@ -1309,7 +1580,7 @@ function createSystemFixLanguageManager({
     return {
       enabled,
       registered: useHelper ? helperRegistered : electronRegistered,
-      shortcut: GLOBAL_FIX_LANGUAGE_SHORTCUT,
+      shortcut,
       platform,
       backgroundHelperSupported,
       backgroundHelperEnabled: backgroundHelperSupported && backgroundHelperEnabled,
@@ -1332,6 +1603,11 @@ function createSystemFixLanguageManager({
             labels[k] = v.trim();
           }
         }
+      }
+      if (typeof config.shortcut === "string" && config.shortcut.trim()) {
+        const nextShortcut = normalizeGlobalShortcutAccelerator(config.shortcut);
+        shortcut = nextShortcut;
+        parsedShortcut = parseGlobalShortcutAccelerator(nextShortcut);
       }
       if (typeof config.enabled === "boolean") {
         enabled = config.enabled;
@@ -1359,12 +1635,13 @@ function createSystemFixLanguageManager({
     }
 
     if (backgroundHelperEnabled && helperSupported) {
-      // Yield Electron globalShortcut so LunoFixLang.exe owns Ctrl+Shift+L exclusively without conflict
+      // Yield Electron globalShortcut so LunoFixLang.exe owns the shortcut exclusively without conflict
       unregisterElectronShortcut();
       driver.stop?.();
 
       const res = await nativeHelper.startOrSync({
         enabled: true,
+        shortcut,
         switchKeyboardLayout: switchKeyboardOnFix,
         language,
         labels,
@@ -1399,6 +1676,7 @@ function createSystemFixLanguageManager({
   const restartBackgroundHelper = () => {
     return configure({
       enabled: true,
+      shortcut,
       backgroundHelper: true,
       switchKeyboardLayout: switchKeyboardOnFix,
       language,
@@ -1487,12 +1765,7 @@ function createSystemFixLanguageManager({
         }
       }
 
-      if (input.type !== "keyDown") return;
-      const ctrlOrCmd = Boolean(input.control || input.meta);
-      if (!ctrlOrCmd || !input.shift || input.alt) return;
-      const keyLower = typeof input.key === "string" ? input.key.toLowerCase() : "";
-      const isL = input.code === "KeyL" || keyLower === "l" || input.key === "ศ";
-      if (!isL) return;
+      if (!matchesBeforeInputShortcut(input, parsedShortcut)) return;
 
       event.preventDefault();
       const hostWin =
@@ -1511,6 +1784,7 @@ function createSystemFixLanguageManager({
     if (enabled && backgroundHelperEnabled && nativeHelper.isSupported?.()) {
       nativeHelper.detachFromLunoOnQuit({
         enabled: true,
+        shortcut,
         switchKeyboardLayout: switchKeyboardOnFix,
         language,
         labels,
@@ -1534,6 +1808,9 @@ function createSystemFixLanguageManager({
 
 module.exports = {
   GLOBAL_FIX_LANGUAGE_SHORTCUT,
+  parseGlobalShortcutAccelerator,
+  normalizeGlobalShortcutAccelerator,
+  matchesBeforeInputShortcut,
   WM_INPUTLANGCHANGE,
   WM_LUNO_FIX_LANGUAGE,
   WM_LUNO_KEYBOARD_LANG_CHANGED,

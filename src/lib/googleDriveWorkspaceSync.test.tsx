@@ -126,5 +126,31 @@ describe("Workspace-scoped Google Drive folder caching", () => {
 
     unsub();
   });
+
+  it("should update syncEngine status to offline and return offline result when triggering sync while offline", async () => {
+    const { saveTokenInfo, saveUserProfile } = await import("@/lib/googleDriveAuth");
+
+    saveUserProfile({ email: "offline@example.com", name: "Offline User" });
+    saveTokenInfo("valid_token", 3600, undefined, "refresh_token_offline");
+
+    Object.defineProperty(window.navigator, "onLine", {
+      value: false,
+      writable: true,
+      configurable: true,
+    });
+
+    try {
+      const result = await syncEngine.triggerFullSync([]);
+      expect(result).toEqual({ status: "offline" });
+      expect(syncEngine.getState().status).toBe("offline");
+    } finally {
+      Object.defineProperty(window.navigator, "onLine", {
+        value: true,
+        writable: true,
+        configurable: true,
+      });
+      syncEngine.disconnect();
+    }
+  });
 });
 

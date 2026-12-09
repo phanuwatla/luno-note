@@ -205,7 +205,7 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
 
         {/* Note Name & Heading */}
         <h2 className="text-base font-semibold text-foreground line-clamp-1 mb-1">
-          {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("pinLock.unlockTitle"))}
+          {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("pinLock.unlockTitle"))}
         </h2>
         <p className="text-xs text-muted-foreground max-w-xs mb-4">
           {t("pinLock.unlockDesc")}

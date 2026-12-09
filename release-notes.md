@@ -1,3 +1,35 @@
+## Release Notes - Luno Note v1.6.2
+
+### Overview
+Luno Note version 1.6.2 introduces **Luno AI Real-Time App Awareness & Safe 3-Tier In-App Control**, expands personalization to **48 Visual Styles** with dynamic accent/contrast harmonization and independent **Interface & Editor Text Colors**, adds **Customizable Keyboard Shortcuts** synced through to the Windows background helper `LunoFixLang`, upgrades **In-Note Find (`Ctrl+F`)**, **Table Grid Picker & Column Alignment**, **Text/Highlight Color Marks**, **Full-Format 6-Digit PIN Locking Parity**, and **Google Drive Mirror Sync & Collision Safety** alongside refreshed Tips & Luno AI knowledge.
+
+### Key Improvements & New Features
+
+#### 1. Luno AI App Awareness & 3-Tier Safe In-App Control
+- **Workspace Awareness & Controls**: Opt-in **Real-Time App Awareness** and **In-App Control** allow Luno AI to read unlocked workspace summary/preferences, execute safe UI tweaks immediately with 1-click **Undo**, and propose note creation, tagging, appending, renaming, or trashing via preview **Confirmation Cards** (`Confirm Every Action` toggle supported).
+- **Strict Isolation**: Prompt-injection defenses block actions sourced from attached/note text and strictly prohibit accessing API keys, OAuth tokens, system paths, or PIN-locked notes.
+
+#### 2. 48 Visual Styles & Independent Text Color Customization
+- **Expanded Theme Gallery**: Grew Visual Styles to **48 themes** with automated WCAG contrast/hue harmonization across accent choices.
+- **Interface & Editor Text Colors**: Independent pickers for UI text color and editor text color with 1-click Reset to Theme Default.
+
+#### 3. Customizable Keyboard Shortcuts & Global Fix Language Integration
+- **Custom Key Recording**: Customize shortcuts in **Settings → Shortcuts** across General, Formatting, Canvas, PDF, and global **Fix Language** with conflict detection synced directly to Windows helper `LunoFixLang.exe`.
+
+#### 4. In-Note Search, Interactive Table Picker, Text Colors & Plain Paste
+- **In-Note Find (`Ctrl+F`)**: Highlights all matches cleanly in Markdown and Plain Text notes with `Enter`/`Shift+Enter` navigation and `Escape` clear/close.
+- **Table Grid Picker & Formatting**: `6×8` hover Grid Picker (or custom size up to `20×12`) with header toggle, per-column alignment, per-selection text/highlight colors, and `Paste Plain Text`.
+
+#### 5. All-Format PIN Locking, Google Drive Mirror Sync & Quality Hardening
+- **Full PIN Locking Parity (`LN-LOCK-01`)**: Consistent 6-digit PIN AES-256 locking across all creatable file extensions (`.md`, `.markdown`, `.txt`, `.html`, `.htm`, `.css`, `.js`, `.mjs`, `.cjs`, `.canvas`).
+- **Mirror Sync & Collision Safety**: Enhanced Google Drive Mirror Sync with descriptive sync toasts, non-overwriting file/folder collision guards, case-only rename handling, compact trailing file type badges, and refreshed Tip of the day & Luno AI knowledge.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.2.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.6.1
 
 ### Overview

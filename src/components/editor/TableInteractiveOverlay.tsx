@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor as TiptapEditor } from "@tiptap/react";
 import {
-  Check,
   ChevronUp,
   ChevronDown,
   Plus,
@@ -15,18 +14,64 @@ import {
   ChevronRight,
   Columns,
   Layers,
-  Trash2,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DeleteRowIcon } from "@/components/icons/DeleteRowIcon";
 import { DeleteColumnIcon } from "@/components/icons/DeleteColumnIcon";
 import { DeleteTableIcon } from "@/components/icons/DeleteTableIcon";
+import {
+  appendColumnToTableEnd,
+  appendRowToTableEnd,
+  clearActiveTableCellContents,
+  duplicateActiveTableColumn,
+  duplicateActiveTableRow,
+  getActiveTableColumnAlignment,
+  setTableColumnAlignment,
+  type TableAlignment,
+} from "./tableUtils";
+
+interface ClippedRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+
+interface OverlayGeometry {
+  tableRect: ClippedRect;
+  cellRect: ClippedRect;
+  /** Visible vertical segment of the right `+` bar clipped to the editor scroll viewport */
+  rightBar: { top: number; left: number; height: number } | null;
+  /** Visible horizontal segment of the bottom `+` bar clipped to the table wrapper & scroll viewport */
+  bottomBar: { top: number; left: number; width: number } | null;
+  /** Whether the active cell's top handle bar lies inside the visible scroll viewport */
+  showTopHandle: boolean;
+  /** Whether the active cell outline lies inside the visible scroll viewport */
+  showCellOutline: boolean;
+  /** Clipped outline rect for the active cell */
+  clippedCellOutline: { top: number; left: number; width: number; height: number } | null;
+}
+
+function toClippedRect(r: DOMRect): ClippedRect {
+  return {
+    top: r.top,
+    left: r.left,
+    width: r.width,
+    height: r.height,
+    right: r.right,
+    bottom: r.bottom,
+  };
+}
 
 export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
   const { t } = useTranslation();
-  const [tableRect, setTableRect] = useState<DOMRect | null>(null);
-  const [cellRect, setCellRect] = useState<DOMRect | null>(null);
+  const [geometry, setGeometry] = useState<OverlayGeometry | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [duplicateSubmenuOpen, setDuplicateSubmenuOpen] = useState(false);
@@ -54,25 +99,31 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
     setCanScrollDown(hasScrollable && el.scrollTop < el.scrollHeight - el.clientHeight - 2);
   }, []);
 
-  const startAutoScroll = useCallback((direction: "up" | "down") => {
-    stopAutoScroll();
-    const step = () => {
+  const startAutoScroll = useCallback(
+    (direction: "up" | "down") => {
+      stopAutoScroll();
+      const step = () => {
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        el.scrollTop += direction === "up" ? -12 : 12;
+        checkScroll();
+      };
+      step();
+      scrollIntervalRef.current = setInterval(step, 30);
+    },
+    [checkScroll, stopAutoScroll]
+  );
+
+  const scrollMenu = useCallback(
+    (direction: "up" | "down") => {
       const el = scrollContainerRef.current;
       if (!el) return;
-      el.scrollTop += direction === "up" ? -12 : 12;
-      checkScroll();
-    };
-    step();
-    scrollIntervalRef.current = setInterval(step, 30);
-  }, [checkScroll, stopAutoScroll]);
-
-  const scrollMenu = useCallback((direction: "up" | "down") => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const delta = direction === "up" ? -100 : 100;
-    el.scrollBy({ top: delta, behavior: "smooth" });
-    setTimeout(checkScroll, 150);
-  }, [checkScroll]);
+      const delta = direction === "up" ? -100 : 100;
+      el.scrollBy({ top: delta, behavior: "smooth" });
+      setTimeout(checkScroll, 150);
+    },
+    [checkScroll]
+  );
 
   useEffect(() => {
     if (menuOpen) {
@@ -106,8 +157,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
 
   const updatePositions = useCallback(() => {
     if (!editor || editor.isDestroyed || !editor.isActive("table")) {
-      setTableRect((prev) => (prev !== null ? null : prev));
-      setCellRect((prev) => (prev !== null ? null : prev));
+      setGeometry((prev) => (prev !== null ? null : prev));
       return;
     }
 
@@ -121,15 +171,33 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       const tableEl = (node as HTMLElement)?.closest?.("table") as HTMLElement | null;
 
       if (!tableEl) {
-        setCellRect((prev) => (prev !== null ? null : prev));
-        setTableRect((prev) => (prev !== null ? null : prev));
+        setGeometry((prev) => (prev !== null ? null : prev));
         return;
       }
 
-      setTableRect(tableEl.getBoundingClientRect());
+      const rawTableRect = tableEl.getBoundingClientRect();
+      if (rawTableRect.width <= 0 || rawTableRect.height <= 0) {
+        setGeometry((prev) => (prev !== null ? null : prev));
+        return;
+      }
 
-      // Check if multiple cells are selected (.selectedCell)
+      const wrapperEl = tableEl.closest(".tableWrapper") as HTMLElement | null;
+      const scrollEl =
+        (editor.view.dom.closest(".editor-scroll-container") as HTMLElement | null) ||
+        (editor.view.dom.closest(".overflow-y-auto") as HTMLElement | null);
+
+      const viewportTop = scrollEl ? scrollEl.getBoundingClientRect().top : 0;
+      const viewportBottom = scrollEl ? scrollEl.getBoundingClientRect().bottom : window.innerHeight;
+      const viewportLeft = scrollEl ? scrollEl.getBoundingClientRect().left : 0;
+      const viewportRight = scrollEl ? scrollEl.getBoundingClientRect().right : window.innerWidth;
+
+      const wrapperRect = wrapperEl ? wrapperEl.getBoundingClientRect() : rawTableRect;
+      const clipLeft = Math.max(viewportLeft, wrapperRect.left);
+      const clipRight = Math.min(viewportRight, wrapperRect.right);
+
+      // Determine active cell or multi-cell selection rect
       const selectedCells = tableEl.querySelectorAll("td.selectedCell, th.selectedCell");
+      let rawCellRect: ClippedRect | null = null;
 
       if (selectedCells.length > 0) {
         let minTop = Infinity;
@@ -145,18 +213,88 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
           if (r.bottom > maxBottom) maxBottom = r.bottom;
         });
 
-        setCellRect(new DOMRect(minLeft, minTop, maxRight - minLeft, maxBottom - minTop));
+        rawCellRect = {
+          top: minTop,
+          left: minLeft,
+          width: maxRight - minLeft,
+          height: maxBottom - minTop,
+          right: maxRight,
+          bottom: maxBottom,
+        };
       } else {
         const cellEl = (node as HTMLElement)?.closest?.("td, th") as HTMLElement | null;
         if (cellEl) {
-          setCellRect(cellEl.getBoundingClientRect());
-        } else {
-          setCellRect((prev) => (prev !== null ? null : prev));
+          rawCellRect = toClippedRect(cellEl.getBoundingClientRect());
         }
       }
+
+      if (!rawCellRect) {
+        setGeometry((prev) => (prev !== null ? null : prev));
+        return;
+      }
+
+      // Clip active cell outline to visible viewport & horizontal wrapper
+      const outlineTop = Math.max(rawCellRect.top, viewportTop);
+      const outlineBottom = Math.min(rawCellRect.bottom, viewportBottom);
+      const outlineLeft = Math.max(rawCellRect.left, clipLeft);
+      const outlineRight = Math.min(rawCellRect.right, clipRight);
+      const showCellOutline = outlineBottom - outlineTop > 2 && outlineRight - outlineLeft > 2;
+      const clippedCellOutline = showCellOutline
+        ? {
+            top: outlineTop,
+            left: outlineLeft,
+            width: outlineRight - outlineLeft,
+            height: outlineBottom - outlineTop,
+          }
+        : null;
+
+      const handleCenterX = rawCellRect.left + rawCellRect.width / 2;
+      const showTopHandle =
+        rawCellRect.top >= viewportTop + 2 &&
+        rawCellRect.top <= viewportBottom - 4 &&
+        handleCenterX >= clipLeft + 8 &&
+        handleCenterX <= clipRight - 8;
+
+      // Clip right `+` bar vertically to scroll viewport and place at visible right edge of table
+      const rightBarTop = Math.max(rawTableRect.top, viewportTop + 2);
+      const rightBarBottom = Math.min(rawTableRect.bottom, viewportBottom - 2);
+      const visibleTableRight = Math.min(rawTableRect.right, clipRight);
+      const rightBarLeft = visibleTableRight + 10;
+      const rightBar =
+        rightBarBottom - rightBarTop >= 18 && rightBarLeft + 16 <= viewportRight + 24
+          ? {
+              top: rightBarTop,
+              left: rightBarLeft,
+              height: rightBarBottom - rightBarTop,
+            }
+          : null;
+
+      // Clip bottom `+` bar horizontally to visible wrapper and hide if scrolled out of viewport
+      const bottomBarTop = rawTableRect.bottom + 10;
+      const bottomBarLeft = Math.max(rawTableRect.left, clipLeft);
+      const bottomBarRight = Math.min(rawTableRect.right, clipRight);
+      const bottomBar =
+        bottomBarTop >= viewportTop &&
+        bottomBarTop + 16 <= viewportBottom &&
+        bottomBarRight - bottomBarLeft >= 24
+          ? {
+              top: bottomBarTop,
+              left: bottomBarLeft,
+              width: bottomBarRight - bottomBarLeft,
+            }
+          : null;
+
+      setGeometry({
+        tableRect: toClippedRect(rawTableRect),
+        cellRect: rawCellRect,
+        rightBar,
+        bottomBar,
+        showTopHandle,
+        showCellOutline,
+        clippedCellOutline,
+      });
     } catch {
-      setCellRect((prev) => (prev !== null ? null : prev));
-      setTableRect((prev) => (prev !== null ? null : prev));
+      setGeometry((prev) => (prev !== null ? null : prev));
     }
   }, [editor]);
 
@@ -168,6 +306,9 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
     const handleTransaction = () => {
       if (editor.isActive("table")) {
         updatePositions();
+      } else {
+        setMenuOpen(false);
+        setGeometry((prev) => (prev !== null ? null : prev));
       }
     };
 
@@ -188,7 +329,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
 
   let isMultiSelection = false;
   try {
-    if (editor && !editor.isDestroyed && tableRect) {
+    if (editor && !editor.isDestroyed && geometry) {
       const { selection } = editor.state;
       const domAtPos = editor.view.domAtPos(selection.from);
       let node: Node | null = domAtPos.node;
@@ -206,6 +347,10 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
 
   const canMerge = editor?.can()?.mergeCells();
   const canSplit = editor?.can()?.splitCell();
+  const activeAlignment: TableAlignment =
+    editor && !editor.isDestroyed && editor.isActive("table")
+      ? getActiveTableColumnAlignment(editor)
+      : "left";
 
   const items = useMemo(() => {
     if (!editor || editor.isDestroyed) return [];
@@ -271,25 +416,7 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         label: t("editor.clearContents"),
         icon: <Eraser className="h-4 w-4 shrink-0" />,
         action: () => {
-          const { state, view } = editor;
-          if (!state.selection.empty) {
-            editor.chain().focus(undefined, { scrollIntoView: false }).deleteSelection().run();
-            return;
-          }
-          const $from = state.selection.$from;
-          for (let d = $from.depth; d > 0; d--) {
-            const node = $from.node(d);
-            if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
-              const start = $from.start(d);
-              const end = $from.end(d);
-              const paragraph = state.schema.nodes.paragraph?.create();
-              if (paragraph) {
-                view.dispatch(state.tr.replaceWith(start, end, paragraph));
-                editor.commands.focus(start + 1, { scrollIntoView: false });
-              }
-              return;
-            }
-          }
+          clearActiveTableCellContents(editor);
         },
       },
       {
@@ -317,62 +444,15 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
   }, [editor, isMultiSelection, canMerge, canSplit, t]);
 
   const duplicateActiveRow = useCallback(() => {
-    const { state, view } = editor;
-    const $from = state.selection.$from;
-    for (let d = $from.depth; d > 0; d--) {
-      const node = $from.node(d);
-      if (node.type.name === "tableRow") {
-        const rowAfterPos = $from.after(d);
-        const clonedRow = node.type.create(node.attrs, node.content, node.marks);
-        view.dispatch(state.tr.insert(rowAfterPos, clonedRow));
-        editor.commands.focus(undefined, { scrollIntoView: false });
-        return;
-      }
+    if (!duplicateActiveTableRow(editor)) {
+      editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run();
     }
-    editor.chain().focus(undefined, { scrollIntoView: false }).addRowAfter().run();
   }, [editor]);
 
   const duplicateActiveColumn = useCallback(() => {
-    const { state, view } = editor;
-    const $from = state.selection.$from;
-    let tableDepth = -1;
-    let cellDepth = -1;
-    for (let d = $from.depth; d > 0; d--) {
-      const name = $from.node(d).type.name;
-      if ((name === "tableCell" || name === "tableHeader") && cellDepth === -1) {
-        cellDepth = d;
-      }
-      if (name === "table") {
-        tableDepth = d;
-        break;
-      }
+    if (!duplicateActiveTableColumn(editor)) {
+      editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run();
     }
-    if (tableDepth > 0 && cellDepth > 0) {
-      const rowDepth = cellDepth - 1;
-      const colIndex = $from.index(rowDepth);
-      const tableNode = $from.node(tableDepth);
-      const tableStart = $from.start(tableDepth);
-      let tr = state.tr;
-      let offset = 0;
-      tableNode.forEach((rowNode, rowOffset) => {
-        if (rowNode.type.name === "tableRow" && colIndex < rowNode.childCount) {
-          let cellPos = tableStart + rowOffset + 1;
-          for (let i = 0; i <= colIndex; i++) {
-            cellPos += rowNode.child(i).nodeSize;
-          }
-          const targetCell = rowNode.child(colIndex);
-          const clonedCell = targetCell.type.create(targetCell.attrs, targetCell.content, targetCell.marks);
-          tr = tr.insert(cellPos + offset, clonedCell);
-          offset += clonedCell.nodeSize;
-        }
-      });
-      if (tr.docChanged) {
-        view.dispatch(tr);
-        editor.commands.focus(undefined, { scrollIntoView: false });
-        return;
-      }
-    }
-    editor.chain().focus(undefined, { scrollIntoView: false }).addColumnAfter().run();
   }, [editor]);
 
   const normalItems = useMemo(() => items.filter((item) => !item.danger), [items]);
@@ -459,104 +539,171 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
     }
   }, [selectedIndex, menuOpen]);
 
-  if (!editor || !editor.isEditable || editor.isDestroyed || !editor.isActive("table") || !tableRect || !cellRect) {
+  if (!editor || !editor.isEditable || editor.isDestroyed || !editor.isActive("table") || !geometry) {
     return null;
   }
 
+  const { cellRect, rightBar, bottomBar, showTopHandle, clippedCellOutline } = geometry;
   let currentFlatIndex = 0;
+
+  const clampedMenuTop = Math.max(8, Math.min(menuPos.top, window.innerHeight - 360));
+  const clampedMenuLeft = Math.max(8, Math.min(menuPos.left, window.innerWidth - 240));
 
   return (
     <>
       {/* Active Focused Cell Blue Outline */}
-      <div
-        className="fixed pointer-events-none z-20 border-2 border-primary rounded-[2px]"
-        style={{
-          top: `${cellRect.top}px`,
-          left: `${cellRect.left}px`,
-          width: `${cellRect.width}px`,
-          height: `${cellRect.height}px`,
-        }}
-      />
+      {clippedCellOutline && (
+        <div
+          className="fixed pointer-events-none z-20 border-2 border-primary rounded-[2px]"
+          style={{
+            top: `${clippedCellOutline.top}px`,
+            left: `${clippedCellOutline.left}px`,
+            width: `${clippedCellOutline.width}px`,
+            height: `${clippedCellOutline.height}px`,
+          }}
+        />
+      )}
 
       {/* Column Handle Bar */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            className="fixed z-20 cursor-pointer rounded-full bg-primary shadow-sm hover:scale-110 transition-transform -translate-x-1/2 -translate-y-1/2"
-            style={{
-              top: `${cellRect.top + 1}px`,
-              left: `${cellRect.left + cellRect.width / 2}px`,
-              width: "20px",
-              height: "6px",
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenuPos({ top: cellRect.top + 10, left: cellRect.left + cellRect.width / 2 - 100 });
-              setMenuOpen((v) => !v);
-            }}
-          />
-        </TooltipTrigger>
-        <TooltipContent>{t("editor.tableOptions")}</TooltipContent>
-      </Tooltip>
+      {showTopHandle && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("editor.tableOptions")}
+              data-table-handle="true"
+              className="fixed z-20 cursor-pointer rounded-full bg-primary shadow-sm hover:scale-110 transition-transform -translate-x-1/2 -translate-y-1/2 border-0 p-0"
+              style={{
+                top: `${cellRect.top + 1}px`,
+                left: `${cellRect.left + cellRect.width / 2}px`,
+                width: "20px",
+                height: "6px",
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuPos({ top: cellRect.top + 10, left: cellRect.left + cellRect.width / 2 - 112 });
+                setMenuOpen((v) => !v);
+              }}
+            />
+          </TooltipTrigger>
+          <TooltipContent>{t("editor.tableOptions")}</TooltipContent>
+        </Tooltip>
+      )}
 
-      {/* Right Margin Plus Button (+) to add Column */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
-            style={{
-              top: `${tableRect.top}px`,
-              left: `${tableRect.right + 10}px`,
-              width: "16px",
-              height: `${tableRect.height}px`,
-            }}
-            onClick={() => {
-              editor.chain().focus().addColumnAfter().run();
-              setTimeout(updatePositions, 50);
-            }}
-          >
-            <Plus className="h-3 w-3" />
-          </div>
-        </TooltipTrigger>
-        <TooltipContent>{t("editor.addColumnRight")}</TooltipContent>
-      </Tooltip>
+      {/* Right Margin Plus Button (+) to append Column at far right of table */}
+      {rightBar && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("editor.addColumnEnd")}
+              data-table-add-col="true"
+              className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all p-0"
+              style={{
+                top: `${rightBar.top}px`,
+                left: `${rightBar.left}px`,
+                width: "16px",
+                height: `${rightBar.height}px`,
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                appendColumnToTableEnd(editor);
+                setTimeout(updatePositions, 50);
+              }}
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{t("editor.addColumnEnd")}</TooltipContent>
+        </Tooltip>
+      )}
 
-      {/* Bottom Margin Plus Button (+) to add Row */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all"
-            style={{
-              top: `${tableRect.bottom + 10}px`,
-              left: `${tableRect.left}px`,
-              width: `${tableRect.width}px`,
-              height: "16px",
-            }}
-            onClick={() => {
-              editor.chain().focus().addRowAfter().run();
-              setTimeout(updatePositions, 50);
-            }}
-          >
-            <Plus className="h-3 w-3" />
-          </div>
-        </TooltipTrigger>
-        <TooltipContent>{t("editor.addRowBelow")}</TooltipContent>
-      </Tooltip>
+      {/* Bottom Margin Plus Button (+) to append Row at very bottom of table */}
+      {bottomBar && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("editor.addRowEnd")}
+              data-table-add-row="true"
+              className="fixed z-20 flex items-center justify-center rounded-lg border border-border/80 bg-popover/90 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-accent/10 cursor-pointer shadow-sm transition-all p-0"
+              style={{
+                top: `${bottomBar.top}px`,
+                left: `${bottomBar.left}px`,
+                width: `${bottomBar.width}px`,
+                height: "16px",
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                appendRowToTableEnd(editor);
+                setTimeout(updatePositions, 50);
+              }}
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{t("editor.addRowEnd")}</TooltipContent>
+        </Tooltip>
+      )}
 
-      {/* Floating Actions Popover Card (100% Identical to Slash Commands Menu with Chevron Scroll Indicators) */}
+      {/* Floating Actions Popover Card */}
       {menuOpen && (
         <div
           ref={popoverRef}
           data-slash-menu="true"
+          data-table-actions-menu="true"
           className="fixed z-[60] w-56 rounded-xl border border-border/80 bg-popover p-1.5 shadow-xl animate-in fade-in-80 zoom-in-95 flex flex-col max-h-80 overflow-hidden text-popover-foreground select-none"
           style={{
-            top: `${Math.min(menuPos.top, window.innerHeight - 360)}px`,
-            left: `${Math.min(menuPos.left, window.innerWidth - 240)}px`,
+            top: `${clampedMenuTop}px`,
+            left: `${clampedMenuLeft}px`,
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground tracking-wider border-b border-border/40 shrink-0">
             {t("editor.tableOptions")}
+          </div>
+
+          {/* Quick Column Alignment Strip */}
+          <div className="flex items-center justify-between gap-1 px-2 py-1.5 border-b border-border/40 shrink-0">
+            <span className="text-[11px] font-medium text-muted-foreground pl-1">
+              {t("editor.columnAlignment")}
+            </span>
+            <div className="flex items-center gap-0.5">
+              {(
+                [
+                  { id: "left" as const, icon: AlignLeft, label: t("editor.alignLeft") },
+                  { id: "center" as const, icon: AlignCenter, label: t("editor.alignCenter") },
+                  { id: "right" as const, icon: AlignRight, label: t("editor.alignRight") },
+                ] as const
+              ).map(({ id, icon: IconComp, label }) => {
+                const isActive = activeAlignment === id;
+                return (
+                  <Tooltip key={id}>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={label}
+                        aria-pressed={isActive}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setTableColumnAlignment(editor, id);
+                          setMenuOpen(false);
+                        }}
+                        className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-primary/15 text-primary"
+                            : "text-muted-foreground hover:bg-primary/[0.08] hover:text-primary"
+                        }`}
+                      >
+                        <IconComp className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{label}</TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </div>
           </div>
 
           {canScrollUp && (

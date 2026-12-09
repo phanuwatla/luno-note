@@ -736,7 +736,7 @@ export default function TagsTabView({
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <div className="flex items-center gap-1.5 truncate">
                               <span className="font-semibold text-foreground text-xs truncate group-hover:text-primary transition-colors">
-                                {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
+                                {getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                               </span>
                               {displayTags && displayTags.length > 0 &&
                                 displayTags.slice(0, 3).map((tag, idx) => (
@@ -872,7 +872,7 @@ export default function TagsTabView({
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               {renderNoteIcon(note, "h-4 w-4")}
                               <span className="font-semibold text-xs text-foreground group-hover:text-primary transition-colors truncate">
-                                {getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
+                                {getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                               </span>
                             </div>
 

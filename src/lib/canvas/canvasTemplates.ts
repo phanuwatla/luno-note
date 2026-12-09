@@ -138,7 +138,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 460,
             color: "2",
-            label: isTh ? "รอดำเนินการ (To Do)" : "To Do",
+            label: isTh ? "รอดำเนินการ" : "To Do",
           },
           {
             id: "kb-grp-doing",
@@ -148,7 +148,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 460,
             color: "5",
-            label: isTh ? "กำลังทำ (In Progress)" : "In Progress",
+            label: isTh ? "กำลังทำ" : "In Progress",
           },
           {
             id: "kb-grp-done",
@@ -158,7 +158,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 460,
             color: "4",
-            label: isTh ? "เสร็จแล้ว (Done)" : "Done",
+            label: isTh ? "เสร็จแล้ว" : "Done",
           },
           {
             id: "kb-c1",
@@ -251,7 +251,7 @@ export function getCanvasTemplateDocument(
             height: 68,
             shape: "pill",
             color: "4",
-            text: isTh ? "**เริ่มต้น (Start)**" : "**Start**",
+            text: isTh ? "**เริ่มต้น**" : "**Start**",
           },
           {
             id: "fc-input",
@@ -317,7 +317,7 @@ export function getCanvasTemplateDocument(
             height: 68,
             shape: "pill",
             color: "4",
-            text: isTh ? "**เสร็จสิ้น (End)**" : "**End**",
+            text: isTh ? "**เสร็จสิ้น**" : "**End**",
           },
         ],
         edges: [
@@ -533,7 +533,7 @@ export function getCanvasTemplateDocument(
             width: 560,
             height: 430,
             color: "5",
-            label: isTh ? "บริการหลังบ้าน (Backend Cluster)" : "Backend Services",
+            label: isTh ? "บริการหลังบ้าน" : "Backend Services",
           },
           {
             id: "sa-client",
@@ -702,7 +702,7 @@ export function getCanvasTemplateDocument(
             height: 76,
             shape: "pill",
             color: "6",
-            text: isTh ? "**หน้าแรก (Landing)**" : "**Landing Page**",
+            text: isTh ? "**หน้าแรก**" : "**Landing Page**",
           },
           {
             id: "uf-auth",
@@ -815,7 +815,7 @@ export function getCanvasTemplateDocument(
             width: 420,
             height: 250,
             color: "4",
-            label: isTh ? "จุดแข็ง (Strengths)" : "Strengths",
+            label: isTh ? "จุดแข็ง" : "Strengths",
           },
           {
             id: "sw-w",
@@ -825,7 +825,7 @@ export function getCanvasTemplateDocument(
             width: 420,
             height: 250,
             color: "2",
-            label: isTh ? "จุดอ่อน (Weaknesses)" : "Weaknesses",
+            label: isTh ? "จุดอ่อน" : "Weaknesses",
           },
           {
             id: "sw-o",
@@ -835,7 +835,7 @@ export function getCanvasTemplateDocument(
             width: 420,
             height: 250,
             color: "5",
-            label: isTh ? "โอกาส (Opportunities)" : "Opportunities",
+            label: isTh ? "โอกาส" : "Opportunities",
           },
           {
             id: "sw-t",
@@ -845,7 +845,7 @@ export function getCanvasTemplateDocument(
             width: 420,
             height: 250,
             color: "1",
-            label: isTh ? "อุปสรรค (Threats)" : "Threats",
+            label: isTh ? "อุปสรรค" : "Threats",
           },
           {
             id: "sw-s1",
@@ -918,7 +918,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 440,
             color: "4",
-            label: isTh ? "สิ่งที่ทำได้ดี (Went Well)" : "What Went Well",
+            label: isTh ? "สิ่งที่ทำได้ดี" : "What Went Well",
           },
           {
             id: "rt-improve",
@@ -928,7 +928,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 440,
             color: "2",
-            label: isTh ? "สิ่งที่ควรปรับปรุง (To Improve)" : "To Improve",
+            label: isTh ? "สิ่งที่ควรปรับปรุง" : "To Improve",
           },
           {
             id: "rt-actions",
@@ -938,7 +938,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 440,
             color: "6",
-            label: isTh ? "แผนลงมือทำ (Action Items)" : "Action Items",
+            label: isTh ? "แผนลงมือทำ" : "Action Items",
           },
           {
             id: "rt-g1",
@@ -1040,7 +1040,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 410,
             color: "4",
-            label: isTh ? "Q1: วางรากฐาน (Foundation)" : "Q1: Foundation",
+            label: isTh ? "Q1: วางรากฐาน" : "Q1: Foundation",
           },
           {
             id: "rm-q2",
@@ -1050,7 +1050,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 410,
             color: "5",
-            label: isTh ? "Q2: เติบโต (Growth)" : "Q2: Growth",
+            label: isTh ? "Q2: เติบโต" : "Q2: Growth",
           },
           {
             id: "rm-q3",
@@ -1060,7 +1060,7 @@ export function getCanvasTemplateDocument(
             width: 310,
             height: 410,
             color: "6",
-            label: isTh ? "Q3: ขยายผล (Scale)" : "Q3: Scale",
+            label: isTh ? "Q3: ขยายผล" : "Q3: Scale",
           },
           {
             id: "rm-c1",
@@ -1286,7 +1286,7 @@ export function getCanvasTemplateDocument(
             height: 100,
             color: "4",
             text: isTh
-              ? "# เป้าหมายหลักประจำสัปดาห์ (Weekly Focus)\nโฟกัส 3 เรื่องสำคัญที่สุดที่ต้องทำให้สำเร็จภายในวันศุกร์นี้"
+              ? "# เป้าหมายหลักประจำสัปดาห์\nโฟกัส 3 เรื่องสำคัญที่สุดที่ต้องทำให้สำเร็จภายในวันศุกร์นี้"
               : "# Weekly Focus & North Star\nKeep attention locked on the 3 highest-leverage outcomes before Friday.",
           },
           {
@@ -1297,7 +1297,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 360,
             color: "1",
-            label: isTh ? "งานสำคัญอันดับต้น (Top 3)" : "Top 3 Priorities",
+            label: isTh ? "งานสำคัญอันดับต้น" : "Top 3 Priorities",
           },
           {
             id: "wp-grp-sched",
@@ -1307,7 +1307,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 360,
             color: "5",
-            label: isTh ? "ตารางงานรายวัน (Mon–Fri)" : "Weekly Schedule",
+            label: isTh ? "ตารางงานรายวัน (จ.–ศ.)" : "Weekly Schedule",
           },
           {
             id: "wp-grp-ideas",
@@ -1317,7 +1317,7 @@ export function getCanvasTemplateDocument(
             width: 300,
             height: 360,
             color: "3",
-            label: isTh ? "โน้ตและไอเดีย (Parking Lot)" : "Notes & Ideas",
+            label: isTh ? "โน้ตและไอเดีย" : "Notes & Ideas",
           },
           {
             id: "wp-c1",
@@ -1396,7 +1396,7 @@ export function getCanvasTemplateDocument(
             width: 780,
             height: 440,
             color: "6",
-            label: isTh ? "แผนผังสรุปบทเรียน (Study Map)" : "Concept & Study Map",
+            label: isTh ? "แผนผังสรุปบทเรียน" : "Concept & Study Map",
           },
           {
             id: "st-1",
@@ -1409,7 +1409,7 @@ export function getCanvasTemplateDocument(
             textAlign: "left",
             verticalAlign: "top",
             text: isTh
-              ? "## คำถามสำคัญ (Cues)\n- ทำไมแนวคิดนี้จึงสำคัญ?\n- เชื่อมโยงกับเรื่องใดบ้าง?"
+              ? "## คำถามสำคัญ\n- ทำไมแนวคิดนี้จึงสำคัญ?\n- เชื่อมโยงกับเรื่องใดบ้าง?"
               : "## Key Questions (Cues)\n- Why does this concept matter?\n- How does it connect?",
           },
           {
@@ -1437,7 +1437,7 @@ export function getCanvasTemplateDocument(
             textAlign: "left",
             verticalAlign: "top",
             text: isTh
-              ? "## สรุปใจความสำคัญ (Summary)\nเขียนสรุปด้วยภาษาของตัวเองภายใน 2–3 ประโยค"
+              ? "## สรุปใจความสำคัญ\nเขียนสรุปด้วยภาษาของตัวเองภายใน 2–3 ประโยค"
               : "## Summary\nDistill the key takeaways in your own words (2-3 sentences).",
           },
         ],

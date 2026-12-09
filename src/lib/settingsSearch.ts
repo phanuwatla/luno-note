@@ -15,6 +15,11 @@ import {
 import type { AvailableModelOption } from "@/lib/geminiApi";
 import type { CustomFont } from "@/lib/customFontStore";
 import { SHORTCUT_GROUPS } from "@/components/shared/ShortcutsSection";
+import {
+  formatShortcutDisplay,
+  getEffectiveShortcut,
+  getShortcutDisplay,
+} from "@/lib/shortcuts";
 import { translate, type AppLanguage } from "@/translation/translate";
 
 export interface SettingsSearchOptionEntry {
@@ -471,6 +476,30 @@ export function buildSettingsSearchCatalog({
       keywordLiterals: ["hex", "color picker"],
     }),
     makeItem({
+      id: "appearance-interface-text-color",
+      category: "appearance",
+      group: { key: "settings.colorSchemeGroup" },
+      title: { key: "settings.interfaceTextColor" },
+      description: { key: "settings.interfaceTextColorDesc" },
+      valuePreview: settings.customInterfaceTextColor
+        ? settings.customInterfaceTextColor.toUpperCase()
+        : translate(language, "settings.themeDefaultColor"),
+      keywordKeys: ["settings.searchKwFonts", "settings.searchKwDarkMode"],
+      keywordLiterals: ["text color", "interface color", "foreground", "hex", "color picker", "สีตัวอักษร"],
+    }),
+    makeItem({
+      id: "appearance-editor-text-color",
+      category: "appearance",
+      group: { key: "settings.colorSchemeGroup" },
+      title: { key: "settings.editorTextColor" },
+      description: { key: "settings.editorTextColorDesc" },
+      valuePreview: settings.customEditorTextColor
+        ? settings.customEditorTextColor.toUpperCase()
+        : translate(language, "settings.themeDefaultColor"),
+      keywordKeys: ["settings.searchKwFonts", "settings.searchKwDarkMode"],
+      keywordLiterals: ["text color", "editor color", "foreground", "hex", "color picker", "สีตัวอักษร"],
+    }),
+    makeItem({
       id: "appearance-tag-color-style",
       category: "appearance",
       group: { key: "settings.colorSchemeGroup" },
@@ -712,15 +741,29 @@ export function buildSettingsSearchCatalog({
   );
 
   if (isElectronDesktop) {
+    const fixLangDisplay = formatShortcutDisplay(
+      getEffectiveShortcut("fixLanguage", settings.customShortcuts)
+    );
     items.push(
       makeItem({
         id: "editor-global-fix-language",
         category: "editor",
         group: { key: "settings.writingBehaviorGroup" },
-        title: { key: "settings.globalFixLanguage" },
-        description: { key: "settings.globalFixLanguageDesc" },
+        title: { key: "settings.globalFixLanguage", vars: { shortcut: fixLangDisplay } },
+        description: { key: "settings.globalFixLanguageDesc", vars: { shortcut: fixLangDisplay } },
         valuePreview: boolLabel(settings.globalFixLanguage !== false),
-        keywordLiterals: ["ctrl+shift+l", "fix language"],
+        keywordLiterals: ["ctrl+shift+l", fixLangDisplay.toLowerCase(), "fix language"],
+      }),
+      makeItem({
+        id: "editor-global-fix-language-shortcut",
+        category: "editor",
+        group: { key: "settings.writingBehaviorGroup" },
+        title: { key: "settings.globalFixLanguageShortcut" },
+        description: { key: "settings.globalFixLanguageShortcutDesc" },
+        valuePreview: fixLangDisplay,
+        isShortcut: true,
+        keywordKeys: ["settings.searchKwShortcuts"],
+        keywordLiterals: ["ctrl+shift+l", fixLangDisplay.toLowerCase(), "fix language"],
       })
     );
 
@@ -731,7 +774,10 @@ export function buildSettingsSearchCatalog({
           category: "editor",
           group: { key: "settings.writingBehaviorGroup" },
           title: { key: "settings.backgroundFixLanguageHelper" },
-          description: { key: "settings.backgroundFixLanguageHelperDesc" },
+          description: {
+            key: "settings.backgroundFixLanguageHelperDesc",
+            vars: { shortcut: fixLangDisplay },
+          },
           valuePreview: boolLabel(settings.backgroundFixLanguageHelper !== false),
           keywordLiterals: ["system tray", "autostart", "windows"],
         })
@@ -868,7 +914,15 @@ export function buildSettingsSearchCatalog({
       group: { key: "settings.fileDisplayGroup" },
       title: { key: "settings.showFileExtensions" },
       description: { key: "settings.showFileExtensionsDesc" },
-      valuePreview: boolLabel(settings.showFileExtensions !== false),
+      valuePreview: boolLabel(settings.showFileExtensions === true),
+    }),
+    makeItem({
+      id: "files-show-type-badges",
+      category: "files",
+      group: { key: "settings.fileDisplayGroup" },
+      title: { key: "settings.showFileTypeBadges" },
+      description: { key: "settings.showFileTypeBadgesDesc" },
+      valuePreview: boolLabel(settings.showFileTypeBadges !== false),
     }),
     makeItem({
       id: "files-trash-retention",
@@ -1007,6 +1061,44 @@ export function buildSettingsSearchCatalog({
 
   items.push(
     makeItem({
+      id: "ai-live-context",
+      category: "ai",
+      group: { key: "settings.aiAwarenessGroup" },
+      title: { key: "settings.aiLiveContextLabel" },
+      description: { key: "settings.aiLiveContextDesc" },
+      valuePreview: boolLabel(settings.aiLiveContextAwareness !== false),
+      keywordKeys: ["settings.searchKwAi"],
+      keywordLiterals: ["realtime", "live context", "awareness", "เรียลไทม์", "รับรู้"],
+    }),
+    makeItem({
+      id: "ai-app-actions",
+      category: "ai",
+      group: { key: "settings.aiAwarenessGroup" },
+      title: { key: "settings.aiAppActionsLabel" },
+      description: { key: "settings.aiAppActionsDesc" },
+      valuePreview: boolLabel(settings.aiAppActionsEnabled !== false),
+      keywordKeys: ["settings.searchKwAi"],
+      keywordLiterals: ["actions", "control", "agent", "จัดการแอป", "ควบคุม"],
+    })
+  );
+
+  if (settings.aiAppActionsEnabled !== false) {
+    items.push(
+      makeItem({
+        id: "ai-confirm-all-actions",
+        category: "ai",
+        group: { key: "settings.aiAwarenessGroup" },
+        title: { key: "settings.aiConfirmAllActionsLabel" },
+        description: { key: "settings.aiConfirmAllActionsDesc" },
+        valuePreview: boolLabel(settings.aiConfirmAllActions === true),
+        keywordKeys: ["settings.searchKwAi"],
+        keywordLiterals: ["confirm", "approval", "security", "ยืนยัน", "ความปลอดภัย"],
+      })
+    );
+  }
+
+  items.push(
+    makeItem({
       id: "ai-gemini-api-key",
       category: "ai",
       group: { literal: "Gemini API Key" },
@@ -1066,6 +1158,9 @@ export function buildSettingsSearchCatalog({
   // ==================== 8. SHORTCUTS ====================
   for (const group of SHORTCUT_GROUPS) {
     for (const sc of group.items) {
+      const activeKeys = sc.id
+        ? getShortcutDisplay(sc.id, settings.customShortcuts)
+        : sc.keys;
       items.push(
         makeItem({
           id: `shortcut-${sc.labelKey}`,
@@ -1073,10 +1168,10 @@ export function buildSettingsSearchCatalog({
           group: { key: group.titleKey },
           title: { key: sc.labelKey },
           description: { key: group.titleKey },
-          valuePreview: sc.keys,
+          valuePreview: activeKeys,
           isShortcut: true,
           keywordKeys: ["settings.searchKwShortcuts"],
-          keywordLiterals: [sc.keys],
+          keywordLiterals: activeKeys === sc.keys ? [activeKeys] : [activeKeys, sc.keys],
         })
       );
     }

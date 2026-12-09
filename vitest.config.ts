@@ -1,9 +1,10 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { lunoThemeColorRulesPlugin } from "./scripts/lunoThemeColorRulesPlugin";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), lunoThemeColorRulesPlugin(__dirname)],
   test: {
     environment: "jsdom",
     globals: true,

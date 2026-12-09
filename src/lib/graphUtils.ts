@@ -1,5 +1,6 @@
 import type { Note } from "@/hooks/useNotes";
 import { isSystemOrWebTab } from "@/hooks/useTabs";
+import { isEncryptedNote } from "./noteCrypto";
 
 export type GraphNodeType = "note" | "image" | "video" | "audio" | "file";
 
@@ -472,10 +473,11 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
 
   // 2. Link notes and canvases to referenced workspace notes
   eligibleNotes.forEach((note) => {
-    const canvasTargets =
-      isCanvasGraphFile(note) && !(note.isLocked && !note.isDecrypted)
-        ? extractCanvasLinkedTargets(note.content)
-        : null;
+    const isNoteLocked = Boolean((note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content));
+    if (isNoteLocked) return;
+    const canvasTargets = isCanvasGraphFile(note)
+      ? extractCanvasLinkedTargets(note.content)
+      : null;
     const rawTargets = canvasTargets
       ? [...canvasTargets.wikilinks, ...canvasTargets.files]
       : extractNoteLinks(note.content);

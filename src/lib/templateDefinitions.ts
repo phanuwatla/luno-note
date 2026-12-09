@@ -27,7 +27,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-mindmap",
     titleEn: "Mind Map Canvas",
-    titleTh: "แผนผังความคิด (Mind Map)",
+    titleTh: "แผนผังความคิด",
     descEn: "Branching central idea board with connected nodes",
     descTh: "กระดานแตกแขนงไอเดียจากหัวข้อหลักพร้อมเส้นเชื่อมโยง",
     format: "canvas",
@@ -39,7 +39,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-kanban",
     titleEn: "Kanban Board",
-    titleTh: "กระดานคัมบัง (Kanban)",
+    titleTh: "กระดานคัมบัง",
     descEn: "Organize tasks across To Do, In Progress, and Done groups",
     descTh: "จัดกลุ่มงานเป็นคอลัมน์รอดำเนินการ กำลังทำ และเสร็จแล้ว",
     format: "canvas",
@@ -51,7 +51,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-flowchart",
     titleEn: "Process Flowchart",
-    titleTh: "ผังกระบวนการ (Flowchart)",
+    titleTh: "ผังกระบวนการ",
     descEn: "Standard flowchart with input, decision diamond, database, and error paths",
     descTh: "ผังงานมาตรฐานพร้อมกล่องรับข้อมูล เงื่อนไขตัดสินใจ ฐานข้อมูล และเส้นทางแจ้งเตือน",
     format: "canvas",
@@ -75,7 +75,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-decision-tree",
     titleEn: "Decision Flowchart",
-    titleTh: "ผังการตัดสินใจ (Decision Tree)",
+    titleTh: "ผังการตัดสินใจ",
     descEn: "Multi-step yes/no decision tree for prioritizing requests and proposals",
     descTh: "ผังการตัดสินใจแบบใช่/ไม่ใช่หลายระดับสำหรับคัดกรองและจัดลำดับงาน",
     format: "canvas",
@@ -99,7 +99,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-user-flow",
     titleEn: "User Journey Flow",
-    titleTh: "ผังเส้นทางผู้ใช้ (User Flow)",
+    titleTh: "ผังเส้นทางผู้ใช้",
     descEn: "UX flow from landing page and sign-in branch to user activation",
     descTh: "ผังประสบการณ์ผู้ใช้ตั้งแต่หน้าแรก การสมัครสมาชิก ไปจนถึงการเริ่มใช้งาน",
     format: "canvas",
@@ -123,7 +123,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-retro",
     titleEn: "Sprint Retrospective",
-    titleTh: "บอร์ดทบทวนสปรินต์ (Retro)",
+    titleTh: "บอร์ดทบทวนสปรินต์",
     descEn: "Agile retrospective columns with sticky notes and next-sprint actions",
     descTh: "กระดานสรุปผลการทำงานแบบ Agile พร้อมโน้ตแปะและแผนปรับปรุงรอบถัดไป",
     format: "canvas",
@@ -135,7 +135,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-roadmap",
     titleEn: "Product Roadmap",
-    titleTh: "แผนงานผลิตภัณฑ์ (Roadmap)",
+    titleTh: "แผนงานผลิตภัณฑ์",
     descEn: "Quarterly milestone timeline connecting Q1, Q2, and Q3 initiatives",
     descTh: "แผนงานรายไตรมาสเชื่อมโยงเป้าหมาย Q1–Q3 พร้อมเช็กลิสต์ความคืบหน้า",
     format: "canvas",
@@ -147,7 +147,7 @@ export const TEMPLATE_DEFINITIONS: TemplateItemDef[] = [
   {
     type: "canvas-er-diagram",
     titleEn: "Database ER Diagram",
-    titleTh: "แผนภาพฐานข้อมูล (ER Diagram)",
+    titleTh: "แผนภาพฐานข้อมูล ER",
     descEn: "Entity-relationship schema board with PK/FK tables and 1:N / N:M links",
     descTh: "แผนภาพโครงสร้างตารางฐานข้อมูลพร้อมคีย์หลัก คีย์นอก และความสัมพันธ์",
     format: "canvas",

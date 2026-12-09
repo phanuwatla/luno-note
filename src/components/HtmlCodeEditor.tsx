@@ -58,7 +58,7 @@ const lunoHighlightStyle = HighlightStyle.define([
   { tag: [t.keyword, t.definitionKeyword, t.modifier, t.self, t.atom], color: "var(--hl-keyword)" },
   { tag: [t.number, t.bool, t.null], color: "var(--hl-number, var(--hl-string))" },
   { tag: [t.punctuation, t.separator, t.bracket, t.operator, t.operatorKeyword], color: "var(--hl-punct)" },
-  { tag: [t.variableName, t.definition(t.variableName)], color: "hsl(var(--foreground))" },
+  { tag: [t.variableName, t.definition(t.variableName)], color: "hsl(var(--editor-foreground, var(--foreground)))" },
   { tag: t.invalid, color: "hsl(var(--destructive))", textDecoration: "underline wavy" },
 ]);
 
@@ -466,7 +466,7 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         height: "100%",
         fontSize: `${fontSize}px`,
         backgroundColor: "transparent !important",
-        color: "hsl(var(--foreground))",
+        color: "hsl(var(--editor-foreground, var(--foreground)))",
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
       },
       ".cm-scroller": {
@@ -498,7 +498,7 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
         fontFamily: "inherit",
         lineHeight: computedLineHeight,
         minHeight: "100%",
-        color: "hsl(var(--foreground))",
+        color: "hsl(var(--editor-foreground, var(--foreground)))",
         cursor: "text",
       },
       ".cm-line": {

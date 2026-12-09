@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Palette, Pipette, RotateCcw, X } from "lucide-react";
+import { Check, Pipette, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -42,7 +42,7 @@ export interface ColorPickerPanelProps {
   value?: string | null;
   /** Fallback hex color used to initialize the SV/Hue sliders when `value` is empty. */
   fallbackColor?: string;
-  /** Header title shown beside the palette icon. */
+  /** Header title shown at the top of the color picker. */
   title?: string;
   /** Label shown in header readout when `value` is empty/unset (defaults to hex value). */
   emptyDisplayLabel?: string;
@@ -547,9 +547,8 @@ export const ColorPickerPanel = React.memo(function ColorPickerPanel({
       {/* Header */}
       {(title || headerAction) && (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 min-w-0 truncate">
-            <Palette className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span className="truncate">{title ?? t("settings.customColorPicker")}</span>
+          <span className="text-xs font-semibold text-foreground min-w-0 truncate">
+            {title ?? t("settings.customColorPicker")}
           </span>
           {headerAction ?? (
             <span
@@ -657,7 +656,7 @@ export const ColorPickerPanel = React.memo(function ColorPickerPanel({
           }}
           aria-label={t("settings.hexColor")}
           placeholder={placeholder ?? normalizedFallback.toUpperCase()}
-          className="h-9 min-w-0 flex-1 rounded-xl text-xs font-mono uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:border-primary"
+          className="h-9 min-w-0 flex-1 rounded-xl text-xs font-sans tabular-nums uppercase tracking-wider border-border/70 bg-background shadow-sm focus-visible:border-primary"
           maxLength={7}
         />
 
@@ -713,20 +712,24 @@ export const ColorPickerPanel = React.memo(function ColorPickerPanel({
           )}
           <div className="flex flex-wrap gap-1.5">
             {leadingSwatch && (
-              <button
-                type="button"
-                onClick={leadingSwatch.onClick}
-                aria-label={leadingSwatch.label}
-                title={leadingSwatch.label}
-                className={cn(
-                  "h-5 w-5 rounded-full border border-border bg-background transition-transform cursor-pointer flex items-center justify-center relative overflow-hidden",
-                  leadingSwatch.isActive
-                    ? "ring-2 ring-primary ring-offset-1 ring-offset-popover scale-110"
-                    : "hover:scale-110 opacity-85 hover:opacity-100"
-                )}
-              >
-                <span className="block w-6 h-[1.5px] bg-destructive/80 -rotate-45 pointer-events-none" />
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={leadingSwatch.onClick}
+                    aria-label={leadingSwatch.label}
+                    className={cn(
+                      "h-5 w-5 rounded-full border border-border bg-background transition-transform cursor-pointer flex items-center justify-center relative overflow-hidden",
+                      leadingSwatch.isActive
+                        ? "ring-2 ring-primary ring-offset-1 ring-offset-popover scale-110"
+                        : "hover:scale-110 opacity-85 hover:opacity-100"
+                    )}
+                  >
+                    <span className="block w-6 h-[1.5px] bg-destructive/80 -rotate-45 pointer-events-none" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{leadingSwatch.label}</TooltipContent>
+              </Tooltip>
             )}
 
             {normalizedPresets.map((preset) => {

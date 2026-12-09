@@ -87,6 +87,7 @@ const IconPickerDialog = lazy(() => import("@/components/IconPickerDialog"));
 const LunoAiView = lazy(() => import("@/components/LunoAiView"));
 import { TEMPLATE_DEFINITIONS, TEMPLATE_CATEGORIES, setPendingTemplatePreview } from "@/lib/templateDefinitions";
 import { copyToClipboard } from "@/lib/clipboardUtils";
+import { hasFileNameCollision, hasFolderNameCollision } from "@/lib/fileNameCollision";
 
 interface SidebarProps {
   notes: Note[];
@@ -1696,10 +1697,37 @@ function SidebarComponent({
     setNewFolderName("");
   };
 
+  const renameFileSafeCandidate = renameFileName.trim().replace(/[\\/:*?"<>|]/g, "_");
+  const isRenameFileDuplicate = Boolean(
+    renameTargetNote &&
+      renameFileSafeCandidate &&
+      hasFileNameCollision(
+        renameTargetNote.folderPath || "",
+        renameFileSafeCandidate,
+        notes,
+        renameTargetNote.id
+      )
+  );
+
+  const renameFolderSafeCandidate = renameFolderName.trim().replace(/[\\/:*?"<>|]/g, "_");
+  const isRenameFolderDuplicate = Boolean(
+    renameTargetFolderPath &&
+      renameFolderSafeCandidate &&
+      hasFolderNameCollision(
+        renameTargetFolderPath.split("/").filter(Boolean).slice(0, -1).join("/"),
+        renameFolderSafeCandidate,
+        folderPaths,
+        renameTargetFolderPath
+      )
+  );
+
   const handleRenameFileFromDialog = () => {
     if (!renameTargetNote || !onRenameFile) return;
     const safeName = renameFileName.trim().replace(/[\\/:*?"<>|]/g, "_");
     if (!safeName) return;
+    if (hasFileNameCollision(renameTargetNote.folderPath || "", safeName, notes, renameTargetNote.id)) {
+      return;
+    }
     onRenameFile(renameTargetNote, safeName);
     setRenameFileDialogOpen(false);
     setRenameTargetNote(null);
@@ -1713,6 +1741,9 @@ function SidebarComponent({
 
     const segments = renameTargetFolderPath.split("/").filter(Boolean);
     const parentPath = segments.slice(0, -1).join("/");
+    if (hasFolderNameCollision(parentPath, safeName, folderPaths, renameTargetFolderPath)) {
+      return;
+    }
     const newFolderPath = parentPath ? `${parentPath}/${safeName}` : safeName;
 
     if (settings.folderIcons?.[renameTargetFolderPath]) {
@@ -1733,7 +1764,7 @@ function SidebarComponent({
   };
 
   const renderNote = (note: Note, depth = 0, hasSpacer = true) => {
-    const showFileExtensions = settings?.showFileExtensions !== false;
+    const showFileExtensions = settings?.showFileExtensions === true;
     // In directory mode, show file name (respecting showFileExtensions) to match folder structure.
     const noteLabel = hasTreeView
       ? getNoteDisplayName(note, showFileExtensions, t("editor.untitled"))
@@ -1924,7 +1955,7 @@ function SidebarComponent({
               <Trash2 className="h-4 w-4 text-destructive" />
               <span>{isMultiSelected ? `${t("sidebar.deleteFileAction")} (${targetCount})` : t("sidebar.deleteFileAction")}</span>
             </ContextMenuItem>
-            {!isMultiSelected && (note.isLocked || isLockableTextFile(note.fileName, note.fileType)) && (
+            {!isMultiSelected && (note.isLocked || isLockableTextFile(note.fileName, note.fileType, note.contentFormat)) && (
               <>
                 <ContextMenuSeparator />
                 {!note.isLocked ? (
@@ -2141,7 +2172,7 @@ function SidebarComponent({
             <Trash2 className="h-4 w-4 text-destructive" />
             <span>{isMultiSelected ? `${t("sidebar.deleteFileAction")} (${targetCount})` : t("sidebar.deleteFileAction")}</span>
           </ContextMenuItem>
-          {!isMultiSelected && (note.isLocked || isLockableTextFile(note.fileName, note.fileType)) && (
+          {!isMultiSelected && (note.isLocked || isLockableTextFile(note.fileName, note.fileType, note.contentFormat)) && (
             <>
               <ContextMenuSeparator />
               {!note.isLocked ? (
@@ -3453,7 +3484,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, t("editor.noteLabel")),
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
                               }),
                             });
                           }}
@@ -3488,7 +3519,7 @@ function SidebarComponent({
                             toast({
                               title: t("lunoAi.insertSuccessTitle"),
                               description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions !== false, t("editor.noteLabel")),
+                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
                               }),
                             });
                           }}
@@ -3837,7 +3868,7 @@ function SidebarComponent({
                         <div className="space-y-0.5 flex-1">
                           {filteredTrashList.map((item) => {
                             const isSelected = selectedTrashIds.includes(item.id);
-                            const noteLabel = getNoteDisplayName(item, settings?.showFileExtensions !== false, t("editor.untitled"));
+                            const noteLabel = getNoteDisplayName(item, settings?.showFileExtensions === true, t("editor.untitled"));
 
                             return (
                               <ContextMenu key={item.id}>
@@ -4694,13 +4725,18 @@ function SidebarComponent({
               }}
               className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
             />
+            {isRenameFileDuplicate && (
+              <p className="mt-1.5 text-xs text-destructive">
+                {t("sidebar.fileNameExistsError", { name: renameFileSafeCandidate })}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setRenameFileDialogOpen(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="button" onClick={handleRenameFileFromDialog}>
+            <Button type="button" onClick={handleRenameFileFromDialog} disabled={!renameFileSafeCandidate || isRenameFileDuplicate}>
               {t("sidebar.renameAction")}
             </Button>
           </DialogFooter>
@@ -4731,13 +4767,18 @@ function SidebarComponent({
               }}
               className="h-9 w-full rounded-xl border border-border bg-background px-3.5 py-2 text-[13px] text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
             />
+            {isRenameFolderDuplicate && (
+              <p className="mt-1.5 text-xs text-destructive">
+                {t("sidebar.folderNameExistsError", { name: renameFolderSafeCandidate })}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setRenameFolderDialogOpen(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="button" onClick={handleRenameFolderFromDialog}>
+            <Button type="button" onClick={handleRenameFolderFromDialog} disabled={!renameFolderSafeCandidate || isRenameFolderDuplicate}>
               {t("sidebar.renameAction")}
             </Button>
           </DialogFooter>
@@ -4751,7 +4792,7 @@ function SidebarComponent({
           <AlertDialogDescription>
             {deleteConfirmTargets.length === 1
               ? t("editor.moveSingleFileToTrashConfirm", {
-                  name: getNoteDisplayName(deleteConfirmTargets[0], settings?.showFileExtensions !== false, t("editor.untitled")),
+                  name: getNoteDisplayName(deleteConfirmTargets[0], settings?.showFileExtensions === true, t("editor.untitled")),
                 })
               : (t("sidebar.areYouSureYouWant", { v0: deleteConfirmTargets.length }))}
           </AlertDialogDescription>
@@ -4824,7 +4865,7 @@ function SidebarComponent({
             {pendingDeleteTrashIds.length === 1
               ? (() => {
                   const note = currentTrashList.find((n) => n.id === pendingDeleteTrashIds[0]);
-                  const name = getNoteDisplayName(note, settings?.showFileExtensions !== false);
+                  const name = getNoteDisplayName(note, settings?.showFileExtensions === true);
                   return name
                     ? (t("trash.deleteConfirmDesc", { file: name }))
                     : (t("trash.thisFileWillBePermanently"));

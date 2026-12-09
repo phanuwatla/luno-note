@@ -30,14 +30,20 @@ export const TIPS: TipItem[] = [
   {
     id: "shortcut-find-in-file",
     category: "shortcuts",
-    th: "กด Ctrl + F ขณะเปิดไฟล์ PDF, โค้ด (HTML/CSS/JS) หรือ Canvas เพื่อค้นหาข้อความและการ์ดภายในไฟล์ได้ทันที",
-    en: "Press Ctrl + F inside PDF, Code (HTML/CSS/JS), or Canvas files to search text and cards within the file.",
+    th: "กด Ctrl + F ขณะเปิดโน้ต Markdown, ข้อความธรรมดา, PDF, โค้ด หรือ Canvas เพื่อค้นหาข้อความและการ์ดภายในไฟล์ได้ทันที",
+    en: "Press Ctrl + F inside Markdown, Plain Text, PDF, Code, or Canvas files to search text and cards within the open file.",
   },
   {
     id: "shortcut-fix-language",
     category: "shortcuts",
-    th: "พิมพ์ลืมเปลี่ยนภาษา? กด Ctrl + Shift + L เพื่อแก้ข้อความไทย ↔ อังกฤษ ได้ทันทีทั้งใน Luno Note และข้ามไปแอปอื่นบน Windows",
-    en: "Typed in the wrong keyboard layout? Press Ctrl + Shift + L to convert Thai ↔ English text inside Luno Note and across Windows apps.",
+    th: "พิมพ์ลืมเปลี่ยนภาษา? กด Ctrl + Shift + L เพื่อแก้ข้อความไทย ↔ อังกฤษ และสลับภาษาแป้นพิมพ์อัตโนมัติได้ทั้งในแอปและบน Windows",
+    en: "Typed in the wrong layout? Press Ctrl + Shift + L (customizable) to convert Thai ↔ English text and switch layouts inside Luno Note and across Windows apps.",
+  },
+  {
+    id: "shortcut-customizable",
+    category: "shortcuts",
+    th: "ปรับแต่งปุ่มลัดได้เองใน การตั้งค่า > ทางลัด คลิกที่รายการที่ต้องการเพื่อบันทึกคีย์ลัดใหม่พร้อมตรวจเช็กปุ่มซ้ำอัตโนมัติ",
+    en: "Customize shortcuts in Settings → Shortcuts — click any binding to record your own keys with automatic conflict detection.",
   },
   {
     id: "shortcut-tab-cycling",
@@ -104,7 +110,7 @@ export const TIPS: TipItem[] = [
   {
     id: "editor-toggle-blocks",
     category: "editor",
-    th: "พิมพ์ /toggle เพื่อสร้างกล่องพับซ่อนเนื้อหา (Toggle List) สำหรับเก็บรายละเอียดเสริมหรือข้อสรุปให้หน้าโน้ตสะอาดตา",
+    th: "พิมพ์ /toggle เพื่อสร้างกล่องพับซ่อนเนื้อหา สำหรับเก็บรายละเอียดเสริมหรือข้อสรุปให้หน้าโน้ตสะอาดตา",
     en: "Type /toggle to create collapsible toggle blocks — great for keeping extra details or study notes tidy.",
   },
   {
@@ -140,8 +146,20 @@ export const TIPS: TipItem[] = [
   {
     id: "editor-tables",
     category: "editor",
-    th: "พิมพ์ /table หรือ | หัวข้อ | เพื่อสร้างตาราง พร้อมแถบควบคุมลอยสำหรับเพิ่ม/สลับแถว คอลัมน์ และผสานเซลล์",
-    en: "Type /table or | Header | to insert interactive tables with floating controls to reorder rows/columns and merge cells.",
+    th: "เลือกขนาดตารางได้จากตารางกริดหรือกำหนดเองสูงสุด 20 × 12 พร้อมแถบควบคุมลอยสำหรับสลับแถว คอลัมน์ จัดแนว และผสานเซลล์",
+    en: "Insert tables with the interactive grid picker or custom dimensions up to 20 × 12, then reorder columns, align columns, and merge cells cleanly.",
+  },
+  {
+    id: "editor-text-highlight-color",
+    category: "editor",
+    th: "เปลี่ยนสีข้อความและสีไฮไลต์เฉพาะจุดได้จากแผงเลือกสีและเครื่องมือดูดสี หรือตั้งสีเริ่มต้นของตัวอักษรได้ใน การตั้งค่า > การแสดงผลและธีม",
+    en: "Style selected text or highlights using the 60fps HSV/HEX/Eyedropper Color Picker, or tune default UI and Editor text colors in Settings → Appearance.",
+  },
+  {
+    id: "editor-paste-plain-text",
+    category: "editor",
+    th: "ใช้คำสั่ง 'วางแบบข้อความล้วน' จากเมนูคลิกขวาหรือ Ctrl + Shift + V เมื่อต้องการวางข้อความสะอาดโดยไม่ติดรูปแบบเว็บเดิม",
+    en: "Use 'Paste Plain Text' (or Ctrl + Shift + V) from the context menu whenever you want clean unstyled text without source web formatting.",
   },
   {
     id: "editor-footnotes",
@@ -220,19 +238,19 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-relations-graph",
     category: "workspace",
-    th: "เปิดแท็บความสัมพันธ์ (Relations) เพื่อสำรวจกราฟเชื่อมโยงโน้ตจาก [[wikilinks]] พร้อมตัวเลือกแสดงโหนดไฟล์สื่อในกราฟ",
+    th: "เปิดแท็บความสัมพันธ์ เพื่อสำรวจกราฟเชื่อมโยงโน้ตจาก [[wikilinks]] พร้อมตัวเลือกแสดงโหนดไฟล์สื่อในกราฟ",
     en: "Open the Relations tab to explore an interactive knowledge graph of [[wikilinks]] and optionally display media nodes.",
   },
   {
     id: "workspace-right-panel",
     category: "workspace",
-    th: "เปิดแผงด้านขวาเพื่อดูสารบัญหัวข้อ (Outline) จัดการแท็ก สถิติจำนวนคำ และตรวจดูโน้ตที่ลิงก์มา (Backlinks)",
+    th: "เปิดแผงด้านขวาเพื่อดูสารบัญหัวข้อ จัดการแท็ก สถิติจำนวนคำ และตรวจดูโน้ตที่ลิงก์มา",
     en: "Open the right inspector panel to jump via the Outline, manage #tags, check stats, and view Backlinks.",
   },
   {
     id: "workspace-favorites",
     category: "workspace",
-    th: "ติดดาวโน้ตสำคัญไว้ในรายการโปรด และสลับดูได้ทั้งแบบรายการ (List) หรือแบบการ์ด (Card) ในหน้ารายการโปรดและแท็ก",
+    th: "ติดดาวโน้ตสำคัญไว้ในรายการโปรด และสลับดูได้ทั้งแบบรายการหรือแบบการ์ด ในหน้ารายการโปรดและแท็ก",
     en: "Star key notes for Favorites and switch between compact List and visual Card views in Favorites and Tags.",
   },
   {
@@ -256,19 +274,19 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-copy-path",
     category: "workspace",
-    th: "คลิกขวาที่ไฟล์หรือโฟลเดอร์ในแถบข้างเพื่อคัดลอกพาธสัมพัทธ์ (Relative Path) หรือพาธแบบเต็มลงคลิปบอร์ดได้ทันที",
+    th: "คลิกขวาที่ไฟล์หรือโฟลเดอร์ในแถบข้างเพื่อคัดลอกพาธสัมพัทธ์ หรือพาธแบบเต็มลงคลิปบอร์ดได้ทันที",
     en: "Right-click files or folders in the sidebar to copy relative or full absolute paths directly to your clipboard.",
   },
   {
     id: "workspace-pin-lock",
     category: "workspace",
-    th: "คลิกขวาที่โน้ตเพื่อตั้งล็อกด้วยรหัส PIN 6 หลัก พร้อมการเข้ารหัสไฟล์แบบ AES-256 ปลอดภัยเฉพาะในเครื่องของคุณ",
-    en: "Right-click any note to protect it locally with a 6-digit PIN and AES-256 file encryption.",
+    th: "คลิกขวาที่ไฟล์ทุกชนิดที่สร้างใน Luno (.md, .txt, .html, .css, .js, .canvas) เพื่อล็อกด้วยรหัส PIN 6 หลักและการเข้ารหัส AES-256 เฉพาะในเครื่อง",
+    en: "Right-click any creatable file (.md, .txt, .html, .css, .js, .canvas) to lock it locally with a 6-digit PIN and AES-256 encryption.",
   },
   {
     id: "workspace-version-history",
     category: "workspace",
-    th: "เปิดประวัติเวอร์ชัน (Version History) เพื่อดูสแนปช็อตย้อนหลัง เปรียบเทียบความต่างแบบ Side-by-Side Diff และกู้คืนได้ทุกเมื่อ",
+    th: "เปิดประวัติเวอร์ชัน เพื่อดูสแนปช็อตย้อนหลัง เปรียบเทียบความต่างแบบ Side-by-Side Diff และกู้คืนได้ทุกเมื่อ",
     en: "Open Version History to review snapshots, compare changes in Side-by-Side Diff view, and restore prior versions anytime.",
   },
   {
@@ -292,7 +310,7 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-trash-recovery",
     category: "workspace",
-    th: "ไฟล์ที่ถูกลบจะถูกย้ายไปยังถังขยะ (Trash) ชั่วคราว สามารถกู้คืนหรือตั้งระยะเวลาเก็บอัตโนมัติได้ใน การตั้งค่า > ไฟล์และถังขยะ",
+    th: "ไฟล์ที่ถูกลบจะถูกย้ายไปยังถังขยะชั่วคราว สามารถกู้คืนหรือตั้งระยะเวลาเก็บอัตโนมัติได้ใน การตั้งค่า > ไฟล์และถังขยะ",
     en: "Deleted files move safely to Trash for recovery — configure retention rules in Settings → Files & Trash.",
   },
   {
@@ -306,19 +324,19 @@ export const TIPS: TipItem[] = [
   {
     id: "template-starters",
     category: "templates",
-    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต (Templates) ทั้งเอกสารมาร์กดาวน์, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
+    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต ทั้งเอกสารมาร์กดาวน์, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
     en: "Jumpstart work from the Templates tab — featuring Markdown, Plain Text, HTML pages, and starter Canvas boards.",
   },
   {
     id: "template-defaults",
     category: "templates",
-    th: "กำหนดเทมเพลตเริ่มต้นแยกตามนามสกุลไฟล์ (.md, .txt, .html) และรูปแบบตั้งชื่อไฟล์อัตโนมัติได้ใน การตั้งค่า",
-    en: "Set default starter templates per file type (.md, .txt, .html) and automatic new-file naming patterns in Settings.",
+    th: "กำหนดเทมเพลตเริ่มต้นแยกตามนามสกุลไฟล์ (.md, .txt, .html, .canvas) และรูปแบบตั้งชื่อไฟล์อัตโนมัติได้ใน การตั้งค่า",
+    en: "Set default starter templates per file type (.md, .txt, .html, .canvas) and automatic new-file naming patterns in Settings.",
   },
   {
     id: "productivity-reading-mode",
     category: "templates",
-    th: "สลับไปที่โหมดอ่าน (Reading mode) เพื่ออ่านและตรวจทานเนื้อหาอย่างมีสมาธิโดยไม่มีแถบเครื่องมือรบกวน",
+    th: "สลับไปที่โหมดอ่าน เพื่ออ่านและตรวจทานเนื้อหาอย่างมีสมาธิโดยไม่มีแถบเครื่องมือรบกวน",
     en: "Switch to Reading mode for a clean, distraction-free reading layout without editing toolbars.",
   },
   {
@@ -360,6 +378,12 @@ export const TIPS: TipItem[] = [
     en: "Enable 'Auto-fallback to Ollama' in Settings → AI Assistant so Luno switches seamlessly to local AI if Gemini hits limits or goes offline.",
   },
   {
+    id: "ai-in-app-control",
+    category: "ai",
+    th: "เปิด 'การรับรู้บริบทและการควบคุมแอป' ใน การตั้งค่า > ผู้ช่วย AI เพื่อให้ Luno AI ช่วยปรับธีม เปิดแท็บ หรือสร้าง/ติดแท็กโน้ตพร้อมปุ่มย้อนกลับและกล่องยืนยันความปลอดภัย",
+    en: "Enable App Awareness & In-App Control under Settings → AI Assistant so Luno AI can tune settings with 1-click Undo, open tabs, or propose note edits safely.",
+  },
+  {
     id: "ai-assistant-polish",
     category: "ai",
     th: "คลุมข้อความแล้วใช้เครื่องมือ Editor AI (หรือพิมพ์ /) เพื่อเกลา แก้ไวยากรณ์ ย่อ ขยาย หรือแปล พร้อมดู Diff ก่อนกดรับ",
@@ -394,20 +418,32 @@ export const TIPS: TipItem[] = [
   {
     id: "customization-themes",
     category: "customization",
-    th: "เลือกเปลี่ยนสไตล์ธีมได้ถึง 8 แบบ (Modern Clean, Paper, Midnight OLED, Nord, Glassmorphism, Cyberpunk, Catppuccin, Neumorphism) ใน การตั้งค่า",
-    en: "Choose from 8 visual styles — Modern Clean, Paper, Midnight OLED, Nord, Glassmorphism, Cyberpunk, Catppuccin, and Neumorphism — in Settings.",
+    th: "เลือกเปลี่ยนสไตล์ธีมได้ถึง 48 แบบ พร้อมสีเน้น 19 สีหรือสีกำหนดเอง และแยกปรับสีตัวอักษร UI กับตัวอักษรเอดิเตอร์ได้ใน การตั้งค่า",
+    en: "Choose from 48 visual styles paired with 19 preset accents or custom colors, plus independent Interface and Editor text color pickers in Settings.",
+  },
+  {
+    id: "customization-wallpapers",
+    category: "customization",
+    th: "ตั้งภาพพื้นหลังเอดิเตอร์ใน การตั้งค่า > การแสดงผลและธีม พร้อมปรับความทึบ เบลอ และการจัดวางภาพหลัง Markdown, โค้ด, แคนวาส และ PDF",
+    en: "Set a custom Editor Background wallpaper under Settings → Appearance with adjustable opacity, blur, and fit behind Markdown, Code, Canvas, and PDF views.",
   },
   {
     id: "customization-accents",
     category: "customization",
-    th: "ปรับแต่งสีเน้น (Accent Color) จากชุดสีแนะนำ หรือกำหนดรหัสสี HEX เองได้อิสระใน การตั้งค่า > การแสดงผลและธีม",
+    th: "ปรับแต่งสีเน้น จากชุดสีแนะนำ หรือกำหนดรหัสสี HEX เองได้อิสระใน การตั้งค่า > การแสดงผลและธีม",
     en: "Pick a preset accent color or dial in any custom HEX accent palette under Settings → Appearance.",
   },
   {
     id: "customization-icons",
     category: "customization",
-    th: "สลับชุดไอคอนทั้งแอปได้ระหว่าง Lucide, Tabler และ Phosphor พร้อมตั้งไอคอนเฉพาะให้แต่ละไฟล์และโฟลเดอร์ได้",
-    en: "Switch the app-wide icon pack between Lucide, Tabler, and Phosphor, and customize individual file or folder icons.",
+    th: "สลับชุดไอคอนทั้งแอปได้ถึง 6 สไตล์ (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) พร้อมตั้งไอคอนเฉพาะให้แต่ละไฟล์และโฟลเดอร์ได้",
+    en: "Switch across 6 app-wide icon packs (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) and customize icons for individual files or folders.",
+  },
+  {
+    id: "customization-settings-search",
+    category: "customization",
+    th: "พิมพ์ในช่องค้นหาด้านบนของหน้า การตั้งค่า เพื่อกระโดดไปยังเมนู ตัวเลือกธีม ฟอนต์ หรือคีย์ลัดที่ต้องการได้ทันที",
+    en: "Type in the top search bar inside Settings to jump straight to any preference, visual theme, font, or keyboard shortcut.",
   },
   {
     id: "customization-fonts",
@@ -424,13 +460,13 @@ export const TIPS: TipItem[] = [
   {
     id: "customization-toolbar-presets",
     category: "customization",
-    th: "จัดเรียง ซ่อน/แสดงปุ่มบน Toolbar หรือเลือกพรีเซ็ตสำเร็จรูป (Minimal, Tasks, Academic, Code) ได้ใน การตั้งค่า > ตัวแก้ไขและการพิมพ์",
+    th: "จัดเรียง ซ่อน/แสดงปุ่มบน Toolbar หรือเลือกพรีเซ็ตสำเร็จรูป (มินิมอล, งานและประชุม, วิชาการ, โปรแกรมเมอร์) ได้ใน การตั้งค่า > ตัวแก้ไขและการพิมพ์",
     en: "Reorder or hide toolbar buttons, or apply 1-click Toolbar Presets (Minimal, Tasks, Academic, Code) in Settings → Editor.",
   },
   {
     id: "customization-motion-safety",
     category: "customization",
-    th: "เปิด/ปิดเอฟเฟกต์แอนิเมชัน (Reduce Motion) หรือตั้งค่า 'ยืนยันก่อนปิดแอป' เพื่อป้องกันการเผลอกดปิดหน้าต่างได้ใน การตั้งค่า > ทั่วไป",
+    th: "เปิด/ปิดเอฟเฟกต์แอนิเมชัน หรือตั้งค่า 'ยืนยันก่อนปิดแอป' เพื่อป้องกันการเผลอกดปิดหน้าต่างได้ใน การตั้งค่า > ทั่วไป",
     en: "Toggle UI animations off for reduced motion or enable 'Confirm before exit' under Settings → General to avoid accidental exits.",
   },
 ];

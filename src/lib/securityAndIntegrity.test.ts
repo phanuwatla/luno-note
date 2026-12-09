@@ -3,8 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { savePdfAnnotationSidecar, loadPdfAnnotationSidecar } from "@/lib/inkoPdfBridge";
 import { generateQrCodeSvg } from "@/lib/qrCode";
-import { parseEncryptedEnvelope } from "@/lib/noteCrypto";
-import { sanitizeWorkspaceSettingsPayload } from "@/hooks/useAppSettings";
+import { parseEncryptedEnvelope, isLockableTextFile } from "@/lib/noteCrypto";
+import { sanitizeWorkspaceSettingsPayload, DEFAULT_SETTINGS } from "@/hooks/useAppSettings";
+import { buildLunoAiLiveContext, formatLunoAiLiveContextForPrompt } from "@/lib/lunoAiContext";
+import { validateAndClassifyAiActions, FORBIDDEN_SETTING_KEYS } from "@/lib/lunoAiActions";
 import { generatePdfHtml } from "@/lib/pdfExportGenerator";
 import { generateDocHtml } from "@/lib/docExportGenerator";
 import { docxToHtml } from "@/lib/docxUtils";
@@ -206,5 +208,97 @@ describe("Security & Data Integrity Regression Guards", () => {
     });
     expect(svg).not.toContain("<img");
     expect(svg).toContain("&lt;img");
+  });
+
+  it("LN-LOCK-01: every file type creatable in Luno Note dialogs and CreateNoteOptions is lockable with PIN", () => {
+    const extractNewFileDialogExts = (filePath: string, selectId: string): string[] => {
+      const src = fs.readFileSync(path.resolve(process.cwd(), filePath), "utf8");
+      const idIdx = src.indexOf(`id="${selectId}"`);
+      expect(idIdx).toBeGreaterThan(-1);
+      const block = src.slice(idIdx, idIdx + 1200);
+      const selectEnd = block.indexOf("</Select>");
+      expect(selectEnd).toBeGreaterThan(-1);
+      const selectBlock = block.slice(0, selectEnd);
+      const matches = Array.from(selectBlock.matchAll(/<SelectItem\s+value="([^"]+)"/g)).map((m) => m[1]);
+      expect(matches.length).toBeGreaterThan(0);
+      return matches;
+    };
+
+    const sidebarExts = extractNewFileDialogExts("src/components/Sidebar.tsx", "new-file-ext");
+    const editorExts = extractNewFileDialogExts("src/components/Editor.tsx", "new-file-ext-editor");
+    expect(new Set(sidebarExts)).toEqual(new Set(editorExts));
+
+    for (const ext of new Set([...sidebarExts, ...editorExts])) {
+      expect(
+        isLockableTextFile(`example.${ext}`),
+        `Creatable file extension ".${ext}" must be lockable via isLockableTextFile (LN-LOCK-01)`
+      ).toBe(true);
+    }
+
+    // Also verify all contentFormat union members in CreateNoteOptions are lockable
+    const fileHandlesSrc = fs.readFileSync(path.resolve(process.cwd(), "src/lib/fileHandles.ts"), "utf8");
+    const optionsMatch = fileHandlesSrc.match(/export type CreateNoteOptions = \{[\s\S]*?contentFormat\?:\s*([^;]+);/);
+    expect(optionsMatch).not.toBeNull();
+    const formats = Array.from(optionsMatch![1].matchAll(/"([^"]+)"/g)).map((m) => m[1]);
+    expect(formats.length).toBeGreaterThan(0);
+    for (const fmt of formats) {
+      expect(
+        isLockableTextFile(undefined, undefined, fmt),
+        `Creatable contentFormat "${fmt}" must be lockable via isLockableTextFile (LN-LOCK-01)`
+      ).toBe(true);
+    }
+
+    // Verify Editor history cleanup wipes Canvas session undo/redo cache on lock/relock
+    const editorSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/Editor.tsx"), "utf8");
+    expect(editorSrc).toContain("clearCanvasHistorySession(noteId)");
+  });
+
+  it("LN-SEC-02: Luno AI live context and action engine strictly isolate secrets and PIN-locked notes", () => {
+    const secretSettings = {
+      ...DEFAULT_SETTINGS,
+      userName: "SafeUser",
+      geminiApiKey: "AIzaSySecretGuardKey123",
+      googleDriveClientId: "secret-drive-client-id",
+      ollamaBaseUrl: "http://10.0.0.9:11434",
+    };
+    const lockedNote = {
+      id: "pin-locked-1",
+      title: "VaultSecret",
+      fileName: "VaultSecret.md",
+      content: "PLAINTEXT_SHOULD_NEVER_LEAK",
+      isLocked: true,
+      isDecrypted: true,
+      tags: ["hidden-tag"],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    const snap = buildLunoAiLiveContext({
+      settings: secretSettings,
+      notes: [lockedNote],
+      activeNote: lockedNote,
+      openedFolderName: "C:\\Users\\Private\\Notes",
+    });
+    const serialized = `${JSON.stringify(snap)}\n${formatLunoAiLiveContextForPrompt(snap, "full")}`;
+    expect(serialized).not.toContain("AIzaSySecretGuardKey123");
+    expect(serialized).not.toContain("secret-drive-client-id");
+    expect(serialized).not.toContain("10.0.0.9");
+    expect(serialized).not.toContain("PLAINTEXT_SHOULD_NEVER_LEAK");
+    expect(serialized).not.toContain("hidden-tag");
+    expect(serialized).not.toContain("C:\\Users\\Private");
+
+    // Ensure every forbidden key is hard-blocked (Tier 2)
+    for (const forbidden of ["geminiApiKey", "googleDriveClientId", "ollamaBaseUrl", "aiConfirmAllActions"]) {
+      expect(FORBIDDEN_SETTING_KEYS.has(forbidden)).toBe(true);
+    }
+    const blocked = validateAndClassifyAiActions(
+      [
+        { type: "update_settings", payload: { geminiApiKey: "evil" } },
+        { type: "move_note_to_trash", payload: { noteId: "pin-locked-1" } },
+      ],
+      { settings: secretSettings, notes: [lockedNote] }
+    );
+    expect(blocked).toHaveLength(2);
+    expect(blocked.every((a) => a.tier === 2 && a.status === "blocked")).toBe(true);
   });
 });

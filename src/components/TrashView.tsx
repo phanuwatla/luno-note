@@ -742,7 +742,7 @@ export default function TrashView({
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <div className="flex items-center gap-1.5 truncate">
                               <span className="font-semibold text-foreground text-xs truncate">
-                                {getTitleOrFileDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"))}
+                                {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                               </span>
                               {note.tags && note.tags.length > 0 && (
                                 note.tags.slice(0, 3).map((tag, idx) => (
@@ -854,7 +854,7 @@ export default function TrashView({
                 {pendingDeleteIds.length === 1
                   ? (() => {
                       const note = trashedNotes.find((n) => n.id === pendingDeleteIds[0]);
-                      const name = getNoteDisplayName(note, settings?.showFileExtensions !== false);
+                      const name = getNoteDisplayName(note, settings?.showFileExtensions === true);
                       return name
                         ? (t("trash.deletePermanentDesc", { file: name }))
                         : (t("trash.thisFileWillBePermanently"));

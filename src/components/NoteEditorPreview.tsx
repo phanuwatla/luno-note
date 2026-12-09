@@ -275,7 +275,7 @@ export default function NoteEditorPreview({
             ? "[&_p]:text-inherit [&_li]:text-inherit [&_blockquote]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit [&_h4]:text-inherit [&_h5]:text-inherit [&_h6]:text-inherit [&>h1:first-child]:text-inherit"
             : resolvedAccentHeadings
             ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
-            : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
+            : "[&_h1]:text-editor-foreground [&_h2]:text-editor-foreground [&_h3]:text-editor-foreground [&_h4]:text-editor-foreground [&_h5]:text-editor-foreground [&_h6]:text-editor-muted-foreground [&>h1:first-child]:text-editor-foreground"
         }`,
       },
       handleClick: (view, _pos, event) => {
@@ -626,7 +626,7 @@ export default function NoteEditorPreview({
               ? "[&_p]:text-inherit [&_li]:text-inherit [&_blockquote]:text-inherit [&_h1]:text-inherit [&_h2]:text-inherit [&_h3]:text-inherit [&_h4]:text-inherit [&_h5]:text-inherit [&_h6]:text-inherit [&>h1:first-child]:text-inherit"
               : resolvedAccentHeadings
               ? "[&_h1]:text-primary [&_h2]:text-primary [&_h3]:text-primary [&_h4]:text-primary [&_h5]:text-primary [&_h6]:text-primary [&>h1:first-child]:text-primary"
-              : "[&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_h4]:text-foreground [&_h5]:text-foreground [&_h6]:text-muted-foreground [&>h1:first-child]:text-foreground"
+              : "[&_h1]:text-editor-foreground [&_h2]:text-editor-foreground [&_h3]:text-editor-foreground [&_h4]:text-editor-foreground [&_h5]:text-editor-foreground [&_h6]:text-editor-muted-foreground [&>h1:first-child]:text-editor-foreground"
           }`,
         },
       },

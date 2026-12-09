@@ -1340,7 +1340,7 @@ export const PdfEditorView = forwardRef<PdfEditorViewHandle, PdfEditorViewProps>
     const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language || 'en', key, vars), [language]);
     const appSettings = useAppSettingsSafe();
     const settings = appSettings?.settings ?? DEFAULT_SETTINGS;
-    const displayFileName = formatDisplayFileName(fileName, settings.showFileExtensions !== false);
+    const displayFileName = formatDisplayFileName(fileName, settings.showFileExtensions === true);
     const iconPack = settings.iconPack;
     const FileTextIcon = getToolbarIcon('fileText', iconPack, FileText);
     const ExternalLinkIcon = getToolbarIcon('externalLink', iconPack, ExternalLink);

@@ -24,6 +24,8 @@ export default {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        "editor-foreground": "hsl(var(--editor-foreground, var(--foreground)) / <alpha-value>)",
+        "editor-muted-foreground": "hsl(var(--editor-muted-foreground, var(--muted-foreground)) / <alpha-value>)",
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",

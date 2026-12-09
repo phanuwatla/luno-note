@@ -267,9 +267,9 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
     expect(loaded.showFileIcons).toBe(true);
   });
 
-  it("defaults showFileExtensions to true in normalized settings", () => {
+  it("defaults showFileExtensions to false in normalized settings", () => {
     const loaded = normalizeSettings({});
-    expect(loaded.showFileExtensions).toBe(true);
+    expect(loaded.showFileExtensions).toBe(false);
   });
 
   it("respects showFileExtensions when explicitly set to false", () => {
@@ -280,6 +280,21 @@ describe("Toolbar Configuration - Superscript & Subscript", () => {
   it("respects showFileExtensions when set to true", () => {
     const loaded = normalizeSettings({ showFileExtensions: true });
     expect(loaded.showFileExtensions).toBe(true);
+  });
+
+  it("defaults showFileTypeBadges to true in normalized settings", () => {
+    const loaded = normalizeSettings({});
+    expect(loaded.showFileTypeBadges).toBe(true);
+  });
+
+  it("respects showFileTypeBadges when explicitly set to false", () => {
+    const loaded = normalizeSettings({ showFileTypeBadges: false });
+    expect(loaded.showFileTypeBadges).toBe(false);
+  });
+
+  it("respects showFileTypeBadges when set to true", () => {
+    const loaded = normalizeSettings({ showFileTypeBadges: true });
+    expect(loaded.showFileTypeBadges).toBe(true);
   });
 
   it("normalizes all valid iconPack values and falls back to lucide for invalid values", () => {

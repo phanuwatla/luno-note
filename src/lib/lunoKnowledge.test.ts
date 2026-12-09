@@ -33,7 +33,7 @@ describe("lunoKnowledge", () => {
     expect(overviewTh).toContain("Split View");
 
     const themesTh = getRelevantLunoKnowledge("ธีมสไตล์ Midnight หรือ Cyberpunk กับพื้นหลังวอลเปเปอร์ ไอคอน Remix ฟอนต์ตั้งค่าตรงไหน");
-    expect(themesTh).toContain("8 signature Visual Styles");
+    expect(themesTh).toContain("48 Visual Styles");
     expect(themesTh).toContain(".ttf, .otf, .woff, .woff2");
     expect(themesTh).toContain("Remix, Iconoir");
     expect(themesTh).toContain("Background Wallpaper");
@@ -46,13 +46,20 @@ describe("lunoKnowledge", () => {
     expect(historyTh).toContain("Version History");
     expect(historyTh).toContain("Side-by-Side, Visual Diff");
 
-    const shortcutsTh = getRelevantLunoKnowledge("คีย์ลัดสลับแถบด้านข้างกับเปิดตั้งค่าคืออะไร");
+    const shortcutsTh = getRelevantLunoKnowledge("คีย์ลัดสลับแถบด้านข้างกับตั้งคีย์ลัดใหม่คืออะไร");
     expect(shortcutsTh).toContain("Ctrl+\\");
     expect(shortcutsTh).toContain("Ctrl+,");
+    expect(shortcutsTh).toContain("Custom Shortcut Recording");
 
-    const securityTh = getRelevantLunoKnowledge("อยากล็อกโน้ตด้วย PIN และซิงก์ Google Drive ทำยังไง");
+    const securityTh = getRelevantLunoKnowledge("อยากให้ AI ช่วยสั่งงานเปลี่ยนธีม ล็อกโน้ต PIN และซิงก์ Google Drive ทำยังไง");
+    expect(securityTh).toContain("App Awareness and In-App Control");
+    expect(securityTh).toContain("1-click Undo");
     expect(securityTh).toContain("6-digit PIN");
     expect(securityTh).toContain("Google Drive Sync");
+
+    const editorSearchTh = getRelevantLunoKnowledge("ค้นหาข้อความในโน้ต วางข้อความธรรมดา และตารางทำยังไง");
+    expect(editorSearchTh).toContain("In-Note Search & Smart Paste");
+    expect(editorSearchTh).toContain("20x12");
 
     const toolsTh = getRelevantLunoKnowledge("ฟีเจอร์แก้พิมพ์ผิดภาษาไทยอังกฤษ พีดีเอฟ และเครื่องคิดเลขอยู่ตรงไหน");
     expect(toolsTh).toContain("Ctrl+Shift+L");

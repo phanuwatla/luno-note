@@ -5,8 +5,15 @@ import {
   KEYBOARD_LANGUAGE_SYNC_EVENT,
   setFixLanguageSwitchKeyboardEnabled,
 } from "@/lib/fixLanguageSystem";
+import {
+  isShortcutRecordingActive,
+  normalizeCustomShortcuts,
+  setActiveCustomShortcuts,
+  type CustomShortcutsMap,
+} from "@/lib/shortcuts";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { getContrastToneFromLuminance } from "@/lib/colorContrast";
+import { applyVisualThemeAccentHarmony } from "@/lib/visualThemeHarmony";
 
 export type AppTheme =
   | "emerald"
@@ -98,9 +105,17 @@ export function hexToHsl(hex: string): { h: number; s: number; l: number; hslStr
   return { h, s: sPct, l: lPct, hslString: `${h} ${sPct}% ${lPct}%` };
 }
 
-export function applyCustomAccentCssVars(hex: string, colorScheme: ColorScheme): void {
+export function applyCustomAccentCssVars(
+  hex: string,
+  colorScheme: ColorScheme,
+  appearanceStyle?: AppearanceStyle
+): void {
   if (typeof document === "undefined") return;
   const resolvedHex = hex || "#26A295";
+  const activeStyle =
+    appearanceStyle ||
+    ((document.documentElement.getAttribute("data-app-style") as AppearanceStyle) || "default");
+  applyVisualThemeAccentHarmony(activeStyle, "custom", resolvedHex);
   document.documentElement.setAttribute("data-app-theme", "custom");
   document.documentElement.setAttribute("data-custom-accent-color", resolvedHex);
   const logoFilter = getThemeLogoFilter("custom", resolvedHex);
@@ -153,6 +168,165 @@ export function clearCustomAccentCssVars(): void {
   document.documentElement.style.removeProperty("--hl-string");
   document.documentElement.style.removeProperty("--hl-number");
   document.documentElement.style.removeProperty("--hl-punct");
+}
+
+const HEX_COLOR_RE = /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
+
+const INTERFACE_TEXT_CSS_VARS = [
+  "--foreground",
+  "--card-foreground",
+  "--popover-foreground",
+  "--secondary-foreground",
+  "--muted-foreground",
+  "--sidebar-foreground",
+  "--sidebar-accent-foreground",
+] as const;
+
+const themeDefaultForegroundCache = new Map<string, { fg: string; mutedFg: string }>();
+
+function resolveIsDarkColorScheme(colorScheme: ColorScheme): boolean {
+  return (
+    colorScheme === "dark" ||
+    (colorScheme === "system" &&
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches))
+  );
+}
+
+function getDerivedMutedForegroundHsl(hex: string, isDark: boolean): string {
+  const { h, s, l } = hexToHsl(hex);
+  const mutedS = Math.round(s * 0.65);
+  const mutedL = isDark
+    ? l >= 55
+      ? Math.max(l - 22, 45)
+      : Math.min(l + 18, 65)
+    : l <= 45
+    ? Math.min(l + 24, 62)
+    : Math.max(l - 18, 35);
+  return `${h} ${mutedS}% ${mutedL}%`;
+}
+
+function getCachedThemeDefaultForeground(
+  appearanceStyle: AppearanceStyle,
+  isDark: boolean,
+  theme?: AppTheme,
+  customAccentColor?: string
+): { fg: string; mutedFg: string } {
+  const accentKey = theme === "custom" ? `custom:${customAccentColor || ""}` : theme || "";
+  const key = `${appearanceStyle}:${accentKey}:${isDark ? "dark" : "light"}`;
+  const cached = themeDefaultForegroundCache.get(key);
+  if (cached) return cached;
+
+  const fallback = isDark
+    ? { fg: "220 13% 92%", mutedFg: "215 15% 60%" }
+    : { fg: "220 26% 14%", mutedFg: "215 14% 46%" };
+
+  if (
+    typeof document === "undefined" ||
+    typeof window === "undefined" ||
+    typeof window.getComputedStyle !== "function"
+  ) {
+    return fallback;
+  }
+
+  const root = document.documentElement;
+  const savedInline = new Map<string, string>();
+  for (const prop of INTERFACE_TEXT_CSS_VARS) {
+    const val = root.style.getPropertyValue(prop);
+    if (val) {
+      savedInline.set(prop, val);
+      root.style.removeProperty(prop);
+    }
+  }
+
+  const computed = window.getComputedStyle(root);
+  const fg = computed.getPropertyValue("--foreground").trim() || fallback.fg;
+  const mutedFg = computed.getPropertyValue("--muted-foreground").trim() || fallback.mutedFg;
+
+  for (const [prop, val] of savedInline) {
+    root.style.setProperty(prop, val);
+  }
+
+  const entry = { fg, mutedFg };
+  themeDefaultForegroundCache.set(key, entry);
+  return entry;
+}
+
+export function clearCustomTextColorCssVars(): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.removeAttribute("data-custom-interface-text");
+  root.removeAttribute("data-custom-editor-text");
+  for (const prop of INTERFACE_TEXT_CSS_VARS) {
+    root.style.removeProperty(prop);
+  }
+  root.style.removeProperty("--editor-foreground");
+  root.style.removeProperty("--editor-muted-foreground");
+}
+
+export function applyCustomTextColorCssVars(options: {
+  interfaceColor?: string;
+  editorColor?: string;
+  colorScheme: ColorScheme;
+  appearanceStyle: AppearanceStyle;
+  theme?: AppTheme;
+  customAccentColor?: string;
+}): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const interfaceHex =
+    typeof options.interfaceColor === "string" && HEX_COLOR_RE.test(options.interfaceColor.trim())
+      ? options.interfaceColor.trim()
+      : "";
+  const editorHex =
+    typeof options.editorColor === "string" && HEX_COLOR_RE.test(options.editorColor.trim())
+      ? options.editorColor.trim()
+      : "";
+
+  const isDark = resolveIsDarkColorScheme(options.colorScheme);
+  const themeDefaults =
+    interfaceHex && !editorHex
+      ? getCachedThemeDefaultForeground(
+          options.appearanceStyle,
+          isDark,
+          options.theme,
+          options.customAccentColor
+        )
+      : null;
+
+  if (interfaceHex) {
+    const { hslString } = hexToHsl(interfaceHex);
+    const mutedHsl = getDerivedMutedForegroundHsl(interfaceHex, isDark);
+    root.setAttribute("data-custom-interface-text", interfaceHex);
+    root.style.setProperty("--foreground", hslString);
+    root.style.setProperty("--card-foreground", hslString);
+    root.style.setProperty("--popover-foreground", hslString);
+    root.style.setProperty("--secondary-foreground", hslString);
+    root.style.setProperty("--sidebar-foreground", hslString);
+    root.style.setProperty("--sidebar-accent-foreground", hslString);
+    root.style.setProperty("--muted-foreground", mutedHsl);
+  } else {
+    root.removeAttribute("data-custom-interface-text");
+    for (const prop of INTERFACE_TEXT_CSS_VARS) {
+      root.style.removeProperty(prop);
+    }
+  }
+
+  if (editorHex) {
+    const { hslString } = hexToHsl(editorHex);
+    const mutedHsl = getDerivedMutedForegroundHsl(editorHex, isDark);
+    root.setAttribute("data-custom-editor-text", editorHex);
+    root.style.setProperty("--editor-foreground", hslString);
+    root.style.setProperty("--editor-muted-foreground", mutedHsl);
+  } else if (themeDefaults) {
+    root.removeAttribute("data-custom-editor-text");
+    root.style.setProperty("--editor-foreground", themeDefaults.fg);
+    root.style.setProperty("--editor-muted-foreground", themeDefaults.mutedFg);
+  } else {
+    root.removeAttribute("data-custom-editor-text");
+    root.style.removeProperty("--editor-foreground");
+    root.style.removeProperty("--editor-muted-foreground");
+  }
 }
 
 export function getContrastForegroundHsl(h: number, s: number, l: number): string {
@@ -1588,6 +1762,7 @@ export interface AppSettings {
   autoFolderIcons: boolean;
   showFileIcons: boolean;
   showFileExtensions: boolean;
+  showFileTypeBadges: boolean;
 
   // Appearance Settings
   interfaceScale: number;
@@ -1601,6 +1776,8 @@ export interface AppSettings {
   tagColorStyle: "multicolor" | "accent";
   accentHeadings: boolean;
   customAccentColor?: string;
+  customInterfaceTextColor: string;
+  customEditorTextColor: string;
   editorBackgroundEnabled: boolean;
   editorBackgroundImage: string;
   editorBackgroundOpacity: number;
@@ -1634,10 +1811,16 @@ export interface AppSettings {
   aiModel: string;
   ollamaBaseUrl: string;
   ollamaModel: string;
+  aiLiveContextAwareness: boolean;
+  aiAppActionsEnabled: boolean;
+  aiConfirmAllActions: boolean;
 
   // Cloud Storage Settings
   storageMode: "local" | "gdrive";
   googleDriveClientId: string;
+
+  // Custom Keyboard Shortcuts
+  customShortcuts: CustomShortcutsMap;
 }
 
 const STORAGE_KEY = "notes-app-settings";
@@ -1800,7 +1983,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultTemplateCanvas: "blank",
   autoFolderIcons: true,
   showFileIcons: true,
-  showFileExtensions: true,
+  showFileExtensions: false,
+  showFileTypeBadges: true,
 
   interfaceScale: 100,
   iconPack: "lucide",
@@ -1813,6 +1997,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tagColorStyle: "multicolor",
   accentHeadings: false,
   customAccentColor: "#26A295",
+  customInterfaceTextColor: "",
+  customEditorTextColor: "",
   editorBackgroundEnabled: false,
   editorBackgroundImage: "",
   editorBackgroundOpacity: 25,
@@ -1844,9 +2030,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiModel: "auto",
   ollamaBaseUrl: "http://localhost:11434",
   ollamaModel: "auto",
+  aiLiveContextAwareness: true,
+  aiAppActionsEnabled: true,
+  aiConfirmAllActions: false,
 
   storageMode: "local",
   googleDriveClientId: "",
+
+  customShortcuts: {},
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -1988,7 +2179,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
 
   const showToolbar = raw?.showToolbar !== false;
   const showFileIcons = raw?.showFileIcons !== false;
-  const showFileExtensions = raw?.showFileExtensions !== false;
+  const showFileExtensions = raw?.showFileExtensions === true;
+  const showFileTypeBadges = raw?.showFileTypeBadges !== false;
   const showWordCount = raw?.showWordCount !== false;
   const autoPairBrackets = raw?.autoPairBrackets !== false;
   const showCodeLineNumbers = raw?.showCodeLineNumbers === true;
@@ -2087,6 +2279,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     typeof raw?.ollamaModel === "string" && raw.ollamaModel.trim()
       ? raw.ollamaModel.trim()
       : DEFAULT_SETTINGS.ollamaModel;
+  const aiLiveContextAwareness = raw?.aiLiveContextAwareness !== false;
+  const aiAppActionsEnabled = raw?.aiAppActionsEnabled !== false;
+  const aiConfirmAllActions = raw?.aiConfirmAllActions === true;
   const storageMode = raw?.storageMode === "gdrive" ? "gdrive" : "local";
   const googleDriveClientId = typeof raw?.googleDriveClientId === "string" ? raw.googleDriveClientId.trim() : "";
 
@@ -2099,6 +2294,14 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     typeof raw?.customAccentColor === "string" && /^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(raw.customAccentColor.trim())
       ? raw.customAccentColor.trim()
       : "#26A295";
+  const customInterfaceTextColor =
+    typeof raw?.customInterfaceTextColor === "string" && HEX_COLOR_RE.test(raw.customInterfaceTextColor.trim())
+      ? raw.customInterfaceTextColor.trim()
+      : "";
+  const customEditorTextColor =
+    typeof raw?.customEditorTextColor === "string" && HEX_COLOR_RE.test(raw.customEditorTextColor.trim())
+      ? raw.customEditorTextColor.trim()
+      : "";
   const editorBackgroundEnabled = raw?.editorBackgroundEnabled === true;
   const editorBackgroundImage =
     typeof raw?.editorBackgroundImage === "string" ? raw.editorBackgroundImage.trim().slice(0, 200) : "";
@@ -2166,6 +2369,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     autoFolderIcons: raw?.autoFolderIcons !== false,
     showFileIcons,
     showFileExtensions,
+    showFileTypeBadges,
 
     interfaceScale,
     appLayout,
@@ -2179,6 +2383,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     tagColorStyle,
     accentHeadings,
     customAccentColor,
+    customInterfaceTextColor,
+    customEditorTextColor,
     editorBackgroundEnabled,
     editorBackgroundImage,
     editorBackgroundOpacity,
@@ -2209,8 +2415,12 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     aiModel: typeof raw?.aiModel === "string" && raw.aiModel.trim() ? raw.aiModel.trim() : DEFAULT_SETTINGS.aiModel,
     ollamaBaseUrl,
     ollamaModel,
+    aiLiveContextAwareness,
+    aiAppActionsEnabled,
+    aiConfirmAllActions,
     storageMode,
     googleDriveClientId,
+    customShortcuts: normalizeCustomShortcuts(raw?.customShortcuts),
   };
 }
 
@@ -2707,6 +2917,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     const update: Partial<AppSettings> = {
       appearanceStyle: styleId,
       theme: opt.recommendedTheme,
+      customInterfaceTextColor: "",
+      customEditorTextColor: "",
     };
     if (opt.recommendedColorScheme) {
       update.colorScheme = opt.recommendedColorScheme;
@@ -2734,8 +2946,10 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const activeStyle = settings.appearanceStyle || "default";
+    applyVisualThemeAccentHarmony(activeStyle, settings.theme, settings.customAccentColor);
     document.documentElement.setAttribute("data-app-theme", settings.theme);
-    document.documentElement.setAttribute("data-app-style", settings.appearanceStyle || "default");
+    document.documentElement.setAttribute("data-app-style", activeStyle);
     document.documentElement.setAttribute("data-app-font", settings.fontFamily);
     document.documentElement.setAttribute("data-editor-font", settings.editorFontFamily || settings.fontFamily);
     document.documentElement.setAttribute("lang", settings.language || "en");
@@ -2745,7 +2959,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
     const applyCustomThemeVars = () => {
       if (settings.theme === "custom") {
-        applyCustomAccentCssVars(settings.customAccentColor || "#26A295", settings.colorScheme);
+        applyCustomAccentCssVars(settings.customAccentColor || "#26A295", settings.colorScheme, activeStyle);
       } else {
         clearCustomAccentCssVars();
       }
@@ -2817,6 +3031,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   // Global shortcut to reset or adjust UI scale (Ctrl+0 / Ctrl+Plus / Ctrl+Minus)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isShortcutRecordingActive()) return;
       // Check for Ctrl or Meta (Cmd on Mac)
       if (!e.ctrlKey && !e.metaKey) return;
 
@@ -2837,6 +3052,25 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   }, [updateSetting]);
 
   useEffect(() => {
+    const handleModelDowngraded = (event: Event) => {
+      const detail = (event as CustomEvent<{ fromModel?: string; toModel?: string }>).detail;
+      const fromModel = detail?.fromModel?.trim();
+      const toModel = detail?.toModel?.trim();
+      if (!fromModel || !toModel || fromModel === toModel) return;
+
+      setSettings((prev) => {
+        if (prev.aiModel !== fromModel) return prev;
+        const next = normalizeSettings({ ...prev, aiModel: toModel });
+        saveSettings(next);
+        return next;
+      });
+    };
+
+    window.addEventListener("luno_gemini_model_downgraded", handleModelDowngraded);
+    return () => window.removeEventListener("luno_gemini_model_downgraded", handleModelDowngraded);
+  }, []);
+
+  useEffect(() => {
     const apply = (dark: boolean) => {
       document.documentElement.classList.toggle("dark", dark);
     };
@@ -2852,6 +3086,40 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       return () => mq.removeEventListener("change", handler);
     }
   }, [settings.colorScheme]);
+
+  useEffect(() => {
+    const syncCustomTextColors = () => {
+      applyCustomTextColorCssVars({
+        interfaceColor: settings.customInterfaceTextColor,
+        editorColor: settings.customEditorTextColor,
+        colorScheme: settings.colorScheme,
+        appearanceStyle: settings.appearanceStyle || "default",
+        theme: settings.theme,
+        customAccentColor: settings.customAccentColor,
+      });
+    };
+
+    syncCustomTextColors();
+
+    if (
+      (settings.customInterfaceTextColor || settings.customEditorTextColor) &&
+      settings.colorScheme === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia
+    ) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const handleMqChange = () => syncCustomTextColors();
+      mq.addEventListener("change", handleMqChange);
+      return () => mq.removeEventListener("change", handleMqChange);
+    }
+  }, [
+    settings.customInterfaceTextColor,
+    settings.customEditorTextColor,
+    settings.colorScheme,
+    settings.appearanceStyle,
+    settings.theme,
+    settings.customAccentColor,
+  ]);
 
   useEffect(() => {
     const hasEditorBg = Boolean(settings.editorBackgroundEnabled && settings.editorBackgroundImage);
@@ -2875,6 +3143,10 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setFixLanguageSwitchKeyboardEnabled(settings.fixLanguageSwitchKeyboard !== false);
   }, [settings.fixLanguageSwitchKeyboard]);
+
+  useEffect(() => {
+    setActiveCustomShortcuts(settings.customShortcuts);
+  }, [settings.customShortcuts]);
 
   const value = useMemo(
     () => ({

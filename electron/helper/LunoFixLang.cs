@@ -40,6 +40,7 @@ namespace LunoFixLanguageHelper
     internal class HelperConfig
     {
         [DataMember(Name = "enabled")] public bool Enabled = true;
+        [DataMember(Name = "shortcut")] public string Shortcut = "CommandOrControl+Shift+L";
         [DataMember(Name = "switchKeyboardLayout")] public bool SwitchKeyboardLayout = true;
         [DataMember(Name = "language")] public string Language = "en";
         [DataMember(Name = "lunoPid")] public int LunoPid = 0;
@@ -50,6 +51,7 @@ namespace LunoFixLanguageHelper
         private void OnDeserializing(StreamingContext context)
         {
             Enabled = true;
+            Shortcut = "CommandOrControl+Shift+L";
             SwitchKeyboardLayout = true;
             Language = "en";
             LunoPid = 0;
@@ -65,6 +67,7 @@ namespace LunoFixLanguageHelper
         [DataMember(Name = "pid")] public int Pid;
         [DataMember(Name = "enabled")] public bool Enabled;
         [DataMember(Name = "registered")] public bool Registered;
+        [DataMember(Name = "shortcut")] public string Shortcut;
         [DataMember(Name = "updatedAt")] public long UpdatedAt;
     }
 
@@ -338,12 +341,196 @@ namespace LunoFixLanguageHelper
         public const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
         public const uint WM_LUNO_FIX_LANGUAGE = 0x804C; // WM_APP + 'L'
         public const uint WM_LUNO_KEYBOARD_LANG_CHANGED = 0x804D; // WM_APP + 'M'
+        public const uint MOD_ALT = 0x0001;
         public const uint MOD_CONTROL = 0x0002;
         public const uint MOD_SHIFT = 0x0004;
+        public const uint MOD_WIN = 0x0008;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_L = 0x4C;
         private const ushort LANG_ENGLISH = 0x09;
         private const ushort LANG_THAI = 0x1E;
+
+        public static bool ParseShortcutAccelerator(string raw, out uint modifiers, out uint vk, out string displayShortcut)
+        {
+            modifiers = MOD_CONTROL | MOD_SHIFT;
+            vk = VK_L;
+            displayShortcut = "Ctrl+Shift+L";
+
+            if (string.IsNullOrEmpty(raw))
+            {
+                return false;
+            }
+
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                return false;
+            }
+
+            string[] rawParts = trimmed.Split('+');
+            bool hasCtrl = false;
+            bool hasAlt = false;
+            bool hasShift = false;
+            bool hasWin = false;
+            uint parsedVk = 0;
+            string parsedKeyLabel = null;
+
+            for (int i = 0; i < rawParts.Length; i++)
+            {
+                string part = rawParts[i].Trim();
+                if (part.Length == 0)
+                {
+                    if (i == rawParts.Length - 1 && trimmed.EndsWith("++", StringComparison.Ordinal))
+                    {
+                        part = "+";
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+
+                string lower = part.ToLowerInvariant();
+                if (lower == "commandorcontrol" || lower == "cmdorctrl" || lower == "ctrl" || lower == "control" || lower == "cmd" || lower == "command" || lower == "mod")
+                {
+                    hasCtrl = true;
+                    continue;
+                }
+                if (lower == "alt" || lower == "option" || lower == "opt")
+                {
+                    hasAlt = true;
+                    continue;
+                }
+                if (lower == "shift")
+                {
+                    hasShift = true;
+                    continue;
+                }
+                if (lower == "super" || lower == "meta" || lower == "win")
+                {
+                    hasWin = true;
+                    continue;
+                }
+
+                if (parsedVk != 0)
+                {
+                    return false;
+                }
+
+                uint candidateVk;
+                string candidateLabel;
+                if (!TryResolveVirtualKey(part, out candidateVk, out candidateLabel))
+                {
+                    return false;
+                }
+                parsedVk = candidateVk;
+                parsedKeyLabel = candidateLabel;
+            }
+
+            if (parsedVk == 0 || string.IsNullOrEmpty(parsedKeyLabel))
+            {
+                return false;
+            }
+
+            bool isFunctionKey = parsedVk >= 0x70 && parsedVk <= 0x7B;
+            if (!hasCtrl && !hasAlt && !hasWin && !isFunctionKey)
+            {
+                return false;
+            }
+
+            uint nextMods = 0;
+            List<string> labelParts = new List<string>();
+            if (hasCtrl) { nextMods |= MOD_CONTROL; labelParts.Add("Ctrl"); }
+            if (hasAlt) { nextMods |= MOD_ALT; labelParts.Add("Alt"); }
+            if (hasShift) { nextMods |= MOD_SHIFT; labelParts.Add("Shift"); }
+            if (hasWin) { nextMods |= MOD_WIN; labelParts.Add("Win"); }
+            labelParts.Add(parsedKeyLabel);
+
+            modifiers = nextMods;
+            vk = parsedVk;
+            displayShortcut = string.Join("+", labelParts.ToArray());
+            return true;
+        }
+
+        private static bool TryResolveVirtualKey(string token, out uint vk, out string label)
+        {
+            vk = 0;
+            label = null;
+            if (string.IsNullOrEmpty(token)) return false;
+
+            if (token.Length == 1)
+            {
+                char ch = token[0];
+                if (ch >= 'a' && ch <= 'z') ch = char.ToUpperInvariant(ch);
+                if (ch >= 'A' && ch <= 'Z')
+                {
+                    vk = (uint)ch;
+                    label = ch.ToString();
+                    return true;
+                }
+                if (ch >= '0' && ch <= '9')
+                {
+                    vk = (uint)ch;
+                    label = ch.ToString();
+                    return true;
+                }
+                switch (ch)
+                {
+                    case '`': vk = 0xC0; label = "`"; return true;
+                    case '-': vk = 0xBD; label = "-"; return true;
+                    case '=': case '+': vk = 0xBB; label = "="; return true;
+                    case '[': vk = 0xDB; label = "["; return true;
+                    case ']': vk = 0xDD; label = "]"; return true;
+                    case '\\': vk = 0xDC; label = "\\"; return true;
+                    case ';': vk = 0xBA; label = ";"; return true;
+                    case '\'': vk = 0xDE; label = "'"; return true;
+                    case ',': vk = 0xBC; label = ","; return true;
+                    case '.': vk = 0xBE; label = "."; return true;
+                    case '/': vk = 0xBF; label = "/"; return true;
+                }
+                return false;
+            }
+
+            string lower = token.ToLowerInvariant();
+            if (lower.Length >= 2 && lower[0] == 'f')
+            {
+                int fnNum;
+                if (int.TryParse(lower.Substring(1), out fnNum) && fnNum >= 1 && fnNum <= 12)
+                {
+                    vk = (uint)(0x6F + fnNum);
+                    label = "F" + fnNum;
+                    return true;
+                }
+            }
+
+            switch (lower)
+            {
+                case "space": case "spacebar": vk = 0x20; label = "Space"; return true;
+                case "tab": vk = 0x09; label = "Tab"; return true;
+                case "return": case "enter": vk = 0x0D; label = "Enter"; return true;
+                case "backspace": vk = 0x08; label = "Backspace"; return true;
+                case "delete": case "del": vk = 0x2E; label = "Delete"; return true;
+                case "insert": case "ins": vk = 0x2D; label = "Insert"; return true;
+                case "home": vk = 0x24; label = "Home"; return true;
+                case "end": vk = 0x23; label = "End"; return true;
+                case "pageup": case "pgup": vk = 0x21; label = "PageUp"; return true;
+                case "pagedown": case "pgdn": vk = 0x22; label = "PageDown"; return true;
+                case "up": case "arrowup": vk = 0x26; label = "Up"; return true;
+                case "down": case "arrowdown": vk = 0x28; label = "Down"; return true;
+                case "left": case "arrowleft": vk = 0x25; label = "Left"; return true;
+                case "right": case "arrowright": vk = 0x27; label = "Right"; return true;
+                case "plus": vk = 0xBB; label = "="; return true;
+                case "minus": vk = 0xBD; label = "-"; return true;
+                case "backslash": vk = 0xDC; label = "\\"; return true;
+                case "comma": vk = 0xBC; label = ","; return true;
+                case "period": vk = 0xBE; label = "."; return true;
+                case "slash": vk = 0xBF; label = "/"; return true;
+                case "semicolon": vk = 0xBA; label = ";"; return true;
+                case "quote": vk = 0xDE; label = "'"; return true;
+                case "backquote": vk = 0xC0; label = "`"; return true;
+            }
+            return false;
+        }
 
         private const uint INPUT_KEYBOARD = 1;
         private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -488,14 +675,14 @@ namespace LunoFixLanguageHelper
             return inp;
         }
 
-        public static void WaitForModifiersRelease(int maxWaitMs)
+        public static void WaitForModifiersRelease(int maxWaitMs, ushort triggerVk)
         {
             int[] keys = new int[]
             {
                 VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
                 VK_LCONTROL, VK_RCONTROL, VK_CONTROL,
                 VK_LMENU, VK_RMENU, VK_MENU,
-                VK_L_USHORT
+                triggerVk != 0 ? (int)triggerVk : (int)VK_L_USHORT
             };
             int elapsed = 0;
             while (elapsed < maxWaitMs)
@@ -515,13 +702,13 @@ namespace LunoFixLanguageHelper
             }
         }
 
-        private static void ReleaseConflictingModifiers()
+        private static void ReleaseConflictingModifiers(ushort triggerVk)
         {
             ushort[] toRelease = new ushort[]
             {
                 VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
                 VK_LMENU, VK_RMENU, VK_MENU,
-                VK_L_USHORT,
+                triggerVk != 0 ? triggerVk : VK_L_USHORT,
                 VK_LCONTROL, VK_RCONTROL, VK_CONTROL
             };
             List<INPUT> list = new List<INPUT>();
@@ -539,9 +726,9 @@ namespace LunoFixLanguageHelper
             }
         }
 
-        private static void SendCtrlKey(ushort vk)
+        private static void SendCtrlKey(ushort vk, ushort triggerVk)
         {
-            ReleaseConflictingModifiers();
+            ReleaseConflictingModifiers(triggerVk);
             INPUT[] inputs = new INPUT[]
             {
                 MakeKey(VK_LCONTROL, false),
@@ -552,11 +739,11 @@ namespace LunoFixLanguageHelper
             SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
-        public static bool CopySelection(int releaseWaitMs, int clipboardWaitMs)
+        public static bool CopySelection(int releaseWaitMs, int clipboardWaitMs, ushort triggerVk)
         {
-            WaitForModifiersRelease(releaseWaitMs);
+            WaitForModifiersRelease(releaseWaitMs, triggerVk);
             uint seqBefore = GetClipboardSequenceNumber();
-            SendCtrlKey(VK_C);
+            SendCtrlKey(VK_C, triggerVk);
             int elapsed = 0;
             while (elapsed < clipboardWaitMs)
             {
@@ -571,9 +758,9 @@ namespace LunoFixLanguageHelper
             return false;
         }
 
-        public static void PasteClipboard()
+        public static void PasteClipboard(ushort triggerVk)
         {
-            SendCtrlKey(VK_V);
+            SendCtrlKey(VK_V, triggerVk);
         }
 
         public static int GuiThreadInfoStructSize()
@@ -797,6 +984,9 @@ namespace LunoFixLanguageHelper
 
         private HelperConfig _config = new HelperConfig();
         private bool _hotkeyRegistered = false;
+        private uint _registeredModifiers = NativeWin32.MOD_CONTROL | NativeWin32.MOD_SHIFT;
+        private uint _registeredVk = NativeWin32.VK_L;
+        private string _currentShortcutDisplay = "Ctrl+Shift+L";
         private bool _isProcessing = false;
         private long _lastCompletedTicks = 0;
         private volatile bool _exiting = false;
@@ -988,6 +1178,17 @@ namespace LunoFixLanguageHelper
 
         private void ApplyHotkeyRegistration(bool shouldEnable)
         {
+            uint desiredModifiers;
+            uint desiredVk;
+            string desiredDisplay;
+            NativeWin32.ParseShortcutAccelerator(
+                _config != null ? _config.Shortcut : null,
+                out desiredModifiers,
+                out desiredVk,
+                out desiredDisplay
+            );
+            _currentShortcutDisplay = desiredDisplay;
+
             if (!shouldEnable)
             {
                 if (_hotkeyRegistered)
@@ -998,14 +1199,25 @@ namespace LunoFixLanguageHelper
                 return;
             }
 
+            if (_hotkeyRegistered && (_registeredModifiers != desiredModifiers || _registeredVk != desiredVk))
+            {
+                NativeWin32.UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID);
+                _hotkeyRegistered = false;
+            }
+
             if (!_hotkeyRegistered)
             {
                 _hotkeyRegistered = NativeWin32.RegisterHotKey(
                     _hotkeyWindow.Handle,
                     HOTKEY_ID,
-                    NativeWin32.MOD_CONTROL | NativeWin32.MOD_SHIFT | NativeWin32.MOD_NOREPEAT,
-                    NativeWin32.VK_L
+                    desiredModifiers | NativeWin32.MOD_NOREPEAT,
+                    desiredVk
                 );
+                if (_hotkeyRegistered)
+                {
+                    _registeredModifiers = desiredModifiers;
+                    _registeredVk = desiredVk;
+                }
             }
         }
 
@@ -1022,16 +1234,17 @@ namespace LunoFixLanguageHelper
 
         private void RefreshTrayUi()
         {
+            string sc = string.IsNullOrEmpty(_currentShortcutDisplay) ? "Ctrl+Shift+L" : _currentShortcutDisplay;
             string tooltip = _config.Enabled
-                ? GetLabel(l => l.TrayTooltipActive, "Luno Fix Language: Active (Ctrl+Shift+L)", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32: \u0E01\u0E33\u0E25\u0E31\u0E07\u0E17\u0E33\u0E07\u0E32\u0E19 (Ctrl+Shift+L)")
-                : GetLabel(l => l.TrayTooltipPaused, "Luno Fix Language: Paused (Ctrl+Shift+L)", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32: \u0E2B\u0E22\u0E38\u0E14\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27 (Ctrl+Shift+L)");
+                ? GetLabel(l => l.TrayTooltipActive, "Luno Fix Language: Active (" + sc + ")", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32: \u0E01\u0E33\u0E25\u0E31\u0E07\u0E17\u0E33\u0E07\u0E32\u0E19 (" + sc + ")")
+                : GetLabel(l => l.TrayTooltipPaused, "Luno Fix Language: Paused (" + sc + ")", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32: \u0E2B\u0E22\u0E38\u0E14\u0E0A\u0E31\u0E48\u0E27\u0E04\u0E23\u0E32\u0E27 (" + sc + ")");
 
             // NotifyIcon.Text max length is 63 chars in .NET Framework
             if (tooltip.Length > 63) tooltip = tooltip.Substring(0, 63);
             _trayIcon.Text = tooltip;
 
-            _headerItem.Text = GetLabel(l => l.MenuHeader, "Luno Fix Language (Ctrl+Shift+L)", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32 (Ctrl+Shift+L)");
-            _toggleItem.Text = GetLabel(l => l.MenuEnabled, "Enabled (Ctrl+Shift+L)", "\u0E40\u0E1B\u0E34\u0E14\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19 (Ctrl+Shift+L)");
+            _headerItem.Text = GetLabel(l => l.MenuHeader, "Luno Fix Language (" + sc + ")", "Luno \u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32 (" + sc + ")");
+            _toggleItem.Text = GetLabel(l => l.MenuEnabled, "Enabled (" + sc + ")", "\u0E40\u0E1B\u0E34\u0E14\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19 (" + sc + ")");
             _toggleItem.Checked = _config.Enabled && _hotkeyRegistered;
             _openAppItem.Text = GetLabel(l => l.MenuOpenApp, "Open Luno Note", "\u0E40\u0E1B\u0E34\u0E14 Luno Note");
             _openAppItem.Visible = CanLaunchLunoApp();
@@ -1066,6 +1279,9 @@ namespace LunoFixLanguageHelper
                 status.Pid = Process.GetCurrentProcess().Id;
                 status.Enabled = _config != null && _config.Enabled;
                 status.Registered = running && _hotkeyRegistered;
+                status.Shortcut = (_config != null && !string.IsNullOrEmpty(_config.Shortcut))
+                    ? _config.Shortcut
+                    : "CommandOrControl+Shift+L";
                 status.UpdatedAt = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
 
                 using (MemoryStream ms = new MemoryStream())
@@ -1089,8 +1305,9 @@ namespace LunoFixLanguageHelper
             WriteStatusFile(true);
             if (_config.Enabled && !_hotkeyRegistered)
             {
+                string sc = string.IsNullOrEmpty(_currentShortcutDisplay) ? "Ctrl+Shift+L" : _currentShortcutDisplay;
                 string title = GetLabel(l => l.Title, "Fix language", "\u0E0B\u0E48\u0E2D\u0E21\u0E20\u0E32\u0E29\u0E32");
-                string conflict = GetLabel(l => l.ConflictBalloon, "Ctrl+Shift+L is currently used by another app.", "\u0E1B\u0E38\u0E48\u0E21\u0E25\u0E31\u0E14 Ctrl+Shift+L \u0E16\u0E39\u0E01\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19\u0E42\u0E14\u0E22\u0E42\u0E1B\u0E23\u0E41\u0E01\u0E23\u0E21\u0E2D\u0E37\u0E48\u0E19\u0E2D\u0E22\u0E39\u0E48");
+                string conflict = GetLabel(l => l.ConflictBalloon, sc + " is currently used by another app.", "\u0E1B\u0E38\u0E48\u0E21\u0E25\u0E31\u0E14 " + sc + " \u0E16\u0E39\u0E01\u0E43\u0E0A\u0E49\u0E07\u0E32\u0E19\u0E42\u0E14\u0E22\u0E42\u0E1B\u0E23\u0E41\u0E01\u0E23\u0E21\u0E2D\u0E37\u0E48\u0E19\u0E2D\u0E22\u0E39\u0E48");
                 _trayIcon.ShowBalloonTip(2500, title, conflict, ToolTipIcon.Warning);
             }
         }
@@ -1225,7 +1442,8 @@ namespace LunoFixLanguageHelper
             CancelPendingClipboardRestore();
 
             ClipboardSnapshot snapshot = CaptureClipboardSnapshot();
-            bool copied = NativeWin32.CopySelection(400, 300);
+            ushort triggerVk = (ushort)(_registeredVk != 0 ? _registeredVk : NativeWin32.VK_L);
+            bool copied = NativeWin32.CopySelection(400, 300, triggerVk);
             if (!copied)
             {
                 snapshot.Dispose();
@@ -1258,7 +1476,7 @@ namespace LunoFixLanguageHelper
             }
 
             Thread.Sleep(20);
-            NativeWin32.PasteClipboard();
+            NativeWin32.PasteClipboard(triggerVk);
 
             if (_config != null && _config.SwitchKeyboardLayout)
             {
@@ -1708,6 +1926,42 @@ namespace LunoFixLanguageHelper
                 ThaiKeyboardMapper.DetectTargetLanguage("😊", "😊") != null)
             {
                 Console.Error.WriteLine("DetectTargetLanguage mismatch");
+                return 1;
+            }
+
+            uint testMods;
+            uint testVk;
+            string testDisp;
+            if (!NativeWin32.ParseShortcutAccelerator("CommandOrControl+Shift+L", out testMods, out testVk, out testDisp) ||
+                testMods != (NativeWin32.MOD_CONTROL | NativeWin32.MOD_SHIFT) ||
+                testVk != NativeWin32.VK_L ||
+                testDisp != "Ctrl+Shift+L")
+            {
+                Console.Error.WriteLine("Shortcut parse default mismatch");
+                return 1;
+            }
+
+            if (!NativeWin32.ParseShortcutAccelerator("Alt+Q", out testMods, out testVk, out testDisp) ||
+                testMods != NativeWin32.MOD_ALT ||
+                testVk != 0x51 ||
+                testDisp != "Alt+Q")
+            {
+                Console.Error.WriteLine("Shortcut parse Alt+Q mismatch");
+                return 1;
+            }
+
+            if (!NativeWin32.ParseShortcutAccelerator("F8", out testMods, out testVk, out testDisp) ||
+                testMods != 0 ||
+                testVk != 0x77 ||
+                testDisp != "F8")
+            {
+                Console.Error.WriteLine("Shortcut parse F8 mismatch");
+                return 1;
+            }
+
+            if (NativeWin32.ParseShortcutAccelerator("A", out testMods, out testVk, out testDisp))
+            {
+                Console.Error.WriteLine("Shortcut parse should reject bare key");
                 return 1;
             }
 

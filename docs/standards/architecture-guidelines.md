@@ -103,7 +103,7 @@ When `Breadcrumb` mounts/unmounts, it dispatches `luno:breadcrumb-mounted` / `lu
 
 | Layer | Location / Key | Contents & Rules |
 | :--- | :--- | :--- |
-| **User Notes** | `<workspace>/**/*.md` (`.txt`, `.html`, `.css`, `.js`, `.pdf`, media) | Standard Markdown with YAML frontmatter (`tags`, `icon`, `favorite`); PIN-locked notes use AES-GCM envelopes (`noteCrypto.ts`, v1 & v2 supported, PBKDF2 clamped `100k..2M`). |
+| **User Notes** | `<workspace>/**/*.md` (`.txt`, `.html`, `.css`, `.js`, `.canvas`, `.pdf`, media) | Standard Markdown with YAML frontmatter (`tags`, `icon`, `favorite`); all app-creatable file formats (`.md`, `.txt`, `.html`, `.css`, `.js`, `.canvas`) MUST support PIN locking (`LN-LOCK-01`) using AES-GCM envelopes (`noteCrypto.ts`, v1 & v2 supported, PBKDF2 clamped `100k..2M`). |
 | **Workspace Settings** | `<workspace>/.luno/settings.json` | Shareable workspace UI preferences ONLY (`userName`, `geminiApiKey`, `googleDriveClientId` stripped!). |
 | **Custom Fonts** | `<workspace>/.luno/fonts/*` + `.luno/fonts.json` (fallback: IndexedDB `luno-note-font-store`) | Sanitized `@font-face` CSS rules (`customFontStore.ts`). |
 | **PDF Sidecars** | `<workspace>/.luno/pdf-annotations/*.luno-pdf` + `localStorage` `luno-pdf-annotations:*` & `luno-pdf-bookmarks:*` | Non-destructive vector annotations & bookmarks (`inkoPdfBridge.ts`); annotation and bookmark keys MUST remain disjoint. |
@@ -141,5 +141,6 @@ Before creating any component, hook, modal, or utility, follow this exact sequen
 2. Design UI using Luno Note tokens (`rounded-2xl`/`rounded-xl`, semantic colors, 7-tier z-index, Tailwind v3 valid classes).
 3. Put ALL UI text in both `src/translation/en.ts` and `src/translation/th.ts` (zero `isTh?` ternaries, zero dead `||` fallbacks).
 4. If adding a system tab: register in `src/lib/systemTabs.ts`, `src/components/shared/NoteIcon.tsx`, and `renderPaneViews()` in `src/pages/Index.tsx`.
-5. If adding an Electron IPC method: add workspace path validation in `electron/main.js`, expose in `electron/preload.js`, and type in `src/vite-env.d.ts`.
-6. Verify: `npx tsc --noEmit`, `npm test`, `npm run lint`, `npm run build`, and `node --check electron/main.js`.
+5. If adding a creatable file format (`LN-LOCK-01`): register its extension(s) & `contentFormat` in `src/lib/noteCrypto.ts`, ensure `<LockedNoteViewer />` + `onRelockNote` + encrypted save + cache cleanup in `clearNoteEditorHistory()`, mask locked previews/search/graph, and keep the `LN-LOCK-01` test guard passing.
+6. If adding an Electron IPC method: add workspace path validation in `electron/main.js`, expose in `electron/preload.js`, and type in `src/vite-env.d.ts`.
+7. Verify: `npx tsc --noEmit`, `npm test`, `npm run lint`, `npm run build`, and `node --check electron/main.js`.

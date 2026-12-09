@@ -91,8 +91,8 @@ describe("Sidebar Multi-File Drag and Drop", () => {
       </TooltipProvider>
     );
 
-    const file1Btn = screen.getByText("file1.md").closest("button")!;
-    const file2Btn = screen.getByText("file2.md").closest("button")!;
+    const file1Btn = screen.getByText("file1").closest("button")!;
+    const file2Btn = screen.getByText("file2").closest("button")!;
 
     // 1. Select file1
     fireEvent.mouseDown(file1Btn, { button: 0 });
@@ -156,8 +156,8 @@ describe("Sidebar Multi-File Drag and Drop", () => {
       </TooltipProvider>
     );
 
-    const file1Btn = screen.getByText("file1.md").closest("button")!;
-    const file2Btn = screen.getByText("file2.md").closest("button")!;
+    const file1Btn = screen.getByText("file1").closest("button")!;
+    const file2Btn = screen.getByText("file2").closest("button")!;
 
     // 1. Multi-select file1 and file2
     fireEvent.mouseDown(file1Btn, { button: 0 });

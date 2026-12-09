@@ -109,7 +109,7 @@ describe("showFileIcons Setting Integration", () => {
 
     // The file icon (lucide-file-text) must NOT be present
     expect(container.querySelector(".lucide-file-text")).toBeNull();
-    expect(screen.getByText("My Note.md")).toBeInTheDocument();
+    expect(screen.getByText("My Note")).toBeInTheDocument();
 
     unmount();
   });
@@ -217,7 +217,7 @@ describe("showFileIcons Setting Integration", () => {
     );
 
     // Right-click the note item to open ContextMenu
-    const noteBtn = screen.getByText("sample.md").closest("button");
+    const noteBtn = screen.getByText("sample").closest("button");
     expect(noteBtn).not.toBeNull();
     fireEvent.contextMenu(noteBtn!);
 

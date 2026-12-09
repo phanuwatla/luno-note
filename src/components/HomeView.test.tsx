@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import HomeView from "./HomeView";
 import { AppSettingsProvider } from "@/hooks/useAppSettings";
 import type { Note } from "@/hooks/useNotes";
@@ -200,5 +200,259 @@ describe("HomeView Component", () => {
 
     localStorage.removeItem("notes-app-settings");
     delete winWithElectron.electronAPI;
+  });
+});
+
+describe("HomeView dynamic fit-to-card item count", () => {
+  const OriginalResizeObserver = globalThis.ResizeObserver;
+  const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalClientHeightDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "clientHeight"
+  );
+
+  const makeManyNotes = (count: number): Note[] => {
+    const base = 1_700_000_000_000;
+    return Array.from({ length: count }, (_, i) => ({
+      id: `note-${i + 1}`,
+      title: `Note ${String(i + 1).padStart(2, "0")}`,
+      fileName: `Note ${String(i + 1).padStart(2, "0")}.md`,
+      content: `Content ${i + 1}`,
+      createdAt: base - i * 1000,
+      updatedAt: base - i * 1000,
+      isFavorite: true,
+    }));
+  };
+
+  const setupLayoutMock = (options: {
+    getListHeight: (kind: "recent" | "favorite") => number;
+    getRowHeight?: (index: number, kind: "recent" | "favorite") => number;
+  }) => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const observedElements = new Set<Element>();
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        callbacks.push(cb);
+      }
+      observe(target: Element) {
+        observedElements.add(target);
+      }
+      unobserve(target: Element) {
+        observedElements.delete(target);
+      }
+      disconnect() {
+        observedElements.clear();
+      }
+    } as unknown as typeof ResizeObserver;
+
+    const getKind = (el: Element | null): "recent" | "favorite" | null => {
+      if (!el) return null;
+      if (el.hasAttribute("data-home-recent-list")) return "recent";
+      if (el.hasAttribute("data-home-favorite-list")) return "favorite";
+      return null;
+    };
+
+    const getRowHeight = options.getRowHeight ?? (() => 38);
+
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get() {
+        const kind = getKind(this);
+        if (kind) return options.getListHeight(kind);
+        return originalClientHeightDescriptor?.get ? originalClientHeightDescriptor.get.call(this) : 0;
+      },
+    });
+
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const kind = getKind(this);
+      if (kind) {
+        const height = options.getListHeight(kind);
+        const width = height > 0 ? 420 : 0;
+        return {
+          top: 0,
+          left: 0,
+          width,
+          height,
+          right: width,
+          bottom: height,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+
+      const parentKind = getKind(this.parentElement);
+      if (parentKind && this.parentElement) {
+        const listHeight = options.getListHeight(parentKind);
+        if (listHeight <= 0) {
+          return {
+            top: 0,
+            left: 0,
+            width: 0,
+            height: 0,
+            right: 0,
+            bottom: 0,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        const index = Array.prototype.indexOf.call(this.parentElement.children, this);
+        let top = 4;
+        for (let i = 0; i < index; i++) {
+          top += getRowHeight(i, parentKind) + 2;
+        }
+        const rowHeight = getRowHeight(index, parentKind);
+        const bottom = top + rowHeight;
+        return {
+          top,
+          left: 0,
+          width: 400,
+          height: rowHeight,
+          right: 400,
+          bottom,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+
+      return originalGetBoundingClientRect.call(this);
+    };
+
+    return {
+      triggerResize: () => {
+        act(() => {
+          callbacks.forEach((cb) => cb([], {} as ResizeObserver));
+        });
+      },
+    };
+  };
+
+  afterEach(() => {
+    globalThis.ResizeObserver = OriginalResizeObserver;
+    HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+    if (originalClientHeightDescriptor) {
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeightDescriptor);
+    }
+  });
+
+  it("renders more than 6 items to fill a tall card without rendering all items", () => {
+    setupLayoutMock({ getListHeight: () => 404 }); // 4 + 9*40 + 38 = 402 <= 404 (10 items fit)
+    const notes = makeManyNotes(15);
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView notes={notes} onOpenNote={vi.fn()} />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    const favoriteList = container.querySelector('[data-home-favorite-list="true"]')!;
+
+    expect(recentList.children.length).toBe(10);
+    expect(favoriteList.children.length).toBe(10);
+    expect(recentList.className).toContain("overflow-hidden");
+    expect(favoriteList.className).toContain("overflow-hidden");
+  });
+
+  it("reduces visible items below 6 when card height is short", () => {
+    setupLayoutMock({ getListHeight: () => 130 }); // 4 + 2*40 + 38 = 122 <= 130 (3 items fit)
+    const notes = makeManyNotes(15);
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView notes={notes} onOpenNote={vi.fn()} />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    const favoriteList = container.querySelector('[data-home-favorite-list="true"]')!;
+
+    expect(recentList.children.length).toBe(3);
+    expect(favoriteList.children.length).toBe(3);
+  });
+
+  it("dynamically updates fitted items on resize and preserves count while hidden", () => {
+    let listHeight = 204; // 5 items (4 + 4*40 + 38 = 202)
+    const { triggerResize } = setupLayoutMock({ getListHeight: () => listHeight });
+    const notes = makeManyNotes(15);
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView notes={notes} onOpenNote={vi.fn()} />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    const favoriteList = container.querySelector('[data-home-favorite-list="true"]')!;
+
+    expect(recentList.children.length).toBe(5);
+    expect(favoriteList.children.length).toBe(5);
+
+    // Grow container to fit 10 items
+    listHeight = 404;
+    triggerResize();
+    expect(recentList.children.length).toBe(10);
+    expect(favoriteList.children.length).toBe(10);
+
+    // Simulate switching tab away (display: none -> 0x0): should preserve 10 items
+    listHeight = 0;
+    triggerResize();
+    expect(recentList.children.length).toBe(10);
+    expect(favoriteList.children.length).toBe(10);
+
+    // Restore visibility at smaller height (6 items: 4 + 5*40 + 38 = 242 <= 244)
+    listHeight = 244;
+    triggerResize();
+    expect(recentList.children.length).toBe(6);
+    expect(favoriteList.children.length).toBe(6);
+  });
+
+  it("measures mixed row heights accurately (e.g. tagged vs untagged items)", () => {
+    // Rows 0..3 are 44px tall, remaining rows are 34px tall.
+    // Total for 7 items: 4 + (44+2)*4 + (34+2)*2 + 34 = 4 + 184 + 72 + 34 = 294px
+    // 8th item bottom: 294 + 2 + 34 = 330px > 300px
+    setupLayoutMock({
+      getListHeight: () => 300,
+      getRowHeight: (index) => (index < 4 ? 44 : 34),
+    });
+    const notes = makeManyNotes(15);
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView notes={notes} onOpenNote={vi.fn()} />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    expect(recentList.children.length).toBe(7);
+  });
+
+  it("keeps full scrollable results when searching and restores fitted count on clear", () => {
+    setupLayoutMock({ getListHeight: () => 130 }); // fits 3 items
+    const notes = makeManyNotes(15);
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView notes={notes} onOpenNote={vi.fn()} />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    expect(recentList.children.length).toBe(3);
+
+    const searchInput = screen.getByPlaceholderText(/Search notes|ค้นหาโน้ต/i);
+    fireEvent.change(searchInput, { target: { value: "Note" } });
+
+    expect(recentList.children.length).toBe(15);
+    expect(recentList.className).toContain("overflow-y-auto");
+
+    fireEvent.change(searchInput, { target: { value: "" } });
+    expect(recentList.children.length).toBe(3);
+    expect(recentList.className).toContain("overflow-hidden");
   });
 });

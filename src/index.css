@@ -81,6 +81,9 @@ button[role="combobox"]:focus-visible {
 [data-code-search-popover="true"] input,
 [data-code-search-popover="true"] input:focus,
 [data-code-search-popover="true"] input:focus-visible,
+[data-editor-search-popover="true"] input,
+[data-editor-search-popover="true"] input:focus,
+[data-editor-search-popover="true"] input:focus-visible,
 [data-footnote-popover="true"] input,
 [data-footnote-popover="true"] input:focus,
 [data-footnote-popover="true"] input:focus-visible,
@@ -114,8 +117,8 @@ input[data-toggle-title-input="true"]:focus-visible,
 
 /* Preserve keyboard :focus-visible outline strictly for standalone borderless inputs outside wrapper boxes
    (uses exact .border-0 / .border-none class selectors — never [class*="border-0"], which falsely matched file:border-0 on <Input />) */
-input.border-0:not(.border):not(.border-2):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):not([data-emoji-popover="true"] input):focus-visible,
-input.border-none:not(.border):not(.border-2):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):not([data-emoji-popover="true"] input):focus-visible,
+input.border-0:not(.border):not(.border-2):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):not([data-emoji-popover="true"] input):focus-visible,
+input.border-none:not(.border):not(.border-2):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):not([data-emoji-popover="true"] input):focus-visible,
 textarea.border-0:not(.border):not(.border-2):not([data-search-box="true"] textarea):not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus-visible,
 textarea.border-none:not(.border):not(.border-2):not([data-search-box="true"] textarea):not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus-visible {
   outline: 2px solid hsl(var(--primary) / 0.55) !important;
@@ -4873,7 +4876,7 @@ aside [role="button"]:focus-visible:not([class*="border-border"]):not([class*="b
 .dark:root[data-app-style='cyberpunk'] [data-search-box="true"]:focus-within,
 .dark:root[data-app-style='cyberpunk'] [data-settings-search-box="true"]:focus-within,
 .dark:root[data-app-style='cyberpunk'] [data-translator-input-wrap="true"]:focus-within,
-.dark:root[data-app-style='cyberpunk'] input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
+.dark:root[data-app-style='cyberpunk'] input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
 .dark:root[data-app-style='cyberpunk'] select:focus,
 .dark:root[data-app-style='cyberpunk'] textarea:not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus {
   border-color: hsl(var(--primary)) !important;
@@ -4890,7 +4893,7 @@ aside [role="button"]:focus-visible:not([class*="border-border"]):not([class*="b
 :root[data-app-style='cyberpunk']:not(.dark) [data-search-box="true"]:focus-within,
 :root[data-app-style='cyberpunk']:not(.dark) [data-settings-search-box="true"]:focus-within,
 :root[data-app-style='cyberpunk']:not(.dark) [data-translator-input-wrap="true"]:focus-within,
-:root[data-app-style='cyberpunk']:not(.dark) input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
+:root[data-app-style='cyberpunk']:not(.dark) input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
 :root[data-app-style='cyberpunk']:not(.dark) select:focus,
 :root[data-app-style='cyberpunk']:not(.dark) textarea:not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus {
   border-color: hsl(var(--primary)) !important;
@@ -5019,7 +5022,7 @@ aside [role="button"]:focus-visible:not([class*="border-border"]):not([class*="b
 :root[data-app-style='neumorphism']:not(.dark) [data-search-box="true"]:focus-within,
 :root[data-app-style='neumorphism']:not(.dark) [data-settings-search-box="true"]:focus-within,
 :root[data-app-style='neumorphism']:not(.dark) [data-translator-input-wrap="true"]:focus-within,
-:root[data-app-style='neumorphism']:not(.dark) input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
+:root[data-app-style='neumorphism']:not(.dark) input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
 :root[data-app-style='neumorphism']:not(.dark) textarea:not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus,
 :root[data-app-style='neumorphism']:not(.dark) select:focus {
   box-shadow:
@@ -5081,7 +5084,7 @@ aside [role="button"]:focus-visible:not([class*="border-border"]):not([class*="b
 .dark:root[data-app-style='neumorphism'] [data-search-box="true"]:focus-within,
 .dark:root[data-app-style='neumorphism'] [data-settings-search-box="true"]:focus-within,
 .dark:root[data-app-style='neumorphism'] [data-translator-input-wrap="true"]:focus-within,
-.dark:root[data-app-style='neumorphism'] input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
+.dark:root[data-app-style='neumorphism'] input:not([type="checkbox"]):not([type="range"]):not([data-search-box="true"] input):not([data-settings-search-box="true"] input):not([data-sidebar] input):not([data-web-viewer-omnibox="true"] input):not([data-relations-search-popover="true"] input):not([data-browser-right-panel="true"] input):not([data-luno-ai-view="true"] input):not([data-luno-ai-composer="true"] input):not([data-canvas-node="true"] input):not([data-canvas-search-popover="true"] input):not([data-pdf-search-popover="true"] input):not([data-code-search-popover="true"] input):not([data-editor-search-popover="true"] input):not([data-footnote-popover="true"] input):not([data-toggle-title-input="true"]):not([data-translator-input-wrap="true"] input):focus,
 .dark:root[data-app-style='neumorphism'] textarea:not([data-luno-ai-view="true"] textarea):not([data-luno-ai-composer="true"] textarea):not([data-canvas-node="true"] textarea):not([data-translator-input-wrap="true"] textarea):focus,
 .dark:root[data-app-style='neumorphism'] select:focus {
   box-shadow:
@@ -11076,4 +11079,18 @@ button[class*="text-danger"] > svg:not([class*="text-"]) {
 
 .luno-heading-folded-hidden {
   display: none !important;
+}
+
+/* In-Editor Search Match Highlights (Markdown & Plain Text Editor) */
+.ProseMirror .luno-editor-search-match {
+  background-color: hsl(var(--primary) / 0.22);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.ProseMirror .luno-editor-search-match-current {
+  background-color: hsl(var(--primary) / 0.45);
+  box-shadow: 0 0 0 1px hsl(var(--primary) / 0.85);
+  border-radius: 3px;
 }

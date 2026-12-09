@@ -95,7 +95,7 @@ export function CanvasFilePickerDialog({
               />
             ) : (
               filteredNotes.map((item) => {
-                const displayName = getNoteDisplayName(item, settings?.showFileExtensions !== false, t("editor.untitled"));
+                const displayName = getNoteDisplayName(item, settings?.showFileExtensions === true, t("editor.untitled"));
                 const relFolder = item.folderPath || "";
                 return (
                   <button

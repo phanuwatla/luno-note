@@ -21,7 +21,7 @@
 
 ---
 
-## Master Rulebook (20 Standards)
+## Master Rulebook (21 Standards)
 
 ### 1. `LN-UI-01` — Existing UI as Reference & Visual Identity Preservation
 - **Rule Name**: Existing UI as Reference & Design Consistency
@@ -30,6 +30,7 @@
   - Inspect existing reference screens (`HomeView`, `SettingsTabView`, `FavoritesTabView`, `TrashView`) before building new UI.
   - Use semantic CSS variables (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`, `bg-destructive`) instead of hardcoded light/dark colors.
   - Keep `rounded-2xl` on dialogs, floating windows, and major cards; `rounded-xl` on buttons, inputs, menus, and toasts.
+  - Whenever an interactive UI control displays a hover label or hint, **ALWAYS** use Luno Note's standard Radix `<Tooltip>` (`@/components/ui/tooltip`) — **NEVER** use native HTML `title="..."` attributes.
   - Every toast (`toast({ title, description })` and custom `<Toast>` components) MUST include a clear, localized `description` (`<ToastDescription>`) — never title-only (enforced via required `description` in `src/hooks/use-toast.ts`).
   - Use `<EmptyState />` from `@/components/shared/EmptyState` for empty lists, grids, and panels.
   - Use `<PageLoader />` from `@/components/shared/PageLoader` for full-view, tab, and media loading states so they match the application startup loader.
@@ -150,7 +151,8 @@
     - Unified 60fps custom color picker panel: `<ColorPickerPanel />` (`src/components/shared/ColorPickerPanel.tsx`) & color math (`src/lib/colorUtils.ts`) — never use native `<input type="color">` popups
     - Unified accessible tab & segmented switcher: `<AppTabs />` (`src/components/shared/AppTabs.tsx`) — `underline` for navigation headers and ≥ 4 tabs (enforced automatically), `segmented` strictly for 2–3 options inside dialogs/cards
     - Workspace media picker dialog shell: `<WorkspaceMediaPickerShell />` (`src/components/editor/WorkspaceMediaPickerShell.tsx`)
-    - Shortcuts & About cards: `<ShortcutsSection />`, `<AboutUpdateCard />`
+    - Shortcuts & About cards: `<ShortcutsSection />`, `<ShortcutKeyRecorder />`, `<AboutUpdateCard />`
+    - Standard hover tooltips: `<Tooltip>`, `<TooltipTrigger>`, `<TooltipContent>` (`src/components/ui/tooltip.tsx`) — never native `title` attributes on interactive UI elements
     - Note collection sort/filter/view helpers: `src/components/shared/NoteCollectionPrimitives.tsx`
     - HTML escaping: `escapeHtml` (`src/lib/htmlUtils.ts`)
     - System/virtual tab checks: `isSystemTab`, `isWebViewerTab`, `isVirtualTab`, `isVirtualTabId` (`src/lib/systemTabs.ts`)
@@ -240,7 +242,11 @@
   - NEVER add dead unreachable `t("existing.key") || "fallback"` fallbacks (`t()` always resolves valid keys from `en.ts`/`th.ts`).
   - Both `en.ts` and `th.ts` MUST have identical keys, zero empty strings, zero duplicate keys, and identical `{placeholder}` tokens (enforced automatically by `src/translation/translations.test.ts`).
   - Format all user-facing dates and times via `src/lib/dateTimeFormatter.ts` (never ad-hoc `toLocaleDateString` / `toLocaleTimeString`).
-- **Rationale**: Prevents Thai messages leaking into English mode, English labels stuck in Thai mode, and dead fallback clutter (1,329 removed).
+  - **No Unnecessary Parenthetical English in Thai Copy**: Write natural, concise Thai without redundant English glosses in parentheses (e.g., `"ทำซ้ำ"`, `"สีเน้น"`, `"เขียวมรกต"`, `"แผนผังความคิด"` — NOT `"ทำซ้ำ (Duplicate)"`, `"สีเน้น (Accent Color)"`, `"เขียวมรกต (Emerald)"`, `"แผนผังความคิด (Mind Map)"`) across `src/translation/th.ts` and Thai user-facing data modules (`templateDefinitions.ts`, `templates.ts`, `canvasTemplates.ts`, `tips.ts`, `welcomeNote.ts`, `WhatsNewView.tsx`, `inkoPdfBridge.ts`). Integrate needed industry acronyms inline (`"วิเคราะห์ SWOT"`, `"แผนภาพฐานข้อมูล ER"`) rather than parenthetically. Keep parentheses only for genuinely functional tokens: shortcuts (`(Ctrl+F)`), file extensions/patterns (`(.md)`, `(ZIP)`, `(Note_YYYY-MM-DD)`), protocols/tags/symbols (`(HTTPS)`, `(H1–H6)`, `(x²)`), dimensions/units/placeholders (`(640px)`, `({count})`), concrete examples, or strictly ambiguous technical identifiers.
+  - **Uniform Settings-Grade Copy Register, Tone & Terminology**: All user-facing copy across the entire application (settings, banners, toasts, confirmation dialogs, error notices, empty states, tooltips, browser UI, AI messages, and help) MUST maintain the same calm, neutral-polite, jargon-free product voice established in `settings.*` (`src/translation/th.ts` & `src/translation/en.ts`).
+    - *Thai standard*: Prefer `"ลงชื่อเข้าใช้"` / `"เข้าสู่ระบบ"` (never casual `"ล็อกอิน"`), `"เบราว์เซอร์ในตัว"` / `"เบราว์เซอร์ภายนอก"` (never `"เบราว์เซอร์ฝังตัว"` or `"เว็บวิว"`), `"ไม่สามารถ...ได้"` / `"จำกัดการ..."` (avoid blunt `"บล็อก..."`), and polite guidance (`"สามารถ..."`, `"กรุณา..."`, with calm parenthetical clarifications such as `"(บัญชีองค์กรหรือสถานศึกษายังใช้งานได้ตามปกติ)"`). Avoid developer jargon (`SSO`, `WebView`, `OAuth`, `IPC`, `@gmail.com`) in general notices unless the setting explicitly configures that technical parameter.
+    - *English standard*: Prefer `"built-in browser"` / `"external browser"`, `"Sign-in unavailable..."` / `"Could not..."` / `"restricts..."`, and concise 1–2 sentence guidance matching `settings.*` rather than blunt wording (`"blocked"`) or internal implementation jargon.
+- **Rationale**: Prevents Thai messages leaking into English mode, English labels stuck in Thai mode, dead fallback clutter (1,329 removed), and wasted horizontal space/visual noise from redundant `ไทย (English)` glosses (bilingual search already indexes both `en` and `th` in `settingsSearch.ts` and `TemplatesView.tsx`).
 - **Correct Example**: `toast({ title: t("codeBlock.copiedToClipboard"), description: t("codeBlock.copiedDesc") });`
 - **Incorrect Example**: `<span>{isTh ? "คัดลอกแล้ว" : "Copied"}</span>` or `t("common.cancel") || "Cancel"`
 - **Allowed Exceptions**: Long-form bilingual data/content modules explicitly allowlisted in `translations.test.ts` (`templates.ts`, `templateDefinitions.ts`, `tips.ts`, `welcomeNote.ts`, `WhatsNewView.tsx` release notes, `slashItems.tsx` search keywords, `thaiKeyboardMapper.ts`, `spellChecker.ts`, `wrongLanguageDetector.ts`, `iconPacks.ts` auto-folder keywords, `geminiApi.ts` prompts, `inkoPdfBridge.ts` Inko locale), the native language selector label `"ภาษาไทย"`, OS speech-voice name matching, and single-char Kedmanee hotkey literals.
@@ -419,3 +425,21 @@
 - **Incorrect Example**: Renaming `notes-app-settings` key in `localStorage` without migrating existing user settings.
 - **Allowed Exceptions**: Explicit breaking migrations with automated backward-reading fallback approved by the maintainer.
 - **Enforcement Scope**: All persistence, crypto, workspace I/O, and exported module APIs.
+
+---
+
+### 21. `LN-LOCK-01` — Creatable File Types Must Support PIN Locking
+- **Rule Name**: Mandatory PIN-Lock Support for Every App-Creatable File Format
+- **Purpose**: Guarantee that whenever Luno Note lets a user create a new file format (Markdown, Plain Text, HTML, CSS, JavaScript, Canvas, or any future creatable format), the user can protect that file with 6-digit PIN encryption end-to-end without gaps or plaintext leaks.
+- **Requirements**:
+  - Maintain the canonical list of creatable lockable extensions and formats in `CREATABLE_LOCKABLE_EXTENSIONS` and `CREATABLE_LOCKABLE_CONTENT_FORMATS` inside `src/lib/noteCrypto.ts`, and keep `isLockableTextFile()` synchronized with every file format offered in New File dialogs (`Sidebar.tsx`, `Editor.tsx`) and `CreateNoteOptions` (`src/lib/fileHandles.ts`).
+  - Reject non-creatable media/binary/system `fileType`s (`image`, `video`, `audio`, `binary`, `settings`, `luno-ai`, `web-viewer`, `home`, `trash`, `templates`, `relations`, `favorites`, `tags`, `help`, `whats-new`, `other`) in `isLockableTextFile()`.
+  - Gate every creatable format's editor behind `<LockedNoteViewer />` in `Editor.tsx` when `(note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content)`, and expose the relock action (`onRelockNote`) when unlocked in session.
+  - Ensure edits while unlocked re-encrypt on disk save (`performSave`), update in-memory `encryptedContent`, skip `localStorage` recovery backups and version history snapshots, and clear format-specific in-memory undo/redo/buffer caches inside `clearNoteEditorHistory()` (e.g., `noteEditorStateMap`, `codeEditorContentMap`, `clearCanvasHistorySession`).
+  - Flush pending edits synchronously with `skipDiskSave: true` before lock/relock/PIN-change/PIN-remove so background async auto-save cannot overwrite ciphertext on disk.
+  - Mask locked files across Sidebar search/preview, `snippetUtils.ts`, `RightPanel.tsx`, `CanvasNodeCard.tsx`, and `graphUtils.ts`.
+- **Rationale**: When `.canvas` support was added in v1.6.0, `CanvasEditorView` already wired `onRelockNote` and locked preview masking, but omitting `.canvas` from `isLockableTextFile()` prevented users from locking `.canvas` files in the Sidebar. Treating creatable-format lockability as a mandatory invariant with an automated test guard eliminates this drift permanently.
+- **Correct Example**: Adding a new creatable format to `CREATABLE_LOCKABLE_EXTENSIONS` and `CREATABLE_LOCKABLE_CONTENT_FORMATS` in `src/lib/noteCrypto.ts`, clearing its session cache in `clearNoteEditorHistory()`, and verifying round-trip encryption in `noteCrypto.test.ts` + `securityAndIntegrity.test.ts`.
+- **Incorrect Example**: Adding a new `<SelectItem>` to New File dialogs (`Sidebar.tsx` / `Editor.tsx`) and `CreateNoteOptions` without registering it in `src/lib/noteCrypto.ts` or verifying lock/unlock/relock end-to-end.
+- **Allowed Exceptions**: Non-creatable external/binary/media attachments (images, audio, video, PDFs, archives) and virtual/system tabs.
+- **Enforcement Scope**: `src/lib/noteCrypto.ts`, `src/components/Sidebar.tsx`, `src/components/Editor.tsx`, `src/pages/Index.tsx`, format-specific editors/previews, and automated guards in `src/lib/noteCrypto.test.ts` & `src/lib/securityAndIntegrity.test.ts`.

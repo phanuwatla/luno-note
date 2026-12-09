@@ -142,7 +142,7 @@ function BreadcrumbTreeView({
   };
 
   const renderNoteItem = (note: Note, depth: number) => {
-    const fileName = getNoteDisplayName(note, settings.showFileExtensions !== false, t("editor.untitled"));
+    const fileName = getNoteDisplayName(note, settings.showFileExtensions === true, t("editor.untitled"));
     const isActive = activeNoteId === note.id;
 
     return (
@@ -277,7 +277,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
     segmentItems.push({ label: part, path: cumulativePath });
   });
 
-  const fileName = getNoteDisplayName(note, settings.showFileExtensions !== false, t("editor.untitled"));
+  const fileName = getNoteDisplayName(note, settings.showFileExtensions === true, t("editor.untitled"));
 
   const isSplitPane = paneId !== "main";
 

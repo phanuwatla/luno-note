@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Note } from "@/hooks/useNotes";
+import {
+  isShortcutCustomized,
+  isShortcutRecordingActive,
+  matchesActionShortcut,
+  matchesShortcutEvent,
+} from "@/lib/shortcuts";
 
 export type NoteCollectionSortBy =
   | "name-asc"
@@ -191,15 +197,11 @@ export function usePersistedCollectionViewMode(storageKey: string) {
 export function useCollectionSearchShortcut(inputRef: React.RefObject<HTMLInputElement | null>) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        (e.key.toLowerCase() === "f" ||
-          e.key.toLowerCase() === "k" ||
-          e.code === "KeyF" ||
-          e.code === "KeyK" ||
-          e.key === "า" ||
-          e.key === "ด")
-      ) {
+      if (isShortcutRecordingActive()) return;
+      const isSearchMatch =
+        matchesActionShortcut(e, "search") ||
+        (!isShortcutCustomized("search") && matchesShortcutEvent(e, "Ctrl+F"));
+      if (isSearchMatch) {
         const target = e.target as HTMLElement | null;
         if (
           target !== inputRef.current &&

@@ -1,4 +1,204 @@
-import { Extension, Mark, mergeAttributes, markInputRule, markPasteRule } from "@tiptap/core";
+import { Extension, Mark, mergeAttributes, markInputRule, markPasteRule, type Editor } from "@tiptap/core";
+import type { Mark as PMMark } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+import { ANNOTATION_TOOL_DEFAULTS } from "@/lib/annotationPresets";
+import { hexToRgb, parseColorToHex } from "@/lib/colorUtils";
+
+export const DEFAULT_HIGHLIGHT_COLOR = ANNOTATION_TOOL_DEFAULTS.highlightColor.toLowerCase();
+export const HIGHLIGHT_BG_ALPHA = ANNOTATION_TOOL_DEFAULTS.highlightOpacity;
+
+const TRANSPARENT_BG_VALUES = new Set(["transparent", "inherit", "initial", "unset", "none"]);
+const ZERO_ALPHA_RGBA_RE = /^rgba?\(\s*\d{1,3}\s*[, ]\s*\d{1,3}\s*[, ]\s*\d{1,3}\s*[,/]\s*0(?:\.0+)?\s*\)$/i;
+
+/**
+ * Validates and normalizes a highlight color string into lowercase `#rrggbb`.
+ * Returns `null` when the color is empty, invalid, transparent, or matches the
+ * canonical default yellow (`#facc15`) so default highlights keep clean `==text==` Markdown.
+ */
+export function normalizeHighlightColor(color: string | null | undefined): string | null {
+  if (!color || typeof color !== "string") return null;
+  const trimmed = color.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (TRANSPARENT_BG_VALUES.has(lower) || ZERO_ALPHA_RGBA_RE.test(lower)) return null;
+  const hex = parseColorToHex(trimmed);
+  if (!hex) return null;
+  const normalized = hex.toLowerCase();
+  if (normalized === DEFAULT_HIGHLIGHT_COLOR) return null;
+  return normalized;
+}
+
+/**
+ * Formats a normalized custom highlight color (`#rrggbb`) into a translucent
+ * `rgba(r, g, b, alpha)` CSS background value matching PDF Editor & Canvas highlight opacity.
+ */
+export function formatHighlightBackgroundCss(color: string | null | undefined): string | null {
+  const normalized = normalizeHighlightColor(color);
+  if (!normalized) return null;
+  const rgb = hexToRgb(normalized);
+  if (!rgb) return null;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${HIGHLIGHT_BG_ALPHA})`;
+}
+
+export function isNonTransparentBgValue(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const lower = raw.trim().toLowerCase();
+  if (!lower || TRANSPARENT_BG_VALUES.has(lower) || ZERO_ALPHA_RGBA_RE.test(lower)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Extracts a normalized custom highlight color from a `<mark>` or `<span>` DOM element.
+ * Returns `null` for uncolored or default-yellow highlights.
+ */
+export function extractHighlightColorFromElement(element: HTMLElement): string | null {
+  const dataColor = element.getAttribute("data-color");
+  if (dataColor) {
+    return normalizeHighlightColor(dataColor);
+  }
+  const styleBg = element.style?.backgroundColor;
+  if (isNonTransparentBgValue(styleBg)) {
+    return normalizeHighlightColor(styleBg);
+  }
+  const styleAttr = element.getAttribute("style");
+  if (styleAttr) {
+    const bgMatch = styleAttr.match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
+    if (bgMatch && isNonTransparentBgValue(bgMatch[1])) {
+      return normalizeHighlightColor(bgMatch[1]);
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts a normalized custom highlight color from a raw HTML attribute string
+ * (e.g. `style="background-color: rgba(74, 222, 128, 0.4)"` or `data-color="#4ade80"`).
+ */
+export function extractHighlightColorFromAttrsString(attrsStr: string): string | null {
+  if (!attrsStr) return null;
+  const dataColorMatch = attrsStr.match(/data-color\s*=\s*["']([^"']+)["']/i);
+  if (dataColorMatch) {
+    return normalizeHighlightColor(dataColorMatch[1]);
+  }
+  const styleMatch = attrsStr.match(/style\s*=\s*["']([^"']+)["']/i);
+  if (styleMatch) {
+    const bgMatch = styleMatch[1].match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
+    if (bgMatch && isNonTransparentBgValue(bgMatch[1])) {
+      return normalizeHighlightColor(bgMatch[1]);
+    }
+  }
+  return null;
+}
+
+function getEnclosingHighlightRange(editor: Editor): { from: number; to: number } | null {
+  const { state } = editor;
+  const markType = state.schema.marks.highlight;
+  if (!markType || !state.selection.empty) return null;
+  const { $from } = state.selection;
+  const before = $from.nodeBefore;
+  const after = $from.nodeAfter;
+  const beforeMark = before?.isText ? markType.isInSet(before.marks) : null;
+  const afterMark = after?.isText ? markType.isInSet(after.marks) : null;
+  if (!beforeMark || !afterMark) return null;
+
+  const parentStart = $from.start();
+  const parent = $from.parent;
+  const cursorOff = $from.parentOffset;
+  const runs: Array<{ from: number; to: number; mark: PMMark }> = [];
+  let offset = 0;
+
+  for (let i = 0; i < parent.childCount; i++) {
+    const child = parent.child(i);
+    const childFrom = offset;
+    const childTo = offset + child.nodeSize;
+    const m = child.isText ? markType.isInSet(child.marks) : null;
+    if (m) {
+      const prev = runs[runs.length - 1];
+      if (prev && prev.to === childFrom && prev.mark.eq(m)) {
+        prev.to = childTo;
+      } else {
+        runs.push({ from: childFrom, to: childTo, mark: m });
+      }
+    }
+    offset = childTo;
+  }
+
+  const match = runs.find((r) => cursorOff > r.from && cursorOff < r.to);
+  if (!match) return null;
+  return { from: parentStart + match.from, to: parentStart + match.to };
+}
+
+/**
+ * Applies a highlight color to the active editor selection.
+ * When the cursor is collapsed strictly inside an existing highlight mark,
+ * updates that enclosing highlight span atomically while preserving the cursor position.
+ */
+export function applyEditorHighlightColor(editor: Editor | null | undefined, color: string): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const markType = editor.state.schema.marks.highlight;
+  if (!markType) return false;
+
+  const normalized = normalizeHighlightColor(color);
+  const enclosing = getEnclosingHighlightRange(editor);
+  if (enclosing) {
+    const cursorPos = editor.state.selection.from;
+    const newMark = markType.create({ color: normalized });
+    const tr = editor.state.tr
+      .removeMark(enclosing.from, enclosing.to, markType)
+      .addMark(enclosing.from, enclosing.to, newMark);
+    tr.setSelection(TextSelection.create(tr.doc, cursorPos));
+    const baseStored = editor.state.storedMarks ?? editor.state.selection.$from.marks();
+    tr.setStoredMarks(newMark.addToSet(baseStored));
+    editor.view.dispatch(tr);
+    editor.commands.focus(undefined, { scrollIntoView: false });
+    return true;
+  }
+
+  return editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .setHighlight({ color: normalized })
+    .run();
+}
+
+/**
+ * Removes the highlight mark from the active editor selection.
+ * When the cursor is collapsed strictly inside an existing highlight mark,
+ * removes that enclosing highlight span atomically while preserving the cursor position.
+ */
+export function removeEditorHighlight(editor: Editor | null | undefined): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const markType = editor.state.schema.marks.highlight;
+  if (!markType) return false;
+
+  const enclosing = getEnclosingHighlightRange(editor);
+  if (enclosing) {
+    const cursorPos = editor.state.selection.from;
+    const tr = editor.state.tr.removeMark(enclosing.from, enclosing.to, markType);
+    tr.setSelection(TextSelection.create(tr.doc, cursorPos));
+    const baseStored = editor.state.storedMarks ?? editor.state.selection.$from.marks();
+    tr.setStoredMarks(markType.removeFromSet(baseStored));
+    editor.view.dispatch(tr);
+    editor.commands.focus(undefined, { scrollIntoView: false });
+    return true;
+  }
+
+  return editor.chain().focus(undefined, { scrollIntoView: false }).unsetHighlight().run();
+}
+
+/**
+ * Toggles highlight on the active editor selection:
+ * removes highlight when active, otherwise applies `activeColor`.
+ */
+export function toggleEditorHighlight(editor: Editor | null | undefined, activeColor: string): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  if (editor.isActive("highlight")) {
+    return removeEditorHighlight(editor);
+  }
+  return applyEditorHighlightColor(editor, activeColor);
+}
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -8,8 +208,8 @@ declare module "@tiptap/core" {
       unsetUnderline: () => ReturnType;
     };
     highlight: {
-      setHighlight: () => ReturnType;
-      toggleHighlight: () => ReturnType;
+      setHighlight: (attributes?: { color?: string | null }) => ReturnType;
+      toggleHighlight: (attributes?: { color?: string | null }) => ReturnType;
       unsetHighlight: () => ReturnType;
     };
     superscript: {
@@ -92,6 +292,25 @@ export const Highlight = Mark.create({
     };
   },
 
+  addAttributes() {
+    return {
+      color: {
+        default: null,
+        parseHTML: (element) => extractHighlightColorFromElement(element as HTMLElement),
+        renderHTML: (attributes) => {
+          const normalized = normalizeHighlightColor(attributes.color);
+          if (!normalized) return {};
+          const bgCss = formatHighlightBackgroundCss(normalized);
+          if (!bgCss) return {};
+          return {
+            "data-color": normalized,
+            style: `background-color: ${bgCss}`,
+          };
+        },
+      },
+    };
+  },
+
   parseHTML() {
     return [
       { tag: "mark" },
@@ -99,8 +318,12 @@ export const Highlight = Mark.create({
         tag: "span",
         getAttrs: (element) => {
           const el = element as HTMLElement;
-          if (el.classList?.contains("luno-highlight")) return {};
-          if (el.style?.backgroundColor && el.style.backgroundColor !== "transparent" && el.style.backgroundColor !== "inherit") return {};
+          if (el.classList?.contains("luno-highlight")) {
+            return { color: extractHighlightColorFromElement(el) };
+          }
+          if (isNonTransparentBgValue(el.style?.backgroundColor)) {
+            return { color: extractHighlightColorFromElement(el) };
+          }
           return false;
         },
       },
@@ -113,9 +336,34 @@ export const Highlight = Mark.create({
 
   addCommands() {
     return {
-      setHighlight: () => ({ commands }) => commands.setMark(this.name),
-      toggleHighlight: () => ({ commands }) => commands.toggleMark(this.name),
-      unsetHighlight: () => ({ commands }) => commands.unsetMark(this.name),
+      setHighlight:
+        (attributes?: { color?: string | null }) =>
+        ({ commands }) => {
+          const normalized = normalizeHighlightColor(attributes?.color);
+          return commands.setMark(this.name, { color: normalized });
+        },
+      toggleHighlight:
+        (attributes?: { color?: string | null }) =>
+        ({ editor, commands }) => {
+          if (attributes === undefined) {
+            if (editor.isActive(this.name)) {
+              return commands.unsetMark(this.name);
+            }
+            return commands.setMark(this.name, { color: null });
+          }
+          const normalized = normalizeHighlightColor(attributes.color);
+          if (editor.isActive(this.name)) {
+            const currentColor = normalizeHighlightColor(editor.getAttributes(this.name)?.color);
+            if (currentColor === normalized) {
+              return commands.unsetMark(this.name);
+            }
+          }
+          return commands.setMark(this.name, { color: normalized });
+        },
+      unsetHighlight:
+        () =>
+        ({ commands }) =>
+          commands.unsetMark(this.name),
     };
   },
 

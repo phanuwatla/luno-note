@@ -98,7 +98,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, useAppSettings, useCustomFonts, useEditorBackground } from "@/hooks/useAppSettings";
+import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, applyCustomTextColorCssVars, useAppSettings, useCustomFonts, useEditorBackground } from "@/hooks/useAppSettings";
 import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { saveCustomFont, renameCustomFont, deleteCustomFont, getFontDisplayFileSize, type CustomFont } from "@/lib/customFontStore";
 import {
@@ -122,7 +122,8 @@ import {
   openExternalUrl,
 } from "@/lib/appVersion";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
-import { ShortcutsSection } from "@/components/shared/ShortcutsSection";
+import { ShortcutsSection, ShortcutKeyRecorder } from "@/components/shared/ShortcutsSection";
+import { formatShortcutDisplay, getEffectiveShortcut } from "@/lib/shortcuts";
 import { AboutUpdateCard } from "@/components/shared/AboutUpdateCard";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useCollectionSearchShortcut } from "@/components/shared/NoteCollectionPrimitives";
@@ -134,7 +135,14 @@ import {
   type SettingsSearchItem,
 } from "@/lib/settingsSearch";
 import { exportWorkspaceBackupZip } from "@/lib/backupExporter";
-import { fetchAvailableModels, clearExhaustedModels, type AvailableModelOption } from "@/lib/geminiApi";
+import {
+  fetchAvailableModels,
+  clearExhaustedModels,
+  clearStoredSupportedModels,
+  getExhaustedModelsMap,
+  pickLowerTierAvailableModel,
+  type AvailableModelOption,
+} from "@/lib/geminiApi";
 import {
   fetchOllamaModels,
   DEFAULT_OLLAMA_BASE_URL,
@@ -189,6 +197,23 @@ const TOOLBAR_TOOL_DEFS: Record<
 };
 
 const FONT_SIZE_OPTIONS = Array.from({ length: 10 }, (_, i) => 13 + i);
+
+const CUSTOM_TEXT_COLOR_PRESETS = [
+  "#0f172a",
+  "#1e293b",
+  "#334155",
+  "#3f3f46",
+  "#451a03",
+  "#14532d",
+  "#1e3a8a",
+  "#3b0764",
+  "#f8fafc",
+  "#e2e8f0",
+  "#fef3c7",
+  "#dcfce7",
+  "#dbeafe",
+  "#f3e8ff",
+] as const;
 
 import {
   type SettingsCategory,
@@ -579,9 +604,15 @@ export default function SettingsTabView({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
   const [disconnectModalOpen, setDisconnectModalOpen] = useState(false);
+  const [resetDefaultsDialogOpen, setResetDefaultsDialogOpen] = useState(false);
+  const [ollamaModelToDelete, setOllamaModelToDelete] = useState<string | null>(null);
   const [osUsername, setOsUsername] = useState<string>("");
   const [userNameValue, setUserNameValue] = useState<string>(() => settings.userName || "");
   const [globalFixLanguageStatus, setGlobalFixLanguageStatus] = useState<GlobalFixLanguageStatus | null>(null);
+  const [fixLangShortcutError, setFixLangShortcutError] = useState<string | null>(null);
+  const fixLangShortcutDisplay = formatShortcutDisplay(
+    getEffectiveShortcut("fixLanguage", settings.customShortcuts)
+  );
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
     if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
       return window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -638,7 +669,7 @@ export default function SettingsTabView({
       window.clearTimeout(timer);
       window.removeEventListener("luno:fix-language-status", onStatusEvent);
     };
-  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, activeCategory]);
+  }, [settings.globalFixLanguage, settings.backgroundFixLanguageHelper, settings.customShortcuts?.fixLanguage, activeCategory]);
 
   useEffect(() => {
     const electronAPI = (window as unknown as { electronAPI?: { getOsUserInfo?: () => Promise<{ username?: string }> } }).electronAPI;
@@ -690,14 +721,18 @@ export default function SettingsTabView({
   const [draggedToolbarIndex, setDraggedToolbarIndex] = useState<number | null>(null);
   const [dragOverToolbarIndex, setDragOverToolbarIndex] = useState<number | null>(null);
   const [availableModels, setAvailableModels] = useState<AvailableModelOption[]>([
-    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", isExhausted: false },
-    { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", isExhausted: false },
-    { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash", isExhausted: false },
-    { id: "gemini-2.0-flash-lite", name: "Gemini 2.0 Flash Lite", isExhausted: false },
-    { id: "gemini-1.5-flash", name: "Gemini 1.5 Flash", isExhausted: false },
-    { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", isExhausted: false },
+    { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", isExhausted: false, isSupported: false },
+    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", isExhausted: false, isSupported: false },
+    { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash", isExhausted: false, isSupported: false },
+    { id: "gemini-2.0-flash-lite", name: "Gemini 2.0 Flash Lite", isExhausted: false, isSupported: false },
+    { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", isExhausted: false, isSupported: false },
+    { id: "gemini-1.5-flash", name: "Gemini 1.5 Flash", isExhausted: false, isSupported: false },
   ]);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const modelFetchSeqRef = useRef(0);
+  const currentAiModelRef = useRef(settings.aiModel);
+  currentAiModelRef.current = settings.aiModel;
+  const prevGeminiApiKeyRef = useRef(settings.geminiApiKey);
   const [ollamaModels, setOllamaModels] = useState<OllamaModelOption[]>([]);
   const [ollamaConnected, setOllamaConnected] = useState(false);
   const [ollamaInstalled, setOllamaInstalled] = useState(false);
@@ -707,12 +742,25 @@ export default function SettingsTabView({
   const [isExportingBackup, setIsExportingBackup] = useState(false);
 
   const loadAiModels = useCallback(async (manualRefresh = false) => {
+    const seq = ++modelFetchSeqRef.current;
     setIsLoadingModels(true);
     const startedAt = Date.now();
     try {
       const models = await fetchAvailableModels(settings.geminiApiKey);
-      if (models && models.length > 0 && isMountedRef.current) {
+      if (models && models.length > 0 && isMountedRef.current && seq === modelFetchSeqRef.current) {
         setAvailableModels(models);
+
+        const selectedModel = currentAiModelRef.current;
+        if (selectedModel && selectedModel !== "auto") {
+          const selectedOption = models.find((m) => m.id === selectedModel);
+          const hasUsableModel = models.some((m) => m.isSupported && !m.isExhausted);
+          if (hasUsableModel && (!selectedOption || !selectedOption.isSupported || selectedOption.isExhausted)) {
+            const nextModel = pickLowerTierAvailableModel(selectedModel, models);
+            if (nextModel && nextModel !== selectedModel) {
+              updateSetting("aiModel", nextModel);
+            }
+          }
+        }
       }
     } catch {
       // ignore
@@ -723,11 +771,11 @@ export default function SettingsTabView({
           await new Promise((resolve) => setTimeout(resolve, remaining));
         }
       }
-      if (isMountedRef.current) {
+      if (isMountedRef.current && seq === modelFetchSeqRef.current) {
         setIsLoadingModels(false);
       }
     }
-  }, [settings.geminiApiKey, settings.enableAnimations]);
+  }, [settings.geminiApiKey, settings.enableAnimations, updateSetting]);
 
   const isMountedRef = useRef(true);
   const attachedActivePullsRef = useRef<Set<string>>(new Set());
@@ -985,14 +1033,35 @@ export default function SettingsTabView({
   ]);
 
   useEffect(() => {
-    if (activeCategory === "ai") {
-      void loadAiModels();
-      void loadOllamaModels();
+    if (prevGeminiApiKeyRef.current !== settings.geminiApiKey) {
+      prevGeminiApiKeyRef.current = settings.geminiApiKey;
+      clearExhaustedModels();
+      clearStoredSupportedModels();
     }
-  }, [activeCategory, loadAiModels, loadOllamaModels]);
+    if (activeCategory !== "ai") return;
+    const timer = setTimeout(() => {
+      void loadAiModels();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [activeCategory, settings.geminiApiKey, loadAiModels]);
 
   useEffect(() => {
-    const handleQuotaChange = () => {
+    if (activeCategory === "ai") {
+      void loadOllamaModels();
+    }
+  }, [activeCategory, loadOllamaModels]);
+
+  useEffect(() => {
+    const handleQuotaChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ model?: string; unsupported?: boolean }>).detail;
+      const exhaustedMap = getExhaustedModelsMap();
+      setAvailableModels((prev) =>
+        prev.map((m) => ({
+          ...m,
+          isExhausted: Boolean(exhaustedMap[m.id]),
+          isSupported: detail?.unsupported && detail.model === m.id ? false : m.isSupported,
+        }))
+      );
       void loadAiModels();
     };
     window.addEventListener("luno_gemini_quota_changed", handleQuotaChange);
@@ -1268,6 +1337,7 @@ export default function SettingsTabView({
   };
 
   const handleReset = () => {
+    setResetDefaultsDialogOpen(false);
     resetSettings();
     toast({
       title: t("settings.resetSuccessTitle"),
@@ -2726,6 +2796,204 @@ export default function SettingsTabView({
                     </div>
 
                     <div
+                      data-setting-id="appearance-interface-text-color"
+                      className={`pt-2 border-t border-border/30 flex items-center justify-between gap-4 ${getSettingHighlightClass("appearance-interface-text-color")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.interfaceTextColor")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfaceTextColorDesc")}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {settings.customInterfaceTextColor && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                data-testid="reset-interface-text-color-btn"
+                                onClick={() => updateSetting("customInterfaceTextColor", "")}
+                                aria-label={t("settings.resetToThemeDefault")}
+                                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t("settings.resetToThemeDefault")}</TooltipContent>
+                          </Tooltip>
+                        )}
+                        <Popover>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-testid="interface-text-color-trigger"
+                                  aria-label={t("settings.interfaceTextColor")}
+                                  className="h-6 w-6 rounded-full border border-border/80 shadow-sm transition-transform hover:scale-105 cursor-pointer shrink-0"
+                                  style={{
+                                    backgroundColor: settings.customInterfaceTextColor || "hsl(var(--foreground))",
+                                  }}
+                                />
+                              </PopoverTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {settings.customInterfaceTextColor
+                                ? settings.customInterfaceTextColor.toUpperCase()
+                                : t("settings.themeDefaultColor")}
+                            </TooltipContent>
+                          </Tooltip>
+                          <PopoverContent align="end" className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
+                            <ColorPickerPanel
+                              title={t("settings.interfaceTextColor")}
+                              value={settings.customInterfaceTextColor || ""}
+                              fallbackColor={
+                                typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+                                  ? "#e2e8f0"
+                                  : "#1e293b"
+                              }
+                              emptyDisplayLabel={t("settings.themeDefaultColor")}
+                              commitMode="release"
+                              onLiveChange={(hex) =>
+                                applyCustomTextColorCssVars({
+                                  interfaceColor: hex,
+                                  editorColor: settings.customEditorTextColor,
+                                  colorScheme: settings.colorScheme,
+                                  appearanceStyle: settings.appearanceStyle || "default",
+                                })
+                              }
+                              onChange={(hex) => updateSetting("customInterfaceTextColor", hex)}
+                              onEmptyInput={() => updateSetting("customInterfaceTextColor", "")}
+                              resetAction={
+                                settings.customInterfaceTextColor
+                                  ? {
+                                      label: t("settings.resetToThemeDefault"),
+                                      icon: "reset",
+                                      onClick: () => updateSetting("customInterfaceTextColor", ""),
+                                    }
+                                  : undefined
+                              }
+                              presets={CUSTOM_TEXT_COLOR_PRESETS}
+                              showPresetsLabel
+                            >
+                              <div className="pt-2.5 border-t border-border/40">
+                                <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
+                                  {t("settings.previewExample")}
+                                </span>
+                                <div className="px-3 py-2 rounded-xl bg-background border border-border/50 space-y-0.5">
+                                  <p className="text-xs font-semibold text-foreground truncate">
+                                    {t("settings.previewInterfaceText")}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground truncate">
+                                    {t("settings.interfaceTextColor")}
+                                  </p>
+                                </div>
+                              </div>
+                            </ColorPickerPanel>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </div>
+
+                    <div
+                      data-setting-id="appearance-editor-text-color"
+                      className={`pt-2 border-t border-border/30 flex items-center justify-between gap-4 ${getSettingHighlightClass("appearance-editor-text-color")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.editorTextColor")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.editorTextColorDesc")}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {settings.customEditorTextColor && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                data-testid="reset-editor-text-color-btn"
+                                onClick={() => updateSetting("customEditorTextColor", "")}
+                                aria-label={t("settings.resetToThemeDefault")}
+                                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t("settings.resetToThemeDefault")}</TooltipContent>
+                          </Tooltip>
+                        )}
+                        <Popover>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-testid="editor-text-color-trigger"
+                                  aria-label={t("settings.editorTextColor")}
+                                  className="h-6 w-6 rounded-full border border-border/80 shadow-sm transition-transform hover:scale-105 cursor-pointer shrink-0"
+                                  style={{
+                                    backgroundColor:
+                                      settings.customEditorTextColor ||
+                                      "hsl(var(--editor-foreground, var(--foreground)))",
+                                  }}
+                                />
+                              </PopoverTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {settings.customEditorTextColor
+                                ? settings.customEditorTextColor.toUpperCase()
+                                : t("settings.themeDefaultColor")}
+                            </TooltipContent>
+                          </Tooltip>
+                          <PopoverContent align="end" className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md">
+                            <ColorPickerPanel
+                              title={t("settings.editorTextColor")}
+                              value={settings.customEditorTextColor || ""}
+                              fallbackColor={
+                                typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+                                  ? "#e2e8f0"
+                                  : "#1e293b"
+                              }
+                              emptyDisplayLabel={t("settings.themeDefaultColor")}
+                              commitMode="release"
+                              onLiveChange={(hex) =>
+                                applyCustomTextColorCssVars({
+                                  interfaceColor: settings.customInterfaceTextColor,
+                                  editorColor: hex,
+                                  colorScheme: settings.colorScheme,
+                                  appearanceStyle: settings.appearanceStyle || "default",
+                                })
+                              }
+                              onChange={(hex) => updateSetting("customEditorTextColor", hex)}
+                              onEmptyInput={() => updateSetting("customEditorTextColor", "")}
+                              resetAction={
+                                settings.customEditorTextColor
+                                  ? {
+                                      label: t("settings.resetToThemeDefault"),
+                                      icon: "reset",
+                                      onClick: () => updateSetting("customEditorTextColor", ""),
+                                    }
+                                  : undefined
+                              }
+                              presets={CUSTOM_TEXT_COLOR_PRESETS}
+                              showPresetsLabel
+                            >
+                              <div className="pt-2.5 border-t border-border/40">
+                                <span className="text-[10px] font-medium text-muted-foreground mb-1.5 block">
+                                  {t("settings.previewExample")}
+                                </span>
+                                <div className="px-3 py-2 rounded-xl bg-background border border-border/50">
+                                  <p
+                                    className="text-xs text-editor-foreground leading-relaxed"
+                                    style={{ fontFamily: "var(--editor-font-family, var(--app-font-family))" }}
+                                  >
+                                    {t("settings.previewEditorText")}
+                                  </p>
+                                </div>
+                              </div>
+                            </ColorPickerPanel>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </div>
+
+                    <div
                       data-setting-id="appearance-tag-color-style"
                       className={`pt-2 border-t border-border/30 flex items-center justify-between ${getSettingHighlightClass("appearance-tag-color-style")}`}
                     >
@@ -2808,10 +3076,10 @@ export default function SettingsTabView({
                             </span>
                           </div>
                           <div className="space-y-1 max-w-sm">
-                            <p className="text-sm font-semibold text-foreground drop-shadow-sm">
+                            <p className="text-sm font-semibold text-editor-foreground drop-shadow-sm">
                               {t("settings.editorBgPreviewTitle")}
                             </p>
-                            <p className="text-xs text-foreground/80 line-clamp-1">
+                            <p className="text-xs text-editor-foreground/80 line-clamp-1">
                               {t("settings.editorBgPreviewBody")}
                             </p>
                           </div>
@@ -3527,10 +3795,16 @@ export default function SettingsTabView({
                           className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-global-fix-language")}`}
                         >
                           <div>
-                            <label className="text-xs font-semibold text-foreground">{t("settings.globalFixLanguage")}</label>
-                            <p className="text-xs text-muted-foreground mt-0.5">{t("settings.globalFixLanguageDesc")}</p>
+                            <label className="text-xs font-semibold text-foreground">
+                              {t("settings.globalFixLanguage", { shortcut: fixLangShortcutDisplay })}
+                            </label>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {t("settings.globalFixLanguageDesc", { shortcut: fixLangShortcutDisplay })}
+                            </p>
                             {globalFixLanguageConflict && settings.globalFixLanguage !== false && (
-                              <p className="text-xs text-amber-500 mt-1">{t("settings.globalFixLanguageConflict")}</p>
+                              <p className="text-xs text-amber-500 mt-1">
+                                {t("settings.globalFixLanguageConflict", { shortcut: fixLangShortcutDisplay })}
+                              </p>
                             )}
                           </div>
                           <Switch
@@ -3539,6 +3813,34 @@ export default function SettingsTabView({
                             onCheckedChange={(v) => updateSetting("globalFixLanguage", v)}
                            
                           />
+                        </div>
+
+                        <div
+                          data-setting-id="editor-global-fix-language-shortcut"
+                          className={`pt-2 border-t border-border/30 ${getSettingHighlightClass("editor-global-fix-language-shortcut")}`}
+                        >
+                          <div className="flex items-center justify-between gap-4">
+                            <div>
+                              <label className="text-xs font-semibold text-foreground">
+                                {t("settings.globalFixLanguageShortcut")}
+                              </label>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {t("settings.globalFixLanguageShortcutDesc")}
+                              </p>
+                            </div>
+                            <ShortcutKeyRecorder
+                              actionId="fixLanguage"
+                              onErrorChange={setFixLangShortcutError}
+                            />
+                          </div>
+                          {fixLangShortcutError && (
+                            <p
+                              data-testid="editor-fix-language-shortcut-error"
+                              className="text-[11px] text-destructive mt-1.5"
+                            >
+                              {fixLangShortcutError}
+                            </p>
+                          )}
                         </div>
 
                         {settings.globalFixLanguage !== false &&
@@ -3552,7 +3854,7 @@ export default function SettingsTabView({
                                   {t("settings.backgroundFixLanguageHelper")}
                                 </label>
                                 <p className="text-xs text-muted-foreground mt-0.5">
-                                  {t("settings.backgroundFixLanguageHelperDesc")}
+                                  {t("settings.backgroundFixLanguageHelperDesc", { shortcut: fixLangShortcutDisplay })}
                                 </p>
                               </div>
                               <Switch
@@ -3992,9 +4294,24 @@ export default function SettingsTabView({
                       </div>
                       <Switch
                         data-testid="show-file-extensions-switch"
-                        checked={settings.showFileExtensions !== false}
+                        checked={settings.showFileExtensions === true}
                         onCheckedChange={(checked) => updateSetting("showFileExtensions", checked)}
                        
+                      />
+                    </div>
+
+                    <div
+                      data-setting-id="files-show-type-badges"
+                      className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("files-show-type-badges")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.showFileTypeBadges")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.showFileTypeBadgesDesc")}</p>
+                      </div>
+                      <Switch
+                        data-testid="show-file-type-badges-switch"
+                        checked={settings.showFileTypeBadges !== false}
+                        onCheckedChange={(checked) => updateSetting("showFileTypeBadges", checked)}
                       />
                     </div>
                   </div>
@@ -4297,6 +4614,63 @@ export default function SettingsTabView({
                     )}
                   </div>
 
+                  {/* Real-Time App Awareness & Safe In-App Control Card */}
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      {t("settings.aiAwarenessGroup")}
+                    </h3>
+
+                    <div
+                      data-setting-id="ai-live-context"
+                      className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-live-context")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.aiLiveContextLabel")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiLiveContextDesc")}</p>
+                      </div>
+                      <Switch
+                        data-testid="ai-live-context-switch"
+                        checked={settings.aiLiveContextAwareness !== false}
+                        onCheckedChange={(val) => updateSetting("aiLiveContextAwareness", val)}
+                        className="cursor-pointer shrink-0"
+                      />
+                    </div>
+
+                    <div
+                      data-setting-id="ai-app-actions"
+                      className={`flex items-center justify-between gap-4 pt-3 border-t border-border/40 ${getSettingHighlightClass("ai-app-actions")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.aiAppActionsLabel")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiAppActionsDesc")}</p>
+                      </div>
+                      <Switch
+                        data-testid="ai-app-actions-switch"
+                        checked={settings.aiAppActionsEnabled !== false}
+                        onCheckedChange={(val) => updateSetting("aiAppActionsEnabled", val)}
+                        className="cursor-pointer shrink-0"
+                      />
+                    </div>
+
+                    {settings.aiAppActionsEnabled !== false && (
+                      <div
+                        data-setting-id="ai-confirm-all-actions"
+                        className={`flex items-center justify-between gap-4 pt-3 border-t border-border/40 ${getSettingHighlightClass("ai-confirm-all-actions")}`}
+                      >
+                        <div>
+                          <label className="text-xs font-semibold text-foreground">{t("settings.aiConfirmAllActionsLabel")}</label>
+                          <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiConfirmAllActionsDesc")}</p>
+                        </div>
+                        <Switch
+                          data-testid="ai-confirm-all-actions-switch"
+                          checked={settings.aiConfirmAllActions === true}
+                          onCheckedChange={(val) => updateSetting("aiConfirmAllActions", val)}
+                          className="cursor-pointer shrink-0"
+                        />
+                      </div>
+                    )}
+                  </div>
+
                   <div
                     data-setting-id="ai-gemini-api-key"
                     className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-gemini-api-key")}`}
@@ -4385,13 +4759,25 @@ export default function SettingsTabView({
                           <SelectItem value="auto">
                             {t("settings.aiModelAuto")}
                           </SelectItem>
-                          {availableModels.map((m) => (
-                            <SelectItem key={m.id} value={m.id} disabled={m.isExhausted}>
-                              <span className={m.isExhausted ? "line-through opacity-60 text-muted-foreground" : ""}>
-                                {m.name}
-                              </span>
-                            </SelectItem>
-                          ))}
+                          {availableModels.map((m) => {
+                            const isDisabled = m.isExhausted || !m.isSupported;
+                            return (
+                              <SelectItem key={m.id} value={m.id} disabled={isDisabled}>
+                                <span className={isDisabled ? "line-through opacity-60 text-muted-foreground" : ""}>
+                                  {m.name}
+                                </span>
+                                {m.isExhausted ? (
+                                  <span className="ml-1.5 text-[11px] text-muted-foreground/80">
+                                    ({t("settings.aiModelQuotaExceeded")})
+                                  </span>
+                                ) : !m.isSupported ? (
+                                  <span className="ml-1.5 text-[11px] text-muted-foreground/80">
+                                    ({t("settings.aiModelUnavailable")})
+                                  </span>
+                                ) : null}
+                              </SelectItem>
+                            );
+                          })}
                         </SelectContent>
                       </Select>
                     </div>
@@ -4545,7 +4931,7 @@ export default function SettingsTabView({
                                   <button
                                     type="button"
                                     disabled={isUninstallingThis}
-                                    onClick={() => void handleDeleteOllamaModel(rec.id)}
+                                    onClick={() => setOllamaModelToDelete(rec.id)}
                                     className={`col-start-1 row-start-1 justify-self-end flex items-center gap-1 text-xs text-destructive hover:text-destructive/80 font-medium cursor-pointer disabled:opacity-50 ${
                                       isUninstallingThis
                                         ? "opacity-100 pointer-events-auto"
@@ -4614,7 +5000,11 @@ export default function SettingsTabView({
 
               {/* 8. SHORTCUTS */}
               {safeActiveCategory === "shortcuts" && (
-                <ShortcutsSection highlightedSettingId={highlightedSettingId} />
+                <ShortcutsSection
+                  highlightedSettingId={highlightedSettingId}
+                  editable
+                  globalFixLanguageConflict={globalFixLanguageConflict && settings.globalFixLanguage !== false}
+                />
               )}
 
               {/* 9. STORAGE */}
@@ -4831,12 +5221,42 @@ export default function SettingsTabView({
                           <button
                             type="button"
                             disabled={syncStatus === "syncing"}
-                            onClick={() => {
-                              triggerSync(notes, onNotesUpdated, folderPaths);
+                            onClick={async () => {
+                              if (syncStatus === "syncing") return;
+                              if (typeof navigator !== "undefined" && !navigator.onLine) {
+                                await triggerSync(notes, onNotesUpdated, folderPaths);
+                                toast({
+                                  variant: "destructive",
+                                  title: t("settings.syncOfflineTitle"),
+                                  description: t("settings.syncOfflineDesc"),
+                                });
+                                return;
+                              }
+
                               toast({
-                                title: t("settings.syncState"),
-                                description: t("settings.gdriveConnectedDesc"),
+                                title: t("settings.syncStartedTitle"),
+                                description: t("settings.syncStartedDesc"),
                               });
+
+                              const result = await triggerSync(notes, onNotesUpdated, folderPaths);
+                              if (result.status === "synced") {
+                                toast({
+                                  title: t("settings.syncSuccessTitle"),
+                                  description: t("settings.syncSuccessDesc"),
+                                });
+                              } else if (result.status === "offline") {
+                                toast({
+                                  variant: "destructive",
+                                  title: t("settings.syncOfflineTitle"),
+                                  description: t("settings.syncOfflineDesc"),
+                                });
+                              } else if (result.status === "error") {
+                                toast({
+                                  variant: "destructive",
+                                  title: t("settings.syncFailedTitle"),
+                                  description: t("settings.syncFailedDesc"),
+                                });
+                              }
                             }}
                             className="px-3.5 py-2 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                           >
@@ -4976,7 +5396,7 @@ export default function SettingsTabView({
             >
               <button
                 type="button"
-                onClick={handleReset}
+                onClick={() => setResetDefaultsDialogOpen(true)}
                 className="h-9 px-4 rounded-xl border border-border/60 hover:bg-foreground/5 text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 text-muted-foreground hover:text-foreground active:scale-95"
               >
                 {(() => {
@@ -5098,6 +5518,60 @@ export default function SettingsTabView({
               className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {t("settings.deleteFont")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Reset Defaults Confirmation Dialog */}
+      <AlertDialog open={resetDefaultsDialogOpen} onOpenChange={setResetDefaultsDialogOpen}>
+        <AlertDialogContent className="sm:max-w-md rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("settings.resetDefaultsConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.resetDefaultsConfirmDesc")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl">
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleReset}
+              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {t("settings.resetDefaults")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Uninstall Ollama Model Confirmation Dialog */}
+      <AlertDialog
+        open={Boolean(ollamaModelToDelete)}
+        onOpenChange={(open) => !open && setOllamaModelToDelete(null)}
+      >
+        <AlertDialogContent className="sm:max-w-md rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("settings.ollamaUninstallConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.ollamaUninstallConfirmDesc", { model: ollamaModelToDelete || "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setOllamaModelToDelete(null)} className="rounded-xl">
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!ollamaModelToDelete) return;
+                const modelId = ollamaModelToDelete;
+                setOllamaModelToDelete(null);
+                void handleDeleteOllamaModel(modelId);
+              }}
+              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {t("settings.ollamaUninstallModel")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

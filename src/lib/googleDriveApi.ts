@@ -9,8 +9,41 @@ export interface DriveFileItem {
   mimeType: string;
   modifiedTime: string;
   size?: string;
+  parents?: string[];
+  trashed?: boolean;
   webContentLink?: string;
   webViewLink?: string;
+}
+
+export interface DriveFolderEntry extends DriveFileItem {
+  folderPath: string;
+}
+
+export interface DriveWorkspaceTree {
+  files: (DriveFileItem & { folderPath?: string })[];
+  folders: DriveFolderEntry[];
+}
+
+export interface DriveReconcileResult {
+  trashedFiles: number;
+  trashedFolders: number;
+  renamedItems: number;
+}
+
+export interface WorkspaceMediaSyncResult {
+  scanned: boolean;
+  hadErrors: boolean;
+  folders: string[];
+  allFiles: string[];
+  uploadedMediaFiles: string[];
+}
+
+export function normalizeDriveRelativePath(pathStr?: string | null): string {
+  return (pathStr || "")
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/+|\/+$/g, "")
+    .trim();
 }
 
 export interface LunoFolderStructure {
@@ -41,6 +74,9 @@ export async function fetchWithRetry(url: string, options: RequestInit, maxRetri
       }
       return res;
     } catch (err) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw err;
+      }
       if (attempt < maxRetries) {
         attempt++;
         const delay = Math.min(800 * Math.pow(2, attempt) + Math.random() * 200, 8000);
@@ -83,7 +119,7 @@ export function cacheFolderStructure(structure: LunoFolderStructure, projectName
 }
 
 // Helper to move all items from a duplicate folder into primary folder, then trash the duplicate
-async function mergeAndTrashDuplicateFolder(
+export async function mergeAndTrashDuplicateFolder(
   token: string,
   targetFolderId: string,
   duplicateFolderId: string
@@ -446,34 +482,206 @@ export async function ensureDriveFolderPath(
   return currentParentId;
 }
 
-// List all files in Luno/Notes/ folder recursively including subfolders
-export async function listDriveNoteFiles(
+// List all non-trashed direct children inside a Drive folder with pagination
+export async function listDriveChildren(
   token: string,
-  notesFolderId: string
-): Promise<(DriveFileItem & { folderPath?: string })[]> {
-  const allNoteFiles: (DriveFileItem & { folderPath?: string })[] = [];
+  parentId: string,
+  fields = "files(id,name,mimeType,modifiedTime,size,parents,webContentLink,webViewLink)"
+): Promise<DriveFileItem[]> {
+  const allItems: DriveFileItem[] = [];
+  let pageToken: string | undefined;
 
-  async function scanFolder(folderId: string, currentPath: string) {
-    const q = `'${folderId}' in parents and trashed = false`;
-    const url = `${BASE_URL}/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,modifiedTime,size,webContentLink,webViewLink)&pageSize=1000`;
-
+  do {
+    const q = `'${parentId}' in parents and trashed = false`;
+    const params = new URLSearchParams({
+      q,
+      fields: `nextPageToken,${fields}`,
+      pageSize: "1000",
+    });
+    if (pageToken) {
+      params.set("pageToken", pageToken);
+    }
+    const url = `${BASE_URL}/files?${params.toString()}`;
     const res = await fetchWithRetry(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
 
-    if (!res.ok) return;
+    if (!res.ok) {
+      throw new Error(`Failed to list Google Drive folder ${parentId} (${res.status})`);
+    }
 
     const data = await res.json();
     const items: DriveFileItem[] = data.files || [];
+    allItems.push(...items);
+    pageToken = data.nextPageToken || undefined;
+  } while (pageToken);
+
+  return allItems;
+}
+
+// Find an existing folder segment inside parentId without creating it
+async function findSingleFolderInParent(
+  token: string,
+  parentId: string,
+  folderName: string
+): Promise<DriveFileItem | null> {
+  const cleanName = folderName.trim();
+  if (!cleanName) return null;
+
+  const escapedName = cleanName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const q = `'${parentId}' in parents and name = '${escapedName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const res = await fetchWithRetry(
+    `${BASE_URL}/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,modifiedTime,parents)&pageSize=10`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (res.ok) {
+    const data = await res.json();
+    const files: DriveFileItem[] = data.files || [];
+    if (files.length > 0) {
+      files.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+      return files[0];
+    }
+  }
+
+  // Case-insensitive fallback inside parentId
+  const children = await listDriveChildren(token, parentId, "files(id,name,mimeType,modifiedTime,parents)");
+  const matches = children.filter(
+    (c) =>
+      c.mimeType === "application/vnd.google-apps.folder" &&
+      c.name.toLowerCase() === cleanName.toLowerCase()
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+  return matches[0];
+}
+
+// Find an existing nested folder on Google Drive by relative path WITHOUT creating missing segments
+export async function findDriveFolderByPath(
+  token: string,
+  baseFolderId: string,
+  folderPath: string
+): Promise<DriveFileItem | null> {
+  const normalized = normalizeDriveRelativePath(folderPath);
+  if (!normalized) {
+    return {
+      id: baseFolderId,
+      name: "",
+      mimeType: "application/vnd.google-apps.folder",
+      modifiedTime: new Date(0).toISOString(),
+    };
+  }
+
+  const segments = normalized.split("/").filter(Boolean);
+  let currentParentId = baseFolderId;
+  let currentFolder: DriveFileItem | null = null;
+
+  for (const segment of segments) {
+    currentFolder = await findSingleFolderInParent(token, currentParentId, segment);
+    if (!currentFolder) return null;
+    currentParentId = currentFolder.id;
+  }
+
+  return currentFolder;
+}
+
+// Find existing non-folder files matching fileName inside parentFolderId (case-insensitive)
+export async function findDriveFilesByNameInFolder(
+  token: string,
+  parentFolderId: string,
+  fileName: string
+): Promise<DriveFileItem[]> {
+  const cleanName = fileName.trim();
+  if (!cleanName) return [];
+
+  const matchesById = new Map<string, DriveFileItem>();
+
+  try {
+    const escapedName = cleanName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const q = `'${parentFolderId}' in parents and name = '${escapedName}' and mimeType != 'application/vnd.google-apps.folder' and trashed = false`;
+    const res = await fetchWithRetry(
+      `${BASE_URL}/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,modifiedTime,parents)&pageSize=20`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      for (const f of (data.files || []) as DriveFileItem[]) {
+        matchesById.set(f.id, f);
+      }
+    }
+  } catch {
+    // fallback to full listing below
+  }
+
+  if (matchesById.size === 0) {
+    const children = await listDriveChildren(
+      token,
+      parentFolderId,
+      "files(id,name,mimeType,modifiedTime,parents)"
+    );
+    for (const c of children) {
+      if (
+        c.mimeType !== "application/vnd.google-apps.folder" &&
+        c.name.toLowerCase() === cleanName.toLowerCase()
+      ) {
+        matchesById.set(c.id, c);
+      }
+    }
+  }
+
+  return Array.from(matchesById.values()).sort(
+    (a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime()
+  );
+}
+
+// Find existing non-folder files on Google Drive by relative folderPath + fileName WITHOUT creating folders
+export async function findDriveFilesByPath(
+  token: string,
+  baseFolderId: string,
+  folderPath: string | undefined,
+  fileName: string
+): Promise<DriveFileItem[]> {
+  const cleanName = fileName.trim();
+  if (!cleanName) return [];
+
+  const normFolder = normalizeDriveRelativePath(folderPath);
+  let targetParentId = baseFolderId;
+  if (normFolder) {
+    const folder = await findDriveFolderByPath(token, baseFolderId, normFolder);
+    if (!folder) return [];
+    targetParentId = folder.id;
+  }
+
+  return await findDriveFilesByNameInFolder(token, targetParentId, cleanName);
+}
+
+// List all workspace files and folders recursively (excluding root attachments/ and .luno/)
+export async function listDriveWorkspaceTree(
+  token: string,
+  projectFolderId: string
+): Promise<DriveWorkspaceTree> {
+  const files: (DriveFileItem & { folderPath?: string })[] = [];
+  const folders: DriveFolderEntry[] = [];
+
+  async function scanFolder(folderId: string, currentPath: string) {
+    const items = await listDriveChildren(
+      token,
+      folderId,
+      "files(id,name,mimeType,modifiedTime,size,parents,webContentLink,webViewLink)"
+    );
 
     for (const item of items) {
       if (item.mimeType === "application/vnd.google-apps.folder") {
         const lname = item.name.toLowerCase();
-        if (lname === "attachments" || lname === ".luno") continue;
+        if (!currentPath && (lname === "attachments" || lname === ".luno")) continue;
         const subPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+        folders.push({
+          ...item,
+          folderPath: subPath,
+        });
         await scanFolder(item.id, subPath);
       } else {
-        allNoteFiles.push({
+        files.push({
           ...item,
           folderPath: currentPath || undefined,
         });
@@ -481,8 +689,21 @@ export async function listDriveNoteFiles(
     }
   }
 
-  await scanFolder(notesFolderId, "");
-  return allNoteFiles;
+  await scanFolder(projectFolderId, "");
+  return { files, folders };
+}
+
+// List all files in Luno/Notes/ folder recursively including subfolders
+export async function listDriveNoteFiles(
+  token: string,
+  notesFolderId: string
+): Promise<(DriveFileItem & { folderPath?: string })[]> {
+  try {
+    const tree = await listDriveWorkspaceTree(token, notesFolderId);
+    return tree.files;
+  } catch {
+    return [];
+  }
 }
 
 // Read raw file content from Google Drive
@@ -498,9 +719,12 @@ export async function fetchDriveFileContent(token: string, driveFileId: string):
   return await res.text();
 }
 
-const BINARY_IMAGE_EXT_SET = new Set([
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".avif",
-  ".mp4", ".webm", ".mp3", ".wav", ".pdf", ".zip", ".tar", ".gz", ".docx", ".xlsx", ".pptx",
+export const BINARY_IMAGE_EXT_SET = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".tif", ".avif",
+  ".mp4", ".webm", ".mov", ".mkv", ".avi",
+  ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac",
+  ".pdf", ".zip", ".tar", ".gz", ".7z", ".rar",
+  ".docx", ".xlsx", ".pptx", ".epub",
 ]);
 
 const singleNoteUploadPromises = new Map<string, Promise<DriveFileItem>>();
@@ -536,8 +760,10 @@ export async function uploadDriveNoteFile(
 
   const uploadPromise = (async () => {
     let targetDriveId = driveFileId;
+    let needsAddTargetParent = false;
+    let parentsToRemove: string[] = [];
 
-    // Verify targetDriveId is still alive, not in trash, and resides in targetFolderId
+    // Verify targetDriveId is still alive and not trashed; if it lives in another folder, move it in-place
     if (targetDriveId) {
       try {
         const resCheck = await fetchWithRetry(`${BASE_URL}/files/${targetDriveId}?fields=id,trashed,parents`, {
@@ -545,8 +771,14 @@ export async function uploadDriveNoteFile(
         });
         if (resCheck.ok) {
           const fileCheck = await resCheck.json();
-          if (fileCheck.trashed || !fileCheck.parents || !fileCheck.parents.includes(targetFolderId)) {
+          if (fileCheck.trashed) {
             targetDriveId = undefined;
+          } else {
+            const currentParents: string[] = Array.isArray(fileCheck.parents) ? fileCheck.parents : [];
+            if (!currentParents.includes(targetFolderId)) {
+              needsAddTargetParent = true;
+              parentsToRemove = currentParents.filter((p) => p !== targetFolderId);
+            }
           }
         } else {
           targetDriveId = undefined;
@@ -605,7 +837,7 @@ export async function uploadDriveNoteFile(
       }
     }
 
-    const metadata: any = {
+    const metadata: Record<string, unknown> = {
       name: cleanName,
       mimeType,
     };
@@ -618,8 +850,18 @@ export async function uploadDriveNoteFile(
     let method: string;
 
     if (targetDriveId) {
-      // Update existing file via PATCH (Creates new revision on Google Drive, NO DUPLICATES)
-      url = `${UPLOAD_URL}/files/${targetDriveId}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size`;
+      // Update existing file via PATCH (moves parents atomically if folder changed, NO DUPLICATES)
+      const patchParams = new URLSearchParams({
+        uploadType: "multipart",
+        fields: "id,name,mimeType,modifiedTime,size",
+      });
+      if (needsAddTargetParent) {
+        patchParams.set("addParents", targetFolderId);
+      }
+      if (parentsToRemove.length > 0) {
+        patchParams.set("removeParents", parentsToRemove.join(","));
+      }
+      url = `${UPLOAD_URL}/files/${targetDriveId}?${patchParams.toString()}`;
       method = "PATCH";
     } else {
       // Create new file via POST
@@ -714,9 +956,19 @@ function getMimeTypeFromFileName(fileName: string): string {
   if (lower.endsWith(".gif")) return "image/gif";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".bmp")) return "image/bmp";
+  if (lower.endsWith(".ico")) return "image/x-icon";
+  if (lower.endsWith(".avif")) return "image/avif";
   if (lower.endsWith(".pdf")) return "application/pdf";
   if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".mkv")) return "video/x-matroska";
   if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".ogg")) return "audio/ogg";
+  if (lower.endsWith(".m4a")) return "audio/mp4";
+  if (lower.endsWith(".flac")) return "audio/flac";
   if (lower.endsWith(".zip")) return "application/zip";
   if (lower.endsWith(".json")) return "application/json";
   return "application/octet-stream";
@@ -772,8 +1024,10 @@ export async function uploadDriveAttachmentFile(
   }
 
   let targetDriveId = driveFileId;
+  let needsAddTargetParent = false;
+  let parentsToRemove: string[] = [];
 
-  // Verify targetDriveId is still alive, not in trash, and resides in targetFolderId
+  // Verify targetDriveId is still alive and not trashed; if moved to a different folder, move in-place
   if (targetDriveId) {
     try {
       const resCheck = await fetchWithRetry(`${BASE_URL}/files/${targetDriveId}?fields=id,trashed,parents`, {
@@ -781,8 +1035,14 @@ export async function uploadDriveAttachmentFile(
       });
       if (resCheck.ok) {
         const fileCheck = await resCheck.json();
-        if (fileCheck.trashed || !fileCheck.parents || !fileCheck.parents.includes(targetFolderId)) {
+        if (fileCheck.trashed) {
           targetDriveId = undefined;
+        } else {
+          const currentParents: string[] = Array.isArray(fileCheck.parents) ? fileCheck.parents : [];
+          if (!currentParents.includes(targetFolderId)) {
+            needsAddTargetParent = true;
+            parentsToRemove = currentParents.filter((p) => p !== targetFolderId);
+          }
         }
       } else {
         targetDriveId = undefined;
@@ -819,7 +1079,7 @@ export async function uploadDriveAttachmentFile(
     }
   }
 
-  const metadata: any = {
+  const metadata: Record<string, unknown> = {
     name: fileName,
   };
 
@@ -831,7 +1091,17 @@ export async function uploadDriveAttachmentFile(
   let method: string;
 
   if (targetDriveId) {
-    url = `${UPLOAD_URL}/files/${targetDriveId}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,size,webContentLink,webViewLink`;
+    const patchParams = new URLSearchParams({
+      uploadType: "multipart",
+      fields: "id,name,mimeType,modifiedTime,size,webContentLink,webViewLink",
+    });
+    if (needsAddTargetParent) {
+      patchParams.set("addParents", targetFolderId);
+    }
+    if (parentsToRemove.length > 0) {
+      patchParams.set("removeParents", parentsToRemove.join(","));
+    }
+    url = `${UPLOAD_URL}/files/${targetDriveId}?${patchParams.toString()}`;
     method = "PATCH";
   } else {
     metadata.parents = [targetFolderId];
@@ -986,69 +1256,144 @@ export async function syncLocalAttachmentsToDrive(
   token: string,
   attachmentsFolderId: string,
   rootDirHandle?: FileSystemDirectoryHandle | null,
-  targetElectronPath?: string | null
-): Promise<void> {
+  targetElectronPath?: string | null,
+  options?: { pruneRemote?: boolean }
+): Promise<{ success: boolean; trashedCount: number }> {
+  let trashedCount = 0;
   try {
     const electronAPI = window.electronAPI;
-
-    const q = `'${attachmentsFolderId}' in parents and trashed = false`;
-    const res = await fetch(`${BASE_URL}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1000`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const data = await res.json();
-    const existingNames = new Set<string>((data.files || []).map((f: any) => (f.name as string).toLowerCase()));
+    const remoteItems = await listDriveChildren(
+      token,
+      attachmentsFolderId,
+      "files(id,name,mimeType,modifiedTime)"
+    );
+    const existingNames = new Set<string>(remoteItems.map((f) => f.name.toLowerCase()));
+    const localNames = new Map<string, string>();
+    let scannedLocal = false;
+    let hadUploadError = false;
 
     // 1. Electron Desktop
     if (electronAPI?.readDirectoryFiles && electronAPI?.readFileBase64 && targetElectronPath) {
       const attachDir = `${targetElectronPath}/attachments`;
-      const files: Array<{ name: string; fullPath: string; isDirectory: boolean }> =
-        await electronAPI.readDirectoryFiles(attachDir);
+      let attachDirExists = true;
+      if (electronAPI.fileExists) {
+        const wsExists = await electronAPI.fileExists(targetElectronPath);
+        if (!wsExists) {
+          return { success: false, trashedCount: 0 };
+        }
+        attachDirExists = Boolean(await electronAPI.fileExists(attachDir));
+      }
 
-      for (const f of files) {
-        if (!f.isDirectory && !existingNames.has(f.name.toLowerCase())) {
-          try {
-            const base64 = await electronAPI.readFileBase64(f.fullPath);
-            if (base64) {
-              const byteCharacters = atob(base64);
-              const byteNumbers = new Array(byteCharacters.length);
-              for (let i = 0; i < byteCharacters.length; i++) {
-                byteNumbers[i] = byteCharacters.charCodeAt(i);
+      if (attachDirExists) {
+        const files: Array<{ name: string; fullPath: string; isDirectory: boolean }> =
+          await electronAPI.readDirectoryFiles(attachDir);
+        scannedLocal = true;
+
+        for (const f of files) {
+          if (f.isDirectory) continue;
+          const lower = f.name.toLowerCase();
+          if (
+            lower.startsWith(".") ||
+            lower.endsWith(".tmp") ||
+            lower.endsWith(".swp") ||
+            lower.endsWith(".crswap") ||
+            lower.endsWith(".crdownload") ||
+            lower === "thumbs.db" ||
+            lower === "desktop.ini"
+          ) {
+            continue;
+          }
+          localNames.set(lower, f.name);
+          if (!existingNames.has(lower)) {
+            try {
+              const base64 = await electronAPI.readFileBase64(f.fullPath);
+              if (base64) {
+                const byteCharacters = atob(base64);
+                const byteNumbers = new Array(byteCharacters.length);
+                for (let i = 0; i < byteCharacters.length; i++) {
+                  byteNumbers[i] = byteCharacters.charCodeAt(i);
+                }
+                const byteArray = new Uint8Array(byteNumbers);
+                const blob = new Blob([byteArray]);
+                await uploadDriveAttachmentFile(token, attachmentsFolderId, blob, f.name);
               }
-              const byteArray = new Uint8Array(byteNumbers);
-              const blob = new Blob([byteArray]);
-              await uploadDriveAttachmentFile(token, attachmentsFolderId, blob, f.name);
+            } catch (err) {
+              hadUploadError = true;
+              console.warn(`Failed to sync Electron attachment ${f.name} to Drive:`, err);
             }
-          } catch (err) {
-            console.warn(`Failed to sync Electron attachment ${f.name} to Drive:`, err);
+          }
+        }
+      } else {
+        scannedLocal = true;
+      }
+    } else if (rootDirHandle) {
+      // 2. Web File System Access API
+      try {
+        const attachmentsDir = await rootDirHandle.getDirectoryHandle("attachments", { create: false });
+        scannedLocal = true;
+        const iterator =
+          typeof (attachmentsDir as any).entries === "function"
+            ? (attachmentsDir as any).entries()
+            : (attachmentsDir as unknown as AsyncIterable<[string, FileSystemHandle]>);
+
+        for await (const [name, handle] of iterator) {
+          if (handle.kind !== "file") continue;
+          const lower = name.toLowerCase();
+          if (
+            lower.startsWith(".") ||
+            lower.endsWith(".tmp") ||
+            lower.endsWith(".swp") ||
+            lower.endsWith(".crswap") ||
+            lower === "thumbs.db" ||
+            lower === "desktop.ini"
+          ) {
+            continue;
+          }
+          localNames.set(lower, name);
+          if (!existingNames.has(lower)) {
+            try {
+              const fileHandle = handle as FileSystemFileHandle;
+              const file = await fileHandle.getFile();
+              await uploadDriveAttachmentFile(token, attachmentsFolderId, file, name);
+            } catch (err) {
+              hadUploadError = true;
+              console.warn(`Failed to sync attachment ${name} to Drive:`, err);
+            }
+          }
+        }
+      } catch (err: any) {
+        if (err?.name === "NotFoundError") {
+          scannedLocal = true;
+        } else {
+          return { success: false, trashedCount: 0 };
+        }
+      }
+    }
+
+    // Reconcile remote attachments/ folder against local attachments/ so deleted attachments are trashed on Drive
+    if (options?.pruneRemote !== false && scannedLocal && !hadUploadError) {
+      const sortedRemote = [...remoteItems].sort(
+        (a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime()
+      );
+      const keptLower = new Set<string>();
+      for (const remote of sortedRemote) {
+        const lower = remote.name.toLowerCase();
+        const desiredName = localNames.get(lower);
+        if (!desiredName || keptLower.has(lower)) {
+          await trashDriveFile(token, remote.id);
+          trashedCount++;
+        } else {
+          keptLower.add(lower);
+          if (remote.name !== desiredName) {
+            await renameDriveItemExact(token, remote.id, desiredName);
           }
         }
       }
-      return;
     }
 
-    // 2. Web File System Access API
-    if (rootDirHandle) {
-      const attachmentsDir = await rootDirHandle.getDirectoryHandle("attachments", { create: false });
-      const iterator =
-        typeof (attachmentsDir as any).entries === "function"
-          ? (attachmentsDir as any).entries()
-          : (attachmentsDir as unknown as AsyncIterable<[string, FileSystemHandle]>);
-
-      for await (const [name, handle] of iterator) {
-        if (handle.kind === "file" && !existingNames.has(name.toLowerCase())) {
-          try {
-            const fileHandle = handle as FileSystemFileHandle;
-            const file = await fileHandle.getFile();
-            await uploadDriveAttachmentFile(token, attachmentsFolderId, file, name);
-          } catch (err) {
-            console.warn(`Failed to sync attachment ${name} to Drive:`, err);
-          }
-        }
-      }
-    }
+    return { success: !hadUploadError, trashedCount };
   } catch {
-    // attachments folder unreadable or does not exist locally
+    return { success: false, trashedCount };
   }
 }
 
@@ -1056,25 +1401,46 @@ export async function syncLocalAttachmentsToDrive(
  * Recursively scans the entire workspace directory on disk (excluding .luno, .git, node_modules, dist, attachments)
  * 1. Ensures every subfolder exists on Google Drive (including empty folders like Chapter 3/Generate Artwork)
  * 2. Uploads all media/binary files directly into their respective Google Drive subfolders
+ * 3. Returns discovered local folders/files and scan status for strict mirror reconciliation
  */
 export async function syncWorkspaceMediaAndFoldersToDrive(
   token: string,
   projectId: string,
   targetElectronPath?: string | null,
   rootDirHandle?: FileSystemDirectoryHandle | null
-): Promise<void> {
+): Promise<WorkspaceMediaSyncResult> {
+  const result: WorkspaceMediaSyncResult = {
+    scanned: false,
+    hadErrors: false,
+    folders: [],
+    allFiles: [],
+    uploadedMediaFiles: [],
+  };
   try {
     const electronAPI = window.electronAPI;
-
-    const BINARY_IMAGE_EXTS = new Set([
-      ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".avif",
-      ".mp4", ".webm", ".mp3", ".wav", ".pdf", ".zip", ".tar", ".gz", ".docx", ".xlsx", ".pptx",
-    ]);
+    const isIgnoredDiskFile = (lowerName: string) =>
+      lowerName.startsWith(".") ||
+      lowerName.startsWith("~$") ||
+      lowerName.endsWith(".tmp") ||
+      lowerName.endsWith(".swp") ||
+      lowerName.endsWith(".crswap") ||
+      lowerName.endsWith(".crdownload") ||
+      lowerName === "thumbs.db" ||
+      lowerName === "desktop.ini";
 
     // 1. Electron Desktop Environment
     if (electronAPI?.readDirectoryFiles && electronAPI?.readFileBase64 && targetElectronPath) {
+      if (electronAPI.fileExists) {
+        const wsExists = await electronAPI.fileExists(targetElectronPath);
+        if (!wsExists) {
+          result.hadErrors = true;
+          return result;
+        }
+      }
+
       const discoveredFolders = new Set<string>();
-      const discoveredFiles: Array<{ name: string; fullPath: string; relFolderPath: string }> = [];
+      const discoveredAllFiles = new Set<string>();
+      const discoveredFiles: Array<{ name: string; fullPath: string; relFolderPath: string; relPath: string }> = [];
 
       const scanDisk = async (dir: string, rel: string) => {
         try {
@@ -1098,23 +1464,31 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
               discoveredFolders.add(subRel);
               await scanDisk(item.fullPath, subRel);
             } else {
+              if (isIgnoredDiskFile(lname)) continue;
+              const relPath = rel ? `${rel}/${item.name}` : item.name;
+              discoveredAllFiles.add(relPath);
               const dotIdx = lname.lastIndexOf(".");
               const ext = dotIdx >= 0 ? lname.slice(dotIdx) : "";
-              if (BINARY_IMAGE_EXTS.has(ext)) {
+              if (BINARY_IMAGE_EXT_SET.has(ext)) {
                 discoveredFiles.push({
                   name: item.name,
                   fullPath: item.fullPath,
                   relFolderPath: rel,
+                  relPath,
                 });
               }
             }
           }
         } catch (err) {
+          result.hadErrors = true;
           console.warn("[GDrive] Error scanning disk folder:", dir, err);
         }
       };
 
       await scanDisk(targetElectronPath, "");
+      result.scanned = !result.hadErrors;
+      result.folders = Array.from(discoveredFolders);
+      result.allFiles = Array.from(discoveredAllFiles);
 
       // 1. Ensure all discovered subfolders exist on Google Drive (sorted by depth shallowest-first)
       const sortedFolders = Array.from(discoveredFolders).sort((a, b) => {
@@ -1133,6 +1507,7 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
           folderIdMap.set(relFp, folderId);
           await new Promise((r) => setTimeout(r, 60));
         } catch (err) {
+          result.hadErrors = true;
           console.warn(`[GDrive] Failed to ensure folder ${relFp}:`, err);
         }
       }
@@ -1162,7 +1537,9 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
               const blob = new Blob([byteArray]);
 
               await uploadDriveAttachmentFile(token, targetFolderId, blob, fileItem.name);
+              result.uploadedMediaFiles.push(fileItem.relPath);
             } catch (fileErr) {
+              result.hadErrors = true;
               console.warn(`[GDrive] Failed uploading media file ${fileItem.name}:`, fileErr);
             }
           })
@@ -1171,13 +1548,14 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
           await new Promise((r) => setTimeout(r, 200));
         }
       }
-      return;
+      return result;
     }
 
     // 2. Web File System Access API
     if (rootDirHandle) {
       const discoveredFolders = new Set<string>();
-      const discoveredFiles: Array<{ name: string; file: File; relFolderPath: string }> = [];
+      const discoveredAllFiles = new Set<string>();
+      const discoveredFiles: Array<{ name: string; file: File; relFolderPath: string; relPath: string }> = [];
 
       const scanWebFs = async (dirHandle: FileSystemDirectoryHandle, rel: string) => {
         try {
@@ -1204,24 +1582,32 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
               discoveredFolders.add(subRel);
               await scanWebFs(handle as FileSystemDirectoryHandle, subRel);
             } else if (handle.kind === "file") {
+              if (isIgnoredDiskFile(lname)) continue;
+              const relPath = rel ? `${rel}/${name}` : name;
+              discoveredAllFiles.add(relPath);
               const dotIdx = lname.lastIndexOf(".");
               const ext = dotIdx >= 0 ? lname.slice(dotIdx) : "";
-              if (BINARY_IMAGE_EXTS.has(ext)) {
+              if (BINARY_IMAGE_EXT_SET.has(ext)) {
                 const file = await (handle as FileSystemFileHandle).getFile();
                 discoveredFiles.push({
                   name,
                   file,
                   relFolderPath: rel,
+                  relPath,
                 });
               }
             }
           }
         } catch (err) {
+          result.hadErrors = true;
           console.warn("[GDrive] Error scanning Web FS folder:", rel, err);
         }
       };
 
       await scanWebFs(rootDirHandle, "");
+      result.scanned = !result.hadErrors;
+      result.folders = Array.from(discoveredFolders);
+      result.allFiles = Array.from(discoveredAllFiles);
 
       const sortedFolders = Array.from(discoveredFolders).sort((a, b) => {
         const depthA = a.split("/").length;
@@ -1239,6 +1625,7 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
           folderIdMap.set(relFp, folderId);
           await new Promise((r) => setTimeout(r, 60));
         } catch (err) {
+          result.hadErrors = true;
           console.warn(`[GDrive] Failed to ensure Web FS folder ${relFp}:`, err);
         }
       }
@@ -1251,14 +1638,18 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
             folderIdMap.set(fileItem.relFolderPath, targetFolderId);
           }
           await uploadDriveAttachmentFile(token, targetFolderId, fileItem.file, fileItem.name);
+          result.uploadedMediaFiles.push(fileItem.relPath);
         } catch (fileErr) {
+          result.hadErrors = true;
           console.warn(`[GDrive] Failed uploading Web FS media file ${fileItem.name}:`, fileErr);
         }
       }
     }
   } catch (err) {
+    result.hadErrors = true;
     console.warn("[GDrive] syncWorkspaceMediaAndFoldersToDrive error:", err);
   }
+  return result;
 }
 
 // Download missing attachment files from Google Drive attachments/ folder into local attachments/ directory
@@ -1343,13 +1734,14 @@ export async function syncDriveAttachmentsToLocal(
   }
 }
 
-// Rename file on Google Drive without changing ID
-export async function renameDriveFile(token: string, driveFileId: string, newFileName: string): Promise<DriveFileItem> {
-  const trimmed = newFileName.trim();
-  const hasExtension = /\.[a-zA-Z0-9]{1,10}$/.test(trimmed);
-  const cleanName = hasExtension ? trimmed : `${trimmed}.md`;
-
-  const res = await fetch(`${BASE_URL}/files/${driveFileId}?fields=id,name,modifiedTime`, {
+// Rename any Drive file or folder to exactName without forcing a .md suffix
+export async function renameDriveItemExact(
+  token: string,
+  driveItemId: string,
+  exactName: string
+): Promise<DriveFileItem> {
+  const cleanName = exactName.trim();
+  const res = await fetchWithRetry(`${BASE_URL}/files/${driveItemId}?fields=id,name,mimeType,modifiedTime,parents`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -1359,7 +1751,70 @@ export async function renameDriveFile(token: string, driveFileId: string, newFil
   });
 
   if (!res.ok) {
-    throw new Error(`Failed to rename Drive file (${res.status})`);
+    throw new Error(`Failed to rename Drive item (${res.status})`);
+  }
+
+  return (await res.json()) as DriveFileItem;
+}
+
+// Rename file on Google Drive without changing ID
+export async function renameDriveFile(token: string, driveFileId: string, newFileName: string): Promise<DriveFileItem> {
+  const trimmed = newFileName.trim();
+  const hasExtension = /\.[a-zA-Z0-9]{1,10}$/.test(trimmed);
+  const cleanName = hasExtension ? trimmed : `${trimmed}.md`;
+
+  return await renameDriveItemExact(token, driveFileId, cleanName);
+}
+
+// Move a Drive file or folder to a new parent folder (and optionally rename it atomically)
+export async function moveDriveItem(
+  token: string,
+  driveItemId: string,
+  targetParentId: string,
+  options?: { newName?: string; currentParents?: string[] }
+): Promise<DriveFileItem> {
+  let existingParents = options?.currentParents;
+  if (!existingParents) {
+    const checkRes = await fetchWithRetry(`${BASE_URL}/files/${driveItemId}?fields=id,trashed,parents`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!checkRes.ok) {
+      throw new Error(`Failed to inspect Drive item before move (${checkRes.status})`);
+    }
+    const checkData = await checkRes.json();
+    if (checkData.trashed) {
+      throw new Error(`Cannot move trashed Drive item (${driveItemId})`);
+    }
+    existingParents = Array.isArray(checkData.parents) ? checkData.parents : [];
+  }
+
+  const removeParents = existingParents.filter((p) => p !== targetParentId);
+  const params = new URLSearchParams({
+    fields: "id,name,mimeType,modifiedTime,parents",
+  });
+  if (!existingParents.includes(targetParentId)) {
+    params.set("addParents", targetParentId);
+  }
+  if (removeParents.length > 0) {
+    params.set("removeParents", removeParents.join(","));
+  }
+
+  const body: Record<string, string> = {};
+  if (options?.newName && options.newName.trim()) {
+    body.name = options.newName.trim();
+  }
+
+  const res = await fetchWithRetry(`${BASE_URL}/files/${driveItemId}?${params.toString()}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to move Drive item (${res.status})`);
   }
 
   return (await res.json()) as DriveFileItem;
@@ -1367,7 +1822,7 @@ export async function renameDriveFile(token: string, driveFileId: string, newFil
 
 // Move file to Google Drive Trash (soft delete with recovery path)
 export async function trashDriveFile(token: string, driveFileId: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}/files/${driveFileId}`, {
+  const res = await fetchWithRetry(`${BASE_URL}/files/${driveFileId}`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -1379,6 +1834,127 @@ export async function trashDriveFile(token: string, driveFileId: string): Promis
   if (!res.ok && res.status !== 404) {
     throw new Error(`Failed to move Drive file to Trash (${res.status})`);
   }
+}
+
+/**
+ * Reconciles Google Drive workspace folder against the authoritative local workspace tree:
+ * - Moves any remote files and folders not present locally to Google Drive Trash
+ * - Preserves protected root system folders (`attachments`, `.luno`)
+ * - Aligns exact filename/folder casing when renamed case-only locally
+ */
+export async function reconcileDriveWorkspace(
+  token: string,
+  projectFolderId: string,
+  expected: {
+    folderPaths: Iterable<string>;
+    filePaths: Iterable<string>;
+  }
+): Promise<DriveReconcileResult> {
+  const expectedFolderByLower = new Map<string, string>();
+  const expectedFileByLower = new Map<string, string>();
+
+  const registerFolderChain = (rawFolderPath: string) => {
+    const norm = normalizeDriveRelativePath(rawFolderPath);
+    if (!norm) return;
+    const parts = norm.split("/").filter(Boolean);
+    if (parts.length === 0) return;
+    const firstLower = parts[0].toLowerCase();
+    if (firstLower === "attachments" || firstLower === ".luno") return;
+
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      const lowerKey = cur.toLowerCase();
+      if (!expectedFolderByLower.has(lowerKey)) {
+        expectedFolderByLower.set(lowerKey, part);
+      }
+    }
+  };
+
+  for (const fp of expected.folderPaths) {
+    registerFolderChain(fp);
+  }
+
+  for (const filePath of expected.filePaths) {
+    const norm = normalizeDriveRelativePath(filePath);
+    if (!norm) continue;
+    const parts = norm.split("/").filter(Boolean);
+    if (parts.length === 0) continue;
+    const firstLower = parts[0].toLowerCase();
+    if (firstLower === "attachments" || firstLower === ".luno") continue;
+
+    if (parts.length > 1) {
+      registerFolderChain(parts.slice(0, -1).join("/"));
+    }
+    const fileName = parts[parts.length - 1];
+    expectedFileByLower.set(norm.toLowerCase(), fileName);
+  }
+
+  let trashedFiles = 0;
+  let trashedFolders = 0;
+  let renamedItems = 0;
+
+  async function reconcileFolder(folderId: string, currentPath: string): Promise<void> {
+    const items = await listDriveChildren(
+      token,
+      folderId,
+      "files(id,name,mimeType,modifiedTime)"
+    );
+
+    // Sort newest first so if duplicate names exist in the same Drive folder we keep the newest and trash extras
+    items.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+
+    const keptFolders = new Set<string>();
+    const keptFiles = new Set<string>();
+
+    for (const item of items) {
+      const isFolder = item.mimeType === "application/vnd.google-apps.folder";
+      const lname = item.name.toLowerCase();
+
+      // Never delete or rename protected system root folders
+      if (!currentPath && isFolder && (lname === "attachments" || lname === ".luno")) {
+        continue;
+      }
+
+      const relPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+      const lowerRel = relPath.toLowerCase();
+
+      if (isFolder) {
+        const expectedSegmentName = expectedFolderByLower.get(lowerRel);
+        if (!expectedSegmentName || keptFolders.has(lowerRel)) {
+          await trashDriveFile(token, item.id);
+          trashedFolders++;
+        } else {
+          keptFolders.add(lowerRel);
+          if (item.name !== expectedSegmentName) {
+            await renameDriveItemExact(token, item.id, expectedSegmentName);
+            renamedItems++;
+          }
+          await reconcileFolder(item.id, relPath);
+        }
+      } else {
+        const expectedFileName = expectedFileByLower.get(lowerRel);
+        if (!expectedFileName || keptFiles.has(lowerRel)) {
+          await trashDriveFile(token, item.id);
+          trashedFiles++;
+        } else {
+          keptFiles.add(lowerRel);
+          if (item.name !== expectedFileName) {
+            await renameDriveItemExact(token, item.id, expectedFileName);
+            renamedItems++;
+          }
+        }
+      }
+    }
+  }
+
+  await reconcileFolder(projectFolderId, "");
+
+  if (trashedFolders > 0 || renamedItems > 0) {
+    clearFolderPathCache();
+  }
+
+  return { trashedFiles, trashedFolders, renamedItems };
 }
 
 // Helper to clean duplicate folders recursively under parentFolderId

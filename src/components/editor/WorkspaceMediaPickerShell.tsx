@@ -86,7 +86,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
 }: WorkspaceMediaPickerShellProps<T>) {
   const { t } = useTranslation();
   const appSettings = useAppSettingsSafe();
-  const showFileExtensions = appSettings?.settings?.showFileExtensions !== false;
+  const showFileExtensions = appSettings?.settings?.showFileExtensions === true;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>

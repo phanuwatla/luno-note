@@ -60,6 +60,7 @@ import { TextColorIcon } from "@/components/icons/TextColorIcon";
 import { FONT_OPTIONS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { getToolbarIcon } from "@/lib/iconPacks";
+import { formatShortcutCompact, getEffectiveShortcut } from "@/lib/shortcuts";
 import {
   ANNOTATION_FONT_SIZES,
   ANNOTATION_HIGHLIGHT_COLORS,
@@ -1153,16 +1154,16 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
           </>
         )}
 
-        {renderToolBtn("select", <SelectIcon className="h-4 w-4" />, t("canvas.toolSelect"), "V")}
-        {renderToolBtn("hand", <Hand className="h-4 w-4" />, t("canvas.toolHand"), "H")}
+        {renderToolBtn("select", <SelectIcon className="h-4 w-4" />, t("canvas.toolSelect"), formatShortcutCompact(getEffectiveShortcut("canvasSelect", settings.customShortcuts)))}
+        {renderToolBtn("hand", <Hand className="h-4 w-4" />, t("canvas.toolHand"), formatShortcutCompact(getEffectiveShortcut("canvasHand", settings.customShortcuts)))}
 
         {!readOnly && (
           <>
             <div className="h-4 w-px shrink-0 bg-border" />
 
-            {renderToolBtn("text", <TextIcon className="h-4 w-4" />, t("canvas.toolTextCard"), "T")}
-            {renderToolBtn("sticky", <StickyNote className="h-4 w-4" />, t("canvas.toolSticky"), "S")}
-            {renderToolBtn("group", <SquareDashed className="h-4 w-4" />, t("canvas.toolGroup"), "G")}
+            {renderToolBtn("text", <TextIcon className="h-4 w-4" />, t("canvas.toolTextCard"), formatShortcutCompact(getEffectiveShortcut("canvasTextCard", settings.customShortcuts)))}
+            {renderToolBtn("sticky", <StickyNote className="h-4 w-4" />, t("canvas.toolSticky"), formatShortcutCompact(getEffectiveShortcut("canvasSticky", settings.customShortcuts)))}
+            {renderToolBtn("group", <SquareDashed className="h-4 w-4" />, t("canvas.toolGroup"), formatShortcutCompact(getEffectiveShortcut("canvasGroup", settings.customShortcuts)))}
 
             <Popover open={shapePickerOpen} onOpenChange={setShapePickerOpen}>
               <Tooltip>
@@ -1302,9 +1303,9 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
             <div className="h-4 w-px shrink-0 bg-border" />
 
             {/* Annotation & Drawing Tools */}
-            {renderToolBtn("pen", <PenIcon className="h-4 w-4" />, t("canvas.toolPen"), "P")}
-            {renderToolBtn("highlighter", <HighlightIcon className="h-4 w-4" />, t("canvas.toolHighlighter"), "M")}
-            {renderToolBtn("eraser", <EraserIcon className="h-4 w-4" />, t("canvas.toolEraser"), "E")}
+            {renderToolBtn("pen", <PenIcon className="h-4 w-4" />, t("canvas.toolPen"), formatShortcutCompact(getEffectiveShortcut("canvasPen", settings.customShortcuts)))}
+            {renderToolBtn("highlighter", <HighlightIcon className="h-4 w-4" />, t("canvas.toolHighlighter"), formatShortcutCompact(getEffectiveShortcut("canvasHighlighter", settings.customShortcuts)))}
+            {renderToolBtn("eraser", <EraserIcon className="h-4 w-4" />, t("canvas.toolEraser"), formatShortcutCompact(getEffectiveShortcut("canvasEraser", settings.customShortcuts)))}
 
             {/* Contextual Controls: Insert Shape / Text / Highlighter / Eraser / Stroke / Card & Edge Selection */}
             {hasContextualControls && <div className="h-4 w-px shrink-0 bg-border" />}

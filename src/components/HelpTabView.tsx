@@ -358,17 +358,17 @@ export default function HelpTabView({
                   type="button"
                   aria-current={isActive ? "page" : undefined}
                   onClick={() => handleSelectCategory(cat.id)}
-                  className={`shrink-0 md:w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                  className={`shrink-0 md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                     isActive
                       ? "bg-primary/10 text-primary font-semibold shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04]"
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-primary" : "text-muted-foreground/80"}`} />
-                      <span className="truncate">{cat.label}</span>
-                    </div>
-                  </button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-primary" : "text-muted-foreground/70"}`} />
+                    <span className="truncate">{cat.label}</span>
+                  </div>
+                </button>
                 );
               })}
             </div>
@@ -378,21 +378,21 @@ export default function HelpTabView({
           <main data-help-main="true" className="flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden">
             {/* Category Header */}
             <div data-help-header="true" className="px-4 py-3.5 sm:px-6 md:px-8 md:py-4 border-b border-border/40 bg-card/20 shrink-0">
-              <div key={safeActiveCategory} className="luno-section-enter">
-                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">{currentCategory.label}</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">{currentCategory.desc}</p>
+              <div key={safeActiveCategory} className="luno-section-enter min-w-0">
+                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground truncate">{currentCategory.label}</h2>
+                <p className="text-xs text-muted-foreground mt-0.5 truncate">{currentCategory.desc}</p>
               </div>
             </div>
 
-            {/* Scrollable Category Body */}
+            {/* Scrollable Category Body (Matched full-width layout with SettingsTabView) */}
             <div
               key={safeActiveCategory}
               className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 md:p-6 space-y-5 no-scrollbar w-full overscroll-contain luno-section-enter"
             >
               {/* 1. FEATURES & TOOLS (Priority #1: App overview & tools) */}
               {safeActiveCategory === "features" && (
-                <div className="space-y-4 max-w-4xl">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-5 w-full">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {featureItems.map((feat) => {
                       const Icon = feat.icon;
                       return (
@@ -414,7 +414,7 @@ export default function HelpTabView({
 
               {/* 2. MARKDOWN GUIDE (Priority #2: Core writing guide) */}
               {safeActiveCategory === "markdown" && (
-                <div className="space-y-4 max-w-4xl">
+                <div className="space-y-5 w-full">
                   {markdownGroups.map((group, secIdx) => (
                     <div key={group.title} className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3 shadow-sm">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
@@ -424,14 +424,14 @@ export default function HelpTabView({
                         {group.items.map((item, idx) => {
                           const codeId = `md-${secIdx}-${idx}`;
                           return (
-                            <div key={idx} className="flex justify-between items-center py-1.5 gap-4">
+                            <div key={idx} className="flex justify-between items-center py-2 gap-4">
                               <span className="text-muted-foreground">{item.label}</span>
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <button
                                     type="button"
                                     onClick={() => handleCopy(item.syntax, codeId)}
-                                    className="px-2 py-0.5 rounded-md bg-muted hover:bg-muted/80 active:scale-95 transition-all font-mono text-[11px] font-semibold text-foreground cursor-pointer shrink-0 flex items-center gap-1.5"
+                                    className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 active:scale-95 transition-all font-mono text-[11px] font-semibold text-foreground cursor-pointer shrink-0 flex items-center gap-1.5"
                                   >
                                     <span>{item.syntax}</span>
                                     {copiedCode === codeId ? (
@@ -452,16 +452,14 @@ export default function HelpTabView({
                 </div>
               )}
 
-              {/* 3. SHORTCUTS (Priority #3: Power user keyboard shortcuts) */}
+              {/* 3. SHORTCUTS (Priority #3: Identical customizable shortcuts as SettingsTabView) */}
               {safeActiveCategory === "shortcuts" && (
-                <div className="max-w-4xl">
-                  <ShortcutsSection />
-                </div>
+                <ShortcutsSection editable />
               )}
 
               {/* 4. FAQ & TIPS (Priority #4: Troubleshooting & questions) */}
               {safeActiveCategory === "faq" && (
-                <div className="space-y-4 max-w-4xl">
+                <div className="space-y-4 w-full">
                   {faqItems.map((faq, idx) => (
                     <div key={idx} className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-2 shadow-sm">
                       <div className="flex items-start gap-3">
@@ -477,15 +475,13 @@ export default function HelpTabView({
                 </div>
               )}
 
-              {/* 5. ABOUT (Priority #5: App Info & Updates - Always at bottom) */}
+              {/* 5. ABOUT (Priority #5: Identical About card as SettingsTabView) */}
               {safeActiveCategory === "about" && (
-                <div className="max-w-4xl">
-                  <AboutUpdateCard
-                    onOpenWebTab={onOpenWebTab}
-                    onOpenWhatsNew={onOpenWhatsNew}
-                    appUpdate={appUpdate}
-                  />
-                </div>
+                <AboutUpdateCard
+                  onOpenWebTab={onOpenWebTab}
+                  onOpenWhatsNew={onOpenWhatsNew}
+                  appUpdate={appUpdate}
+                />
               )}
             </div>
           </main>

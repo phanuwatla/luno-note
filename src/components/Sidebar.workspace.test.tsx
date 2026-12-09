@@ -91,7 +91,7 @@ describe("Sidebar workspace folder rendering when empty", () => {
     // Subfolder should be visible in the tree
     expect(screen.getByText("subfolder")).toBeDefined();
     // Child note inside collapsed subfolder should NOT be visible
-    expect(screen.queryByText("Child Note.md")).toBeNull();
+    expect(screen.queryByText("Child Note")).toBeNull();
   });
 
   it("restores expanded subfolders when reopening an existing workspace with saved open folders", () => {
@@ -128,7 +128,7 @@ describe("Sidebar workspace folder rendering when empty", () => {
     // Root folder and subfolder are open, child note inside expanded subfolder IS visible
     expect(screen.getByText("Persisted Workspace")).toBeDefined();
     expect(screen.getByText("subfolder")).toBeDefined();
-    expect(screen.getByText("Child Note.md")).toBeDefined();
+    expect(screen.getByText("Child Note")).toBeDefined();
   });
 
   it("opens with subfolders collapsed when opening a brand new workspace without saved open folders", () => {
@@ -162,7 +162,7 @@ describe("Sidebar workspace folder rendering when empty", () => {
 
     expect(screen.getByText("New Workspace")).toBeDefined();
     expect(screen.getByText("subfolder")).toBeDefined();
-    expect(screen.queryByText("Child Note.md")).toBeNull();
+    expect(screen.queryByText("Child Note")).toBeNull();
   });
 
   it("handles Shift and Ctrl multi-selection and right-click actions", () => {
@@ -188,9 +188,9 @@ describe("Sidebar workspace folder rendering when empty", () => {
       </TooltipProvider>
     );
 
-    const btn1 = screen.getByText("note-1.md").closest("button")!;
-    const btn2 = screen.getByText("note-2.md").closest("button")!;
-    const btn3 = screen.getByText("note-3.md").closest("button")!;
+    const btn1 = screen.getByText("note-1").closest("button")!;
+    const btn2 = screen.getByText("note-2").closest("button")!;
+    const btn3 = screen.getByText("note-3").closest("button")!;
 
     // 1. Normal click note-1 -> onSelect called
     fireEvent.mouseDown(btn1, { button: 0 });

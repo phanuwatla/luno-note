@@ -5,6 +5,8 @@ import {
   isEncryptedNote,
   parseEncryptedEnvelope,
   isLockableTextFile,
+  CREATABLE_LOCKABLE_EXTENSIONS,
+  CREATABLE_LOCKABLE_CONTENT_FORMATS,
 } from "./noteCrypto";
 
 describe("noteCrypto - 6-Digit PIN Encryption & Decryption", () => {
@@ -78,24 +80,74 @@ describe("noteCrypto - 6-Digit PIN Encryption & Decryption", () => {
     expect(decrypted).toBe(samplePlainText);
   });
 
-  it("should correctly identify lockable text files (.md, .txt, .html, .css) and reject binaries", () => {
+  it("should correctly identify all creatable lockable files (.md, .txt, .html, .css, .js, .canvas) and reject binaries/system tabs (LN-LOCK-01)", () => {
     expect(isLockableTextFile("document.md")).toBe(true);
     expect(isLockableTextFile("guide.markdown")).toBe(true);
     expect(isLockableTextFile("plain.txt")).toBe(true);
     expect(isLockableTextFile("index.html")).toBe(true);
+    expect(isLockableTextFile("page.htm")).toBe(true);
     expect(isLockableTextFile("styles.css")).toBe(true);
+    expect(isLockableTextFile("app.js")).toBe(true);
+    expect(isLockableTextFile("module.mjs")).toBe(true);
+    expect(isLockableTextFile("script.cjs")).toBe(true);
+    expect(isLockableTextFile("board.canvas")).toBe(true);
+    expect(isLockableTextFile("ROADMAP.CANVAS")).toBe(true);
     expect(isLockableTextFile(undefined)).toBe(true); // untitled note
+    expect(isLockableTextFile(undefined, undefined, "canvas")).toBe(true);
+    expect(isLockableTextFile("Untitled Board", undefined, "canvas")).toBe(true);
 
-    // Non-lockable binaries/images/special
+    for (const ext of CREATABLE_LOCKABLE_EXTENSIONS) {
+      expect(isLockableTextFile(`sample${ext}`)).toBe(true);
+    }
+    for (const fmt of CREATABLE_LOCKABLE_CONTENT_FORMATS) {
+      expect(isLockableTextFile(undefined, undefined, fmt)).toBe(true);
+      expect(isLockableTextFile("untitled", undefined, fmt)).toBe(true);
+    }
+
+    // Non-lockable binaries/images/media/special system tabs
     expect(isLockableTextFile("photo.png")).toBe(false);
     expect(isLockableTextFile("photo.jpg")).toBe(false);
     expect(isLockableTextFile("photo.webp")).toBe(false);
     expect(isLockableTextFile("archive.zip")).toBe(false);
     expect(isLockableTextFile("doc.pdf")).toBe(false);
     expect(isLockableTextFile("sound.mp3")).toBe(false);
+    expect(isLockableTextFile("clip.mp4")).toBe(false);
+    expect(isLockableTextFile("photo.png", undefined, "markdown")).toBe(false);
     expect(isLockableTextFile("note.md", "image")).toBe(false);
+    expect(isLockableTextFile("note.md", "video")).toBe(false);
+    expect(isLockableTextFile("note.md", "audio")).toBe(false);
     expect(isLockableTextFile("note.md", "binary")).toBe(false);
+    expect(isLockableTextFile("board.canvas", "binary")).toBe(false);
     expect(isLockableTextFile("note.md", "luno-ai")).toBe(false);
+    expect(isLockableTextFile(undefined, "settings")).toBe(false);
+    expect(isLockableTextFile(undefined, "home")).toBe(false);
+    expect(isLockableTextFile(undefined, "trash")).toBe(false);
+    expect(isLockableTextFile(undefined, "templates")).toBe(false);
+    expect(isLockableTextFile(undefined, "web-viewer")).toBe(false);
+  });
+
+  it("should encrypt and decrypt JSON Canvas (.canvas) content cleanly with PIN", async () => {
+    const canvasJson = JSON.stringify(
+      {
+        nodes: [
+          { id: "n1", type: "text", x: 100, y: 120, width: 260, height: 140, text: "# Confidential Roadmap" },
+          { id: "n2", type: "file", x: 420, y: 120, width: 240, height: 160, file: "notes/secret.md" },
+        ],
+        edges: [{ id: "e1", fromNode: "n1", toNode: "n2" }],
+      },
+      null,
+      2
+    );
+
+    const encrypted = await encryptNoteContent(canvasJson, pin);
+    expect(isEncryptedNote(encrypted)).toBe(true);
+    expect(encrypted).not.toContain("Confidential Roadmap");
+    expect(encrypted).not.toContain("notes/secret.md");
+
+    const decrypted = await decryptNoteContent(encrypted, pin);
+    expect(decrypted).toBe(canvasJson);
+    expect(JSON.parse(decrypted).nodes).toHaveLength(2);
+    await expect(decryptNoteContent(encrypted, "999999")).rejects.toThrow("INCORRECT_PIN");
   });
 
   it("should support cross-instance re-encryption with new PIN", async () => {

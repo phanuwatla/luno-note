@@ -2,10 +2,11 @@ import React from "react";
 import { ArrowDown } from "lucide-react";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { getFileFormatLabel } from "@/lib/fileIconUtils";
 import { translate } from "@/translation/translate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-export type NoteFormatIndicatorKind = "markdown" | "canvas" | null;
+export type NoteFormatIndicatorKind = string | null;
 
 export interface NoteFormatIndicatorProps {
   note?: Pick<Note, "fileName" | "contentFormat" | "fileType"> | null;
@@ -13,47 +14,111 @@ export interface NoteFormatIndicatorProps {
   className?: string;
   tooltipSide?: "top" | "right" | "bottom" | "left";
   showTooltip?: boolean;
+  /** Override settings.showFileTypeBadges check (default: false — respects user setting). */
+  alwaysShow?: boolean;
 }
 
-const EXPLICIT_NON_MD_EXT_RE = /\.[a-z][a-z0-9]{0,9}$/i;
+const NON_FILE_TYPES = new Set([
+  "settings",
+  "luno-ai",
+  "web-viewer",
+  "whats-new",
+  "help",
+  "home",
+  "trash",
+  "templates",
+  "relations",
+  "favorites",
+  "tags",
+]);
+
+const VALID_EXT_RE = /^(?:[a-z][a-z0-9]{0,9}|[0-9][a-z][a-z0-9]{0,8})$/i;
+
+const SPECIAL_FILENAMES: Record<string, string> = {
+  dockerfile: "docker",
+  makefile: "make",
+  ".env": "env",
+};
 
 /**
- * Classifies whether a note should display a compact trailing format indicator
- * (`markdown` or `canvas`) in file trees, breadcrumb dropdowns, and pickers.
+ * Classifies the compact trailing format indicator kind for any file
+ * (`markdown`, `canvas`, file extension such as `txt` / `pdf` / `png`, or fallback type)
+ * in file trees, breadcrumb dropdowns, and pickers. Returns `null` for virtual/system tabs.
  */
 export function getNoteFormatIndicatorKind(
   note?: Pick<Note, "fileName" | "contentFormat" | "fileType"> | null
 ): NoteFormatIndicatorKind {
   if (!note) return null;
-  if (note.fileType === "image" || note.fileType === "binary" || note.fileType === "web-viewer") {
+  if (note.fileType && NON_FILE_TYPES.has(note.fileType)) {
     return null;
   }
 
   const name = (note.fileName || "").trim().toLowerCase();
-  if (name.endsWith(".canvas") || note.contentFormat === "canvas") {
-    return "canvas";
-  }
 
-  if (name.endsWith(".md") || name.endsWith(".markdown")) {
-    return "markdown";
-  }
-
-  if (note.contentFormat === "markdown") {
-    const hasExplicitOtherExt =
-      name.includes(".") &&
-      !name.endsWith(".md") &&
-      !name.endsWith(".markdown") &&
-      EXPLICIT_NON_MD_EXT_RE.test(name);
-    if (!hasExplicitOtherExt) {
-      return "markdown";
+  if (name) {
+    if (name in SPECIAL_FILENAMES) {
+      return SPECIAL_FILENAMES[name];
     }
+    if (name.startsWith(".env.")) {
+      return "env";
+    }
+
+    const lastDot = name.lastIndexOf(".");
+    if (lastDot > 0 && lastDot < name.length - 1) {
+      const ext = name.slice(lastDot + 1);
+      if (VALID_EXT_RE.test(ext)) {
+        if (ext === "canvas") return "canvas";
+        if (ext === "md" || ext === "markdown") return "markdown";
+        return ext;
+      }
+    }
+  }
+
+  if (note.contentFormat === "canvas") return "canvas";
+  if (note.contentFormat === "markdown") return "markdown";
+  if (note.contentFormat === "plain") return "txt";
+  if (note.contentFormat === "html") return "html";
+  if (note.contentFormat === "css") return "css";
+  if (note.contentFormat === "javascript" || note.contentFormat === "js") return "js";
+
+  if (note.fileType === "image") return "img";
+  if (note.fileType === "video") return "video";
+  if (note.fileType === "audio") return "audio";
+  if (note.fileType === "binary") return "bin";
+
+  if (name.startsWith(".") && name.length > 1) {
+    const dotName = name.slice(1);
+    if (VALID_EXT_RE.test(dotName)) {
+      return dotName;
+    }
+  }
+
+  if (name) {
+    return "file";
   }
 
   return null;
 }
 
+function getNoteFormatTooltipLabel(
+  kind: string,
+  note: Pick<Note, "fileName" | "contentFormat" | "fileType">,
+  lang: "en" | "th"
+): string {
+  if (kind === "canvas") return translate(lang, "canvas.label");
+  if (kind === "markdown") return "Markdown";
+
+  const formatLabel = getFileFormatLabel(note, lang);
+  const markdownFallback = translate(lang, "editor.formatMarkdown");
+  if (formatLabel && formatLabel !== markdownFallback) {
+    return formatLabel;
+  }
+  return kind.toUpperCase();
+}
+
 /**
- * Compact trailing file-format badge (`M↓` for Markdown, `canvas` for Canvas).
+ * Compact trailing file-format badge (`M↓` for Markdown, `canvas` for Canvas,
+ * or lowercase extension/type label for all other files).
  */
 export function NoteFormatIndicator({
   note,
@@ -61,13 +126,18 @@ export function NoteFormatIndicator({
   className = "",
   tooltipSide = "left",
   showTooltip = true,
+  alwaysShow = false,
 }: NoteFormatIndicatorProps) {
   const appSettings = useAppSettingsSafe();
+  if (!alwaysShow && appSettings?.settings?.showFileTypeBadges === false) {
+    return null;
+  }
+
   const kind = getNoteFormatIndicatorKind(note);
-  if (!kind) return null;
+  if (!kind || !note) return null;
 
   const lang = appSettings?.settings?.language === "th" ? "th" : "en";
-  const label = kind === "canvas" ? translate(lang, "canvas.label") : "Markdown";
+  const label = getNoteFormatTooltipLabel(kind, note, lang);
 
   const badge = (
     <span
@@ -77,13 +147,15 @@ export function NoteFormatIndicator({
       aria-label={label}
       data-format-indicator={kind}
     >
-      {kind === "canvas" ? (
-        <span aria-hidden="true" className="tracking-tight">canvas</span>
-      ) : (
+      {kind === "markdown" ? (
         <>
           <span aria-hidden="true">M</span>
           <ArrowDown className="h-2.5 w-2.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
         </>
+      ) : (
+        <span aria-hidden="true" className="tracking-tight leading-normal max-w-[44px] truncate">
+          {kind}
+        </span>
       )}
     </span>
   );

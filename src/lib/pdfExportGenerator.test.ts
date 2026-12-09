@@ -144,6 +144,29 @@ describe("pdfExportGenerator", () => {
     expect(html).toContain('<span class="inline-tag-badge border');
     expect(html).toContain("#review</span>");
   });
+
+  it("applies settings editor font (Prompt, v1.6.1 fonts, and custom fonts) to html/body/container", () => {
+    const promptHtml = generatePdfHtml({
+      title: "Prompt Settings Note",
+      bodyHtml: "<p>สวัสดี Prompt</p>",
+      editorFontFamily: "prompt",
+    });
+    expect(promptHtml).toContain('data-editor-font="prompt"');
+    expect(promptHtml).toContain("--editor-font-family: 'Prompt', 'Inter', sans-serif;");
+    expect(promptHtml).toContain("family=Anuphan:");
+    expect(promptHtml).toContain("family=Prompt:");
+    expect(promptHtml).toContain("family=K2D:");
+
+    const customHtml = generatePdfHtml({
+      title: "Custom Settings Font Note",
+      bodyHtml: "<p>สวัสดี Custom</p>",
+      editorFontFamily: "custom-kanit-light-123",
+      editorFontFamilyCss: "'Kanit Light', sans-serif",
+    });
+    expect(customHtml).toContain('data-editor-font="custom-kanit-light-123"');
+    expect(customHtml).toContain("--editor-font-family: 'Kanit Light', sans-serif;");
+    expect(customHtml).not.toContain("--editor-font-family: 'custom-kanit-light-123'");
+  });
 });
 
 

@@ -15,6 +15,7 @@ import {
   OctagonX,
   FileCode,
   MoreVertical,
+  Info,
 } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import BrowserRightPanel from "@/components/BrowserRightPanel";
@@ -35,7 +36,11 @@ import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getNoteDisplayName } from "@/lib/fileIconUtils";
-import { isSensitiveWebUrl, openExternalUrl } from "@/lib/urlUtils";
+import {
+  isGoogleUnsupportedBrowserUrl,
+  isSensitiveWebUrl,
+  openExternalUrl,
+} from "@/lib/urlUtils";
 
 function NoteFileIcon({ note, className = "h-4 w-4" }: { note: Note; className?: string }) {
   return <SharedNoteIcon note={note} className={className} alwaysShow />;
@@ -854,7 +859,7 @@ export default function WebViewerView({
                     className="w-56 max-h-72 overflow-y-auto no-scrollbar"
                   >
                     {activeNotes.map((note) => {
-                      const displayName = getNoteDisplayName(note, settings?.showFileExtensions !== false, t("editor.untitled"));
+                      const displayName = getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"));
                       return (
                         <DropdownMenuItem
                           key={note.id}
@@ -954,6 +959,34 @@ export default function WebViewerView({
                 opacity: progressPercent === 100 ? 0.8 : 1,
               }}
             />
+          </div>
+        )}
+
+        {/* Contextual Notice when Google rejects embedded-browser sign-in (e.g. personal @gmail.com) */}
+        {!loadError && isGoogleUnsupportedBrowserUrl(currentUrl) && (
+          <div
+            role="status"
+            className="w-full px-3 py-2 bg-card border-b border-border/60 flex flex-wrap items-center justify-between gap-2 shrink-0"
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+              <div className="min-w-0 text-xs leading-snug">
+                <p className="font-medium text-foreground">
+                  {t("webViewer.googleEmbeddedLoginBlockedTitle")}
+                </p>
+                <p className="text-muted-foreground mt-0.5">
+                  {t("webViewer.googleEmbeddedLoginBlockedDesc")}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenExternal}
+              className="h-7 px-3 text-xs font-medium rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>{t("webViewer.openInExternalBrowserBtn")}</span>
+            </button>
           </div>
         )}
 

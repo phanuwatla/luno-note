@@ -56,11 +56,13 @@ import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
+import { LunoAiActionCard } from "@/components/shared/LunoAiActionCard";
 import { copyImageToClipboard, downloadMediaFile } from "@/components/editor/mediaContextMenuUtils";
 import { saveImageToIndexedDb, getImageFromIndexedDb, deleteImageFromIndexedDb } from "@/lib/imageStore";
 import { saveAiImageToWorkspaceAttachment, dataUrlToBlob, blobToDataUrl } from "@/lib/aiImageAttachment";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
+import { useLunoAiBridge } from "@/hooks/useLunoAiBridge";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import {
   transcribeAudioWithGemini,
@@ -68,8 +70,10 @@ import {
   generateImageWithGemini,
   formatModelName,
   GeminiFreeTierImageError,
+  type AiChatRuntimeContext,
   type ImageAspectRatio,
 } from "@/lib/geminiApi";
+import type { ValidatedAiAction } from "@/lib/lunoAiActions";
 import {
   ensureUniqueChatTitle,
   executeAiChatHistory,
@@ -82,6 +86,16 @@ import { getScrollBehavior } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
@@ -145,6 +159,7 @@ export interface MessageItem {
   generatedImages?: GeneratedMessageImage[];
   isImageGeneration?: boolean;
   imageAspectRatio?: ImageAspectRatio;
+  actions?: ValidatedAiAction[];
 }
 
 export interface ChatSession {
@@ -196,17 +211,29 @@ function serializeSessionsForStorage(sessionsToSave: ChatSession[]): ChatSession
   return sessionsToSave.map((session) => ({
     ...session,
     messages: (session.messages || []).map((msg) => {
-      if (!msg.generatedImages || msg.generatedImages.length === 0) return msg;
-      return {
-        ...msg,
-        generatedImages: msg.generatedImages.map((img) => ({
+      const nextMsg: MessageItem = { ...msg };
+      if (msg.generatedImages && msg.generatedImages.length > 0) {
+        nextMsg.generatedImages = msg.generatedImages.map((img) => ({
           id: img.id,
           mimeType: img.mimeType,
           alt: img.alt,
           aspectRatio: img.aspectRatio,
           ...(canUseIdb ? {} : { dataUrl: img.dataUrl }),
-        })),
-      };
+        }));
+      }
+      if (msg.actions && msg.actions.length > 0) {
+        nextMsg.actions = msg.actions.map((act) => ({
+          id: act.id,
+          kind: act.kind,
+          tier: act.tier,
+          status: act.status === "pending_confirmation" ? "cancelled" : act.status,
+          payload: {},
+          summaryKey: act.summaryKey,
+          summaryVars: act.summaryVars,
+          ...(act.reasonKey ? { reasonKey: act.reasonKey } : {}),
+        }));
+      }
+      return nextMsg;
     }),
   }));
 }
@@ -452,7 +479,7 @@ export function WorkspaceFolderTree({
       <div className="space-y-0.5">
         {filteredNotes.map((note) => {
           const fileName = note.fileName || note.title || "Untitled.md";
-          const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
+          const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions === true);
           const isActive = activeNoteId === note.id;
           const isAttached = attachedFileNames.includes(fileName);
 
@@ -496,7 +523,7 @@ export function WorkspaceFolderTree({
 
   const renderFile = (note: Note, depth: number) => {
     const fileName = note.fileName || note.title || "Untitled.md";
-    const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions !== false);
+    const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions === true);
     const isAttached = attachedFileNames.includes(fileName);
 
     return (
@@ -729,6 +756,15 @@ export default function LunoAiView({
   const { t, language } = useTranslation();
   const lang = (language as "th" | "en") || "th";
   const { settings, updateSetting } = useAppSettings();
+  const lunoAiBridge = useLunoAiBridge({
+    notes,
+    activeNote,
+    openedFolderName,
+    onOpenSettings,
+    onOpenWebTab,
+    onCreateNewNote,
+    onInsertToSelectedNote,
+  });
 
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState<"smart" | "fast" | "creative">("smart");
@@ -859,6 +895,8 @@ export default function LunoAiView({
   });
   const [searchWorkspaceQuery, setSearchWorkspaceQuery] = useState("");
   const [searchHistoryQuery, setSearchHistoryQuery] = useState("");
+  const [clearAllHistoryDialogOpen, setClearAllHistoryDialogOpen] = useState(false);
+  const [sessionToDelete, setSessionToDelete] = useState<{ id: string; title: string } | null>(null);
 
   const QUICK_PREFIXES = useMemo(
     () => [
@@ -1260,7 +1298,8 @@ export default function LunoAiView({
             settings.geminiApiKey,
             finalBlob,
             lang,
-            instruction
+            instruction,
+            settings.aiModel
           );
           const cleanedText = cleanVoiceTranscription(finalText);
 
@@ -1414,7 +1453,8 @@ export default function LunoAiView({
             settings.geminiApiKey,
             currentBlob,
             lang,
-            instruction
+            instruction,
+            settings.aiModel
           );
 
           const cleanedText = cleanVoiceTranscription(text);
@@ -1799,8 +1839,12 @@ export default function LunoAiView({
     }
   };
 
-  const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
+  const requestDeleteSession = (session: ChatSession, e: React.MouseEvent) => {
     e.stopPropagation();
+    setSessionToDelete({ id: session.id, title: session.title || "Luno AI Chat" });
+  };
+
+  const handleDeleteSession = (sessionId: string) => {
     const controller = sessionAbortControllersRef.current.get(sessionId);
     if (controller) {
       controller.abort();
@@ -1857,7 +1901,20 @@ export default function LunoAiView({
     }
   };
 
+  const handleConfirmDeleteSession = () => {
+    if (!sessionToDelete) return;
+    const targetId = sessionToDelete.id;
+    setSessionToDelete(null);
+    handleDeleteSession(targetId);
+  };
+
+  const requestClearAllHistory = () => {
+    if (sessionsRef.current.length === 0) return;
+    setClearAllHistoryDialogOpen(true);
+  };
+
   const handleClearAllHistory = () => {
+    setClearAllHistoryDialogOpen(false);
     sessionAbortControllersRef.current.forEach((controller) => controller.abort());
     sessionAbortControllersRef.current.clear();
     titleAbortControllersRef.current.forEach((controller) => controller.abort());
@@ -1902,7 +1959,7 @@ export default function LunoAiView({
       setIsHistoryRightPanelOpen((prev) => !prev);
     };
     const handleClearHistoryEvent = () => {
-      handleClearAllHistory();
+      requestClearAllHistory();
     };
     window.addEventListener("luno-ai:new-chat", handleNewChatEvent);
     window.addEventListener("luno-ai:toggle-history", handleToggleHistoryEvent);
@@ -1932,7 +1989,7 @@ export default function LunoAiView({
     toast({
       title: t("lunoAi.attachedTitle"),
       description: t("lunoAi.attachedSuccess", {
-        name: getNoteDisplayName(note, settings?.showFileExtensions !== false, fileName),
+        name: getNoteDisplayName(note, settings?.showFileExtensions === true, fileName),
       }),
     });
   };
@@ -2226,7 +2283,25 @@ export default function LunoAiView({
     };
 
     try {
-      const { result, modelUsed, fallbackFrom, fallbackReason } = await executeAiChatHistory(
+      const liveContext = lunoAiBridge.getLiveContextSnapshot();
+      const actionsEnabled = settings.aiAppActionsEnabled !== false;
+      const runtimeContext: AiChatRuntimeContext = {
+        liveContext,
+        actionsEnabled,
+        searchUnlockedNotes: lunoAiBridge.searchUnlockedNotes,
+        customFontNames: lunoAiBridge.getCustomFontNames(),
+        previewProposedActions: actionsEnabled ? lunoAiBridge.classifyProposals : undefined,
+      };
+
+      const {
+        result,
+        modelUsed,
+        fallbackFrom,
+        fallbackReason,
+        downgradedFrom,
+        downgradeReason,
+        proposedActions,
+      } = await executeAiChatHistory(
         settings,
         params.historyForApi,
         params.promptText,
@@ -2263,7 +2338,8 @@ export default function LunoAiView({
               }, 40);
             }
           },
-        }
+        },
+        runtimeContext
       );
 
       if (flushTimer) {
@@ -2272,12 +2348,36 @@ export default function LunoAiView({
       }
       setSessionStreamingId(targetSessionId, runId, null);
 
+      let resolvedActions: ValidatedAiAction[] | undefined;
+      if (actionsEnabled && proposedActions && proposedActions.length > 0) {
+        const classified = lunoAiBridge.classifyProposals(proposedActions);
+        const processed: ValidatedAiAction[] = [];
+        for (const item of classified) {
+          if (item.tier === 0 && item.status === "executed") {
+            const executed = await lunoAiBridge.executeAction(item);
+            processed.push(executed);
+          } else {
+            processed.push(item);
+          }
+        }
+        if (processed.length > 0) {
+          resolvedActions = processed;
+        }
+      }
+
       const isFallback = fallbackFrom === "gemini";
       if (hasInsertedBubble) {
         applySessionMessagesUpdate(targetSessionId, (prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
-              ? { ...m, content: result, modelUsed, isFallback, timestamp: Date.now() }
+              ? {
+                  ...m,
+                  content: result,
+                  modelUsed,
+                  isFallback,
+                  timestamp: Date.now(),
+                  ...(resolvedActions ? { actions: resolvedActions } : {}),
+                }
               : m
           )
         );
@@ -2291,6 +2391,7 @@ export default function LunoAiView({
             timestamp: Date.now(),
             modelUsed,
             isFallback,
+            ...(resolvedActions ? { actions: resolvedActions } : {}),
           },
         ]);
       }
@@ -2304,6 +2405,19 @@ export default function LunoAiView({
               : t("lunoAi.fallbackOfflineDesc", { model: modelUsed }),
         });
       } else {
+        if (downgradedFrom) {
+          const fromModel = formatModelName(downgradedFrom);
+          const toModel = formatModelName(modelUsed);
+          toast({
+            title: t("lunoAi.modelDowngradedTitle"),
+            description:
+              downgradeReason === "unsupported"
+                ? t("lunoAi.modelDowngradedUnavailableDesc", { fromModel, toModel })
+                : downgradeReason === "server"
+                  ? t("lunoAi.modelDowngradedTemporaryDesc", { fromModel, toModel })
+                  : t("lunoAi.modelDowngradedQuotaDesc", { fromModel, toModel }),
+          });
+        }
         params.onComplete?.();
       }
       return { completed: true, result };
@@ -2340,6 +2454,65 @@ export default function LunoAiView({
       if (sessionAbortControllersRef.current.get(targetSessionId) === abortController) {
         sessionAbortControllersRef.current.delete(targetSessionId);
       }
+    }
+  };
+
+  const updateMessageActionState = (msgId: string, updatedAction: ValidatedAiAction) => {
+    const targetSessionId = currentSessionIdRef.current;
+    if (!targetSessionId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.actions
+            ? { ...m, actions: m.actions.map((a) => (a.id === updatedAction.id ? updatedAction : a)) }
+            : m
+        )
+      );
+      return;
+    }
+    applySessionMessagesUpdate(targetSessionId, (prev) =>
+      prev.map((m) =>
+        m.id === msgId && m.actions
+          ? { ...m, actions: m.actions.map((a) => (a.id === updatedAction.id ? updatedAction : a)) }
+          : m
+      )
+    );
+  };
+
+  const handleConfirmAiAction = async (msgId: string, action: ValidatedAiAction) => {
+    const executed = await lunoAiBridge.executeAction(action);
+    updateMessageActionState(msgId, executed);
+    if (executed.status === "executed") {
+      toast({
+        title: t("lunoAi.actionExecutedToastTitle"),
+        description: t("lunoAi.actionExecutedToastDesc", {
+          summary: t(executed.summaryKey, executed.summaryVars),
+        }),
+      });
+    } else if (executed.status === "failed") {
+      toast({
+        title: t("lunoAi.actionFailedToastTitle"),
+        description: t("lunoAi.actionFailedToastDesc"),
+      });
+    }
+  };
+
+  const handleCancelAiAction = (msgId: string, action: ValidatedAiAction) => {
+    updateMessageActionState(msgId, { ...action, status: "cancelled" });
+  };
+
+  const handleUndoAiAction = async (msgId: string, action: ValidatedAiAction) => {
+    const reverted = await lunoAiBridge.undoAction(action);
+    updateMessageActionState(msgId, reverted);
+    if (reverted.status === "undone") {
+      toast({
+        title: t("lunoAi.actionUndoneToastTitle"),
+        description: t("lunoAi.actionUndoneToastDesc"),
+      });
+    } else {
+      toast({
+        title: t("lunoAi.actionFailedToastTitle"),
+        description: t("lunoAi.actionFailedToastDesc"),
+      });
     }
   };
 
@@ -3009,8 +3182,7 @@ export default function LunoAiView({
                             size="icon"
                             aria-label={t("lunoAi.deleteChat")}
                             onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteSession(session.id, e);
+                              requestDeleteSession(session, e);
                             }}
                             className="h-5 w-5 shrink-0 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3"
                           >
@@ -3129,7 +3301,7 @@ export default function LunoAiView({
                   {attachedFiles.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 px-0.5">
                       {attachedFiles.map((file, idx) => {
-                        const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions !== false);
+                        const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions === true);
                         return (
                         <Tooltip key={idx}>
                           <TooltipTrigger asChild>
@@ -3496,7 +3668,7 @@ export default function LunoAiView({
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-foreground font-medium text-xs shadow-sm"
                               >
                                 <AttachedFileChipIcon fileName={name} notes={notes} />
-                                <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{formatDisplayFileName(name, settings?.showFileExtensions !== false)}</span>
+                                <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{formatDisplayFileName(name, settings?.showFileExtensions === true)}</span>
                               </div>
                             ))}
                           </div>
@@ -3667,12 +3839,27 @@ export default function LunoAiView({
                           />
                         )}
 
+                        {msg.id !== streamingAssistantId && msg.actions && msg.actions.length > 0 && (
+                          <div className="space-y-2 pt-1" data-luno-ai-actions-list="true">
+                            {msg.actions.map((actionItem) => (
+                              <LunoAiActionCard
+                                key={actionItem.id}
+                                action={actionItem}
+                                isSidebar={isSidebar}
+                                onConfirm={(act) => handleConfirmAiAction(msg.id, act)}
+                                onCancel={(act) => handleCancelAiAction(msg.id, act)}
+                                onUndo={(act) => handleUndoAiAction(msg.id, act)}
+                              />
+                            ))}
+                          </div>
+                        )}
+
                         {/* Action Toolbar under AI Output (Icon-only with Tooltips) */}
                         {msg.id !== streamingAssistantId && (
                         <div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground flex-wrap">
                           <span className="text-[10.5px] text-muted-foreground/85 mr-1">
                             {msg.modelUsed
-                              ? `Model: ${msg.isImageGeneration ? formatModelName(msg.modelUsed) : msg.modelUsed}${msg.isFallback ? ` · ${t("lunoAi.fallbackBadge")}` : ""}`
+                              ? `Model: ${formatModelName(msg.modelUsed)}${msg.isFallback ? ` · ${t("lunoAi.fallbackBadge")}` : ""}`
                               : "Luno AI"}
                           </span>
 
@@ -3882,7 +4069,7 @@ export default function LunoAiView({
               {attachedFiles.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 px-0.5">
                   {attachedFiles.map((file, idx) => {
-                    const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions !== false);
+                    const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions === true);
                     return (
                     <Tooltip key={idx}>
                       <TooltipTrigger asChild>
@@ -4347,7 +4534,7 @@ export default function LunoAiView({
                       <button
                         type="button"
                         aria-label={t("lunoAi.clearAll")}
-                        onClick={handleClearAllHistory}
+                        onClick={requestClearAllHistory}
                         className="h-7 w-7 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -4476,8 +4663,7 @@ export default function LunoAiView({
                                 size="icon"
                                 aria-label={t("lunoAi.deleteChat")}
                                 onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteSession(session.id, e);
+                                  requestDeleteSession(session, e);
                                 }}
                                 className="h-6 w-6 shrink-0 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3.5"
                               >
@@ -4639,6 +4825,50 @@ export default function LunoAiView({
       </MediaLightbox>
 
       <MarkdownFloatingTooltip tooltip={markdownTooltip} />
+
+      {/* Confirmation Dialog: Clear All Chat History */}
+      <AlertDialog open={clearAllHistoryDialogOpen} onOpenChange={setClearAllHistoryDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("lunoAi.clearAllConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("lunoAi.clearAllConfirmDesc", { count: sessions.length })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleClearAllHistory}
+            >
+              {t("lunoAi.clearAll")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirmation Dialog: Delete Single Chat Session */}
+      <AlertDialog open={Boolean(sessionToDelete)} onOpenChange={(open) => !open && setSessionToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("lunoAi.deleteChatConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("lunoAi.deleteChatConfirmDesc", { title: sessionToDelete?.title || "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setSessionToDelete(null)}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleConfirmDeleteSession}
+            >
+              {t("lunoAi.deleteChat")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

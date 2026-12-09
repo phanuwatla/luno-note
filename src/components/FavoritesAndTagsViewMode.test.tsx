@@ -54,7 +54,7 @@ describe("FavoritesTabView & TagsTabView viewMode toggle", () => {
 
     // Default is list view: table should be present
     expect(container.querySelector(".rounded-2xl.border.border-border\\/60")).not.toBeNull();
-    expect(screen.getByText("Alpha Note.md")).toBeInTheDocument();
+    expect(screen.getByText("Alpha Note")).toBeInTheDocument();
     expect(screen.getByText("Projects")).toBeInTheDocument();
 
     // Toggle button should be present
@@ -91,7 +91,7 @@ describe("FavoritesTabView & TagsTabView viewMode toggle", () => {
 
     // Default is list view: table should be present
     expect(container.querySelector(".rounded-2xl.border.border-border\\/60")).not.toBeNull();
-    expect(screen.getByText("Alpha Note.md")).toBeInTheDocument();
+    expect(screen.getByText("Alpha Note")).toBeInTheDocument();
     expect(screen.getByText("Projects")).toBeInTheDocument();
 
     // Toggle button should be present

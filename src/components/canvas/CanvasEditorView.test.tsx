@@ -237,7 +237,7 @@ describe("CanvasEditorView Component", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText("part1_1.jpg")).toBeInTheDocument();
+      expect(screen.getByText("part1_1")).toBeInTheDocument();
       const img = view.container.querySelector('img[alt="PSYC-Explore/Chapter 1/part1_1.jpg"]') as HTMLImageElement | null;
       expect(img).toBeTruthy();
       expect(img?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
@@ -356,12 +356,12 @@ describe("CanvasEditorView Component", () => {
 
     await waitFor(() => {
       // Floating filename labels render cleanly above cards
-      expect(screen.getByText("podcast.mp3")).toBeInTheDocument();
+      expect(screen.getByText("podcast")).toBeInTheDocument();
       // Audio & Video players mounted
       expect(view.container.querySelector('[data-audio-player="true"]')).toBeTruthy();
       expect(view.container.querySelector("video")).toBeTruthy();
       // PDF preview / metadata fallback shown cleanly
-      expect(screen.getAllByText("handbook.pdf").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText("handbook").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("PDF Document")).toBeInTheDocument();
       // HTML live preview iframe mounted
       const iframe = view.container.querySelector("iframe") as HTMLIFrameElement | null;
@@ -372,7 +372,7 @@ describe("CanvasEditorView Component", () => {
       // Nested canvas preview renders miniature SVG nodes
       expect(screen.getByText("Sub Node")).toBeInTheDocument();
       // Binary file & locked note rendered cleanly
-      expect(screen.getByText("backup.zip")).toBeInTheDocument();
+      expect(screen.getByText("backup")).toBeInTheDocument();
       expect(screen.getByText("ZIP Archive")).toBeInTheDocument();
       expect(screen.getByText(/4\.0 KB/)).toBeInTheDocument();
       expect(screen.getByText("secret")).toBeInTheDocument();
@@ -1102,7 +1102,7 @@ describe("CanvasEditorView Component", () => {
     });
     expect(onContentChange).toHaveBeenCalledTimes(1);
 
-    // 4. Wheel zoom & horizontal swipe pan coalesce cleanly into GPU transform
+    // 4. Wheel vertical/horizontal pan coalesce cleanly into GPU transform
     const beforeWheelTransform = worldLayer.style.transform;
     fireEvent.wheel(viewportEl, { deltaY: -120, clientX: 400, clientY: 300 });
     await waitFor(() => {
@@ -1762,7 +1762,7 @@ describe("CanvasEditorView Component", () => {
 
       // Open sidebar again after another manual zoom -> narrows to 800 -> must auto-fit back to 0.44
       const viewport = view.container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
-      fireEvent.wheel(viewport, { deltaY: -300, clientX: 400, clientY: 300 });
+      fireEvent.wheel(viewport, { deltaY: -300, ctrlKey: true, clientX: 400, clientY: 300 });
       mockWidth = 800;
       view.rerender(
         <AppSettingsProvider>
@@ -2448,6 +2448,17 @@ describe("CanvasEditorView Component", () => {
     expect(viewport.style.cursor).toContain("crosshair");
   });
 
+  it("shows a distinct group placement cursor when the Group tool is active", () => {
+    renderCanvas(makeCanvasNote("", "canvas-group-cursor"));
+    const viewport = document.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add Group|เพิ่มกลุ่ม/ }));
+    expect(viewport.className).toContain("cursor-crosshair");
+    expect(viewport.style.cursor).toContain("data:image/svg+xml");
+    expect(viewport.style.cursor).toContain("crosshair");
+  });
+
   it("defaults text and shape cards to Center Middle alignment and lets user change horizontal & vertical alignment", async () => {
     const board = JSON.stringify({
       nodes: [
@@ -2702,5 +2713,100 @@ describe("CanvasEditorView Component", () => {
 
     // Card should remain in preview mode (no textarea edit mode opened)
     expect(container.querySelector('[data-canvas-node-id="task-card-1"] textarea')).toBeNull();
+  });
+
+  it("pans vertically on wheel scroll, horizontally on Shift+Wheel, 2D on trackpad scroll, and zooms on Ctrl/Meta+Wheel", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        {
+          id: "wheel-card-1",
+          type: "text",
+          x: 100,
+          y: 100,
+          width: 240,
+          height: 140,
+          text: "Wheel pan test",
+        },
+      ],
+      edges: [],
+    });
+
+    const { container } = renderCanvas(makeCanvasNote(board, "canvas-wheel-pan-zoom"));
+    const viewportEl = container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    const cardEl = container.querySelector('[data-canvas-node-id="wheel-card-1"]') as HTMLElement;
+    const worldLayer = cardEl.parentElement?.parentElement as HTMLElement;
+
+    const parseTransform = (transform: string) => {
+      const match = transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px,\s*0(?:px)?\)\s*scale\(([-\d.]+)\)/);
+      expect(match).not.toBeNull();
+      return {
+        x: Number(match![1]),
+        y: Number(match![2]),
+        zoom: Number(match![3]),
+      };
+    };
+
+    await waitFor(() => {
+      expect(worldLayer.style.transform).toContain("translate3d(");
+    });
+    const initial = parseTransform(worldLayer.style.transform);
+
+    // 1. Plain vertical scroll pans up/down without changing zoom
+    fireEvent.wheel(viewportEl, { deltaX: 0, deltaY: 120, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.x).toBeCloseTo(initial.x, 2);
+      expect(next.y).toBeCloseTo(initial.y - 120, 2);
+      expect(next.zoom).toBeCloseTo(initial.zoom, 4);
+    });
+
+    const afterVertical = parseTransform(worldLayer.style.transform);
+
+    // 2. 2D trackpad scroll pans both X and Y without changing zoom
+    fireEvent.wheel(viewportEl, { deltaX: 45, deltaY: -30, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.x).toBeCloseTo(afterVertical.x - 45, 2);
+      expect(next.y).toBeCloseTo(afterVertical.y + 30, 2);
+      expect(next.zoom).toBeCloseTo(afterVertical.zoom, 4);
+    });
+
+    const afterTrackpad = parseTransform(worldLayer.style.transform);
+
+    // 3. Shift + Wheel pans horizontally (Windows deltaY and macOS pre-swapped deltaX)
+    fireEvent.wheel(viewportEl, { deltaX: 0, deltaY: 100, shiftKey: true, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.x).toBeCloseTo(afterTrackpad.x - 100, 2);
+      expect(next.y).toBeCloseTo(afterTrackpad.y, 2);
+      expect(next.zoom).toBeCloseTo(afterTrackpad.zoom, 4);
+    });
+
+    const afterShiftWin = parseTransform(worldLayer.style.transform);
+    fireEvent.wheel(viewportEl, { deltaX: -60, deltaY: 0, shiftKey: true, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.x).toBeCloseTo(afterShiftWin.x + 60, 2);
+      expect(next.y).toBeCloseTo(afterShiftWin.y, 2);
+      expect(next.zoom).toBeCloseTo(afterShiftWin.zoom, 4);
+    });
+
+    const beforeZoom = parseTransform(worldLayer.style.transform);
+
+    // 4. Ctrl + Wheel zooms in
+    fireEvent.wheel(viewportEl, { deltaY: -120, ctrlKey: true, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.zoom).toBeGreaterThan(beforeZoom.zoom);
+    });
+
+    const afterCtrlZoom = parseTransform(worldLayer.style.transform);
+
+    // 5. Meta (Cmd) + Wheel zooms out
+    fireEvent.wheel(viewportEl, { deltaY: 120, metaKey: true, clientX: 400, clientY: 300 });
+    await waitFor(() => {
+      const next = parseTransform(worldLayer.style.transform);
+      expect(next.zoom).toBeLessThan(afterCtrlZoom.zoom);
+    });
   });
 });

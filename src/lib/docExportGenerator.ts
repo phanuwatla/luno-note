@@ -392,10 +392,13 @@ export function generateDocHtml(options: GenerateDocHtmlOptions): string {
 
     /* Highlights */
     mark, .luno-highlight {
-      background-color: #fef08a !important;
       color: #0f172a;
       padding: 1pt 3pt;
       border-radius: 3pt;
+    }
+    mark:not([data-color]):not([style*="background"]),
+    .luno-highlight:not([data-color]):not([style*="background"]) {
+      background-color: #fef08a !important;
     }
 
     /* Inline Code */

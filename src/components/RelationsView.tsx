@@ -962,7 +962,7 @@ export function RelationsView({
           const maxLabelWidthWorld = maxLabelWidthScreen / k;
           const displayLabel =
             node.nodeType && node.nodeType !== "note"
-              ? formatDisplayFileName(node.label, settings?.showFileExtensions !== false)
+              ? formatDisplayFileName(node.label, settings?.showFileExtensions === true)
               : node.label;
           const lines = wrapNodeText(ctx, displayLabel, maxLabelWidthWorld, 2);
           const lineHeightWorld = worldFontSize * 1.24;

@@ -36,6 +36,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CanvasCardZoomButton } from "./CanvasCardZoomButton";
 import { formatDisplayFileName, formatFileSize, getFileCategory, getFileFormatLabel } from "@/lib/fileIconUtils";
 import { getNotePreviewSnippet } from "@/lib/snippetUtils";
+import { isEncryptedNote } from "@/lib/noteCrypto";
 import { getToolbarIcon } from "@/lib/iconPacks";
 import { FONT_FAMILY_CSS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -332,7 +333,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
   }, [resolveAssetDataUrl]);
 
   const isLockedMatchedNote = Boolean(
-    matchedNote && matchedNote.isLocked && !matchedNote.isDecrypted
+    matchedNote && ((matchedNote.isLocked && !matchedNote.isDecrypted) || isEncryptedNote(matchedNote.content))
   );
 
   const matchedNoteRef = useRef(matchedNote);
@@ -508,7 +509,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
         (node as CanvasFileNode).file
       : "";
 
-  const showFileExtensions = settings?.showFileExtensions !== false;
+  const showFileExtensions = settings?.showFileExtensions === true;
   const fileCardDisplayName =
     node.type === "file"
       ? resolvedKind === "markdown"
@@ -1087,7 +1088,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
 
           {/* Edge-to-edge clipped body inside card frame */}
           <div className={`relative flex h-full w-full flex-col overflow-hidden ${shapeRadiusClass}`}>
-            {isLockedMatchedNote ? (
+            {isLockedMatchedNote || isEncryptedNote(hydratedTextContent) ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-muted-foreground">
                 <LockIcon className="h-6 w-6 opacity-75" />
                 <span className="text-xs font-medium text-foreground">{t("canvas.lockedFilePreview")}</span>

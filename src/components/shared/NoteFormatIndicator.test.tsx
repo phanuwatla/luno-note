@@ -41,31 +41,50 @@ describe("NoteFormatIndicator", () => {
       ).toBe("canvas");
     });
 
-    it("identifies markdown notes while excluding explicit non-markdown files", () => {
+    it("identifies markdown notes while respecting explicit non-markdown extensions", () => {
       expect(getNoteFormatIndicatorKind({ fileName: "notes.md" })).toBe("markdown");
       expect(getNoteFormatIndicatorKind({ fileName: "README.markdown" })).toBe("markdown");
       expect(getNoteFormatIndicatorKind({ fileName: "Note v1.2", contentFormat: "markdown" })).toBe("markdown");
-      expect(getNoteFormatIndicatorKind({ fileName: "plain.txt", contentFormat: "markdown" })).toBeNull();
+      expect(getNoteFormatIndicatorKind({ fileName: "plain.txt", contentFormat: "markdown" })).toBe("txt");
     });
 
-    it("returns null for txt, html, image, binary, and web-viewer items", () => {
-      expect(getNoteFormatIndicatorKind({ fileName: "plain.txt", contentFormat: "plain" })).toBeNull();
-      expect(getNoteFormatIndicatorKind({ fileName: "index.html", contentFormat: "html" })).toBeNull();
-      expect(getNoteFormatIndicatorKind({ fileName: "photo.png", fileType: "image" })).toBeNull();
-      expect(getNoteFormatIndicatorKind({ fileName: "manual.pdf", fileType: "binary" })).toBeNull();
+    it("identifies all other file types by extension, special filename, contentFormat, or fileType", () => {
+      expect(getNoteFormatIndicatorKind({ fileName: "plain.txt", contentFormat: "plain" })).toBe("txt");
+      expect(getNoteFormatIndicatorKind({ fileName: "index.html", contentFormat: "html" })).toBe("html");
+      expect(getNoteFormatIndicatorKind({ fileName: "styles.css", contentFormat: "css" })).toBe("css");
+      expect(getNoteFormatIndicatorKind({ fileName: "app.tsx" })).toBe("tsx");
+      expect(getNoteFormatIndicatorKind({ fileName: "photo.png", fileType: "image" })).toBe("png");
+      expect(getNoteFormatIndicatorKind({ fileName: "manual.pdf", fileType: "binary" })).toBe("pdf");
+      expect(getNoteFormatIndicatorKind({ fileName: "archive.7z", fileType: "binary" })).toBe("7z");
+      expect(getNoteFormatIndicatorKind({ fileName: "clip.mp4", fileType: "video" })).toBe("mp4");
+      expect(getNoteFormatIndicatorKind({ fileName: "song.mp3", fileType: "audio" })).toBe("mp3");
+      expect(getNoteFormatIndicatorKind({ fileName: "report.docx", fileType: "binary" })).toBe("docx");
+      expect(getNoteFormatIndicatorKind({ fileName: "data.csv" })).toBe("csv");
+      expect(getNoteFormatIndicatorKind({ fileName: "Dockerfile" })).toBe("docker");
+      expect(getNoteFormatIndicatorKind({ fileName: ".env" })).toBe("env");
+      expect(getNoteFormatIndicatorKind({ fileName: "image-without-ext", fileType: "image" })).toBe("img");
+      expect(getNoteFormatIndicatorKind({ fileName: "blob", fileType: "binary" })).toBe("bin");
+      expect(getNoteFormatIndicatorKind({ fileName: "LICENSE" })).toBe("file");
+    });
+
+    it("returns null for virtual/system tabs and null notes", () => {
       expect(getNoteFormatIndicatorKind({ fileName: "docs", fileType: "web-viewer" })).toBeNull();
+      expect(getNoteFormatIndicatorKind({ fileName: "Settings", fileType: "settings" })).toBeNull();
+      expect(getNoteFormatIndicatorKind({ fileName: "Home", fileType: "home" })).toBeNull();
       expect(getNoteFormatIndicatorKind(null)).toBeNull();
     });
   });
 
   describe("component rendering", () => {
-    it("renders compact Canvas and Markdown indicators with localized labels and active styling", () => {
+    it("renders compact indicators for Canvas, Markdown, and other file types with active styling", () => {
       const { rerender } = render(
         <AppSettingsProvider>
           <TooltipProvider>
             <NoteFormatIndicator note={{ fileName: "roadmap.canvas", contentFormat: "canvas" }} />
             <NoteFormatIndicator note={{ fileName: "spec.md", contentFormat: "markdown" }} active />
             <NoteFormatIndicator note={{ fileName: "plain.txt", contentFormat: "plain" }} />
+            <NoteFormatIndicator note={{ fileName: "manual.pdf", fileType: "binary" }} />
+            <NoteFormatIndicator note={{ fileName: "data.csv" }} />
           </TooltipProvider>
         </AppSettingsProvider>
       );
@@ -80,6 +99,18 @@ describe("NoteFormatIndicator", () => {
       expect(mdBadge).toHaveTextContent("M");
       expect(mdBadge.className).toContain("text-primary");
 
+      const txtBadge = screen.getByLabelText("Plain Text");
+      expect(txtBadge).toHaveAttribute("data-format-indicator", "txt");
+      expect(txtBadge).toHaveTextContent("txt");
+
+      const pdfBadge = screen.getByLabelText("PDF Document");
+      expect(pdfBadge).toHaveAttribute("data-format-indicator", "pdf");
+      expect(pdfBadge).toHaveTextContent("pdf");
+
+      const csvBadge = screen.getByLabelText("CSV");
+      expect(csvBadge).toHaveAttribute("data-format-indicator", "csv");
+      expect(csvBadge).toHaveTextContent("csv");
+
       window.localStorage.setItem("notes-app-settings", JSON.stringify({ language: "th" }));
       rerender(
         <AppSettingsProvider>
@@ -89,6 +120,29 @@ describe("NoteFormatIndicator", () => {
         </AppSettingsProvider>
       );
       expect(screen.getByLabelText(/Canvas|แคนวาส/)).toHaveAttribute("data-format-indicator", "canvas");
+    });
+
+    it("hides indicators when showFileTypeBadges is false unless alwaysShow is true", () => {
+      window.localStorage.setItem("notes-app-settings", JSON.stringify({ showFileTypeBadges: false }));
+      render(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <NoteFormatIndicator note={{ fileName: "roadmap.canvas", contentFormat: "canvas" }} showTooltip={false} />
+            <NoteFormatIndicator note={{ fileName: "spec.md", contentFormat: "markdown" }} showTooltip={false} />
+            <NoteFormatIndicator note={{ fileName: "manual.pdf", fileType: "binary" }} showTooltip={false} />
+            <NoteFormatIndicator
+              note={{ fileName: "always.txt", contentFormat: "plain" }}
+              showTooltip={false}
+              alwaysShow
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      expect(screen.queryByLabelText("Canvas")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Markdown")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("PDF Document")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Plain Text")).toHaveAttribute("data-format-indicator", "txt");
     });
 
     it("renders safely outside providers when showTooltip is false", () => {
@@ -103,12 +157,13 @@ describe("NoteFormatIndicator", () => {
   });
 
   describe("integration across Sidebar, Breadcrumb, and LunoAiView", () => {
-    it("renders both Canvas and Markdown indicators in Sidebar even when extensions are hidden", () => {
+    it("renders indicators for all file types in Sidebar even when extensions are hidden", () => {
       window.localStorage.setItem("notes-app-settings", JSON.stringify({ showFileExtensions: false }));
       const notes: Note[] = [
         makeNote({ id: "md-1", fileName: "architecture.md", title: "architecture", contentFormat: "markdown" }),
         makeNote({ id: "cv-1", fileName: "system-map.canvas", title: "system-map", contentFormat: "canvas" }),
         makeNote({ id: "tx-1", fileName: "scratch.txt", title: "scratch", contentFormat: "plain" }),
+        makeNote({ id: "pdf-1", fileName: "guide.pdf", title: "guide", fileType: "binary" }),
       ];
 
       render(
@@ -130,7 +185,35 @@ describe("NoteFormatIndicator", () => {
       expect(canvasBadge).toHaveTextContent("canvas");
       expect(canvasBadge.className).toContain("text-primary");
       expect(screen.getByLabelText("Markdown")).toHaveAttribute("data-format-indicator", "markdown");
-      expect(screen.getAllByText(/^(canvas|M)$/)).toHaveLength(2);
+      expect(screen.getByLabelText("Plain Text")).toHaveAttribute("data-format-indicator", "txt");
+      expect(screen.getByLabelText("PDF Document")).toHaveAttribute("data-format-indicator", "pdf");
+    });
+
+    it("hides all indicators in Sidebar when showFileTypeBadges is disabled", () => {
+      window.localStorage.setItem("notes-app-settings", JSON.stringify({ showFileTypeBadges: false }));
+      const notes: Note[] = [
+        makeNote({ id: "md-1", fileName: "architecture.md", title: "architecture", contentFormat: "markdown" }),
+        makeNote({ id: "cv-1", fileName: "system-map.canvas", title: "system-map", contentFormat: "canvas" }),
+        makeNote({ id: "tx-1", fileName: "scratch.txt", title: "scratch", contentFormat: "plain" }),
+      ];
+
+      render(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <Sidebar
+              notes={notes}
+              activeNoteId="cv-1"
+              openedFolderName="Workspace"
+              onSelect={vi.fn()}
+              onCreate={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      expect(screen.queryByLabelText("Canvas")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Markdown")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Plain Text")).not.toBeInTheDocument();
     });
 
     it("renders Canvas and Markdown indicators inside Breadcrumb folder dropdown tree", async () => {
