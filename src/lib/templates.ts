@@ -3395,7 +3395,7 @@ export function getNoteTemplateContent(
     if (isTh) {
       rawMarkdown = (
         `# บันทึกประจำวัน - ${dateStr}\n` +
-        `> 💡 <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 15px; font-style: italic;">"การเริ่มต้นวันด้วยความชัดเจนในเป้าหมาย ดีกว่าการรีบเร่งลงมือทำโดยไร้ทิศทาง"</span> — **Daily Mindset**\n\n` +
+        `> 💡 <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 15px; font-style: italic;">"การเริ่มต้นวันด้วยความชัดเจนในเป้าหมาย ดีกว่าการรีบเร่งลงมือทำโดยไร้ทิศทาง"</span> - **Daily Mindset**\n\n` +
         `## 🎯 3 อันดับสิ่งสำคัญที่สุดวันนี้\n` +
         `1. <span style="color: #6366f1; font-weight: 700;">[P1]</span> **ตรวจสอบโค้ด Core Architecture:** อนุมัติ Pull Request สำหรับระบบแคชเอกสาร\n` +
         `2. <span style="color: #6366f1; font-weight: 700;">[P2]</span> **ออกแบบ Schema ฐานข้อมูล:** สรุปโครงสร้างตารางและดัชนีสำหรับระบบค้นหา\n` +
@@ -3419,7 +3419,7 @@ export function getNoteTemplateContent(
     } else {
       rawMarkdown = (
         `# Daily Journal - ${dateStr}\n` +
-        `> 💡 <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 15px; font-style: italic;">"Clarity of purpose at dawn prevents regret at twilight. Focus on the essential few."</span> — **Daily Mindset**\n\n` +
+        `> 💡 <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 15px; font-style: italic;">"Clarity of purpose at dawn prevents regret at twilight. Focus on the essential few."</span> - **Daily Mindset**\n\n` +
         `## 🎯 Top 3 Priorities for Today\n` +
         `1. <span style="color: #6366f1; font-weight: 700;">[P1]</span> **Core Architecture Review:** Review and approve the document caching refactor PR\n` +
         `2. <span style="color: #6366f1; font-weight: 700;">[P2]</span> **Schema Design:** Finalize table definitions and vector index layout for search\n` +
@@ -3753,7 +3753,7 @@ export function getNoteTemplateContent(
     if (isTh) {
       rawMarkdown = (
         `# สรุปหนังสือ: Atomic Habits (เพราะชีวิตดีได้กว่าที่เป็น)\n` +
-        `> 📖 **แก่นสำคัญ & คำคมประจำเล่ม:** <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-style: italic;">"คุณไม่ได้ก้าวหน้าไปตามระดับของเป้าหมายที่คุณตั้งไว้ แต่คุณตกลงมาอยู่ที่ระดับของระบบที่คุณสร้างขึ้นมาต่างหาก"</span> — **James Clear**\n\n` +
+        `> 📖 **แก่นสำคัญ & คำคมประจำเล่ม:** <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-style: italic;">"คุณไม่ได้ก้าวหน้าไปตามระดับของเป้าหมายที่คุณตั้งไว้ แต่คุณตกลงมาอยู่ที่ระดับของระบบที่คุณสร้างขึ้นมาต่างหาก"</span> - **James Clear**\n\n` +
         `## 📚 ข้อมูลหนังสือ\n` +
         `| ข้อมูล | รายละเอียด |\n` +
         `| :--- | :--- |\n` +
@@ -3783,7 +3783,7 @@ export function getNoteTemplateContent(
     } else {
       rawMarkdown = (
         `# Book Notes: Atomic Habits by James Clear\n` +
-        `> 📖 **Favorite Quotes & Core Thesis:** <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-style: italic;">"You do not rise to the level of your goals. You fall to the level of your systems."</span> — **James Clear**\n\n` +
+        `> 📖 **Favorite Quotes & Core Thesis:** <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-style: italic;">"You do not rise to the level of your goals. You fall to the level of your systems."</span> - **James Clear**\n\n` +
         `## 📚 Book Metadata\n` +
         `| Attribute | Details |\n` +
         `| :--- | :--- |\n` +
@@ -3937,7 +3937,7 @@ export function getNoteTemplateContent(
     } else {
       rawMarkdown = (
         `# Content & Video Script Planner\n` +
-        `> 🪝 **The Hook (0:00 - 0:05):** "Why does code written six months ago feel like deciphering an ancient foreign dialect—even when you wrote every single line yourself?"\n\n` +
+        `> 🪝 **The Hook (0:00 - 0:05):** "Why does code written six months ago feel like deciphering an ancient foreign dialect, even when you wrote every single line yourself?"\n\n` +
         `## 📋 Content Metadata\n` +
         `| Attribute | Value |\n` +
         `| :--- | :--- |\n` +
@@ -3985,7 +3985,7 @@ export function getNoteTemplateContent(
     if (isTh) {
       rawMarkdown = (
         `# เอกสารข้อกำหนด API\n` +
-        `> 🌐 <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-weight: 700; color: #10b981;">POST /api/v1/notes</span> — สร้างเอกสารหรือโน้ตใหม่ในคลังข้อมูล พร้อมรองรับการเข้ารหัสข้อมูลและการกำหนดแท็ก\n\n` +
+        `> 🌐 <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-weight: 700; color: #10b981;">POST /api/v1/notes</span>: สร้างเอกสารหรือโน้ตใหม่ในคลังข้อมูล พร้อมรองรับการเข้ารหัสข้อมูลและการกำหนดแท็ก\n\n` +
         `## 📋 ข้อมูลทั่วไปของ Endpoint\n` +
         `| คุณสมบัติ | ค่าที่กำหนด |\n` +
         `| :--- | :--- |\n` +
@@ -4053,7 +4053,7 @@ export function getNoteTemplateContent(
     } else {
       rawMarkdown = (
         `# API Endpoint Specification\n` +
-        `> 🌐 <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-weight: 700; color: #10b981;">POST /api/v1/notes</span> — Create a new note or document with encrypted payload support, workspace tags, and custom icon metadata.\n\n` +
+        `> 🌐 <span style="font-family: 'JetBrains Mono', Consolas, monospace; font-weight: 700; color: #10b981;">POST /api/v1/notes</span>: Create a new note or document with encrypted payload support, workspace tags, and custom icon metadata.\n\n` +
         `## 📋 Endpoint Overview\n` +
         `| Attribute | Value |\n` +
         `| :--- | :--- |\n` +

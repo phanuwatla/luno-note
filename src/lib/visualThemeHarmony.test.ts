@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { THEME_COLOR_RULES } from "virtual:luno-theme-color-rules";
+import SettingsTabView from "@/components/SettingsTabView";
 import {
   APP_THEMES,
   APPEARANCE_STYLE_OPTIONS,
@@ -13,14 +14,18 @@ import {
   type AppTheme,
 } from "@/hooks/useAppSettings";
 import {
+  NEUTRAL_THEMES_WITHOUT_TONE,
   THEME_HARMONY_STYLE_ELEMENT_ID,
   TRICOLOR_THEME_PRESETS,
   VISUAL_THEME_HARMONY_PROFILES,
   applyVisualThemeAccentHarmony,
   buildVisualThemeHarmonyCss,
+  buildVisualThemeToneHarmonyCss,
   clearVisualThemeAccentHarmony,
   isVisualThemeDefaultAccent,
   resolveTriColorSet,
+  resolveVisualThemeToneTarget,
+  supportsVisualThemeTone,
   type TriColorThemeId,
 } from "./visualThemeHarmony";
 import { hslToRgb, hexToRgb, rgbToHsl } from "./colorUtils";
@@ -76,6 +81,7 @@ describe("Visual Theme Accent Harmonization", () => {
     clearCustomTextColorCssVars();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-app-style");
+    document.documentElement.removeAttribute("data-app-style-tone");
     document.documentElement.removeAttribute("data-app-theme");
   });
 
@@ -258,7 +264,7 @@ describe("Visual Theme Accent Harmonization", () => {
     expect(css).not.toContain("url(");
   });
 
-  it("integrates seamlessly with AppSettingsProvider, live custom picker dragging, and custom text colors", () => {
+  it("follows accent color by default after selecting a visual theme, and supports locking default or explicit/custom sub-tones independently", () => {
     let ctx!: ReturnType<typeof useAppSettings>;
     function Probe() {
       ctx = useAppSettings();
@@ -267,18 +273,20 @@ describe("Visual Theme Accent Harmonization", () => {
 
     render(createElement(AppSettingsProvider, null, createElement(Probe)));
 
-    // Default initial state (`default` + `emerald` recommended) => zero harmony overrides
+    // 1. Default initial state => appearanceStyleTone is "match-accent", zero harmony overrides on recommended accent
+    expect(ctx.settings.appearanceStyleTone).toBe("match-accent");
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
 
-    // Selecting a Visual Theme applies its recommendedTheme => still zero harmony overrides
+    // 2. Selecting a Visual Theme sets appearanceStyleTone="match-accent" with recommended accent => zero overrides
     act(() => {
       ctx.applyAppearanceStyle("honeyglass");
     });
     expect(ctx.settings.appearanceStyle).toBe("honeyglass");
+    expect(ctx.settings.appearanceStyleTone).toBe("match-accent");
     expect(ctx.settings.theme).toBe("amber");
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
 
-    // Selecting another preset accent injects harmonized CSS
+    // 3. Selecting an Accent Color after choosing a Visual Theme makes Theme Tone follow that Accent automatically!
     act(() => {
       ctx.updateSetting("theme", "emerald");
     });
@@ -287,7 +295,7 @@ describe("Visual Theme Accent Harmonization", () => {
     expect(styleEl?.textContent).toContain(":root[data-app-style='honeyglass']");
     expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("emerald");
 
-    // Live dragging custom color updates harmony synchronously without needing commit
+    // Live dragging Custom Accent Color while in "match-accent" updates theme tone in real time
     act(() => {
       applyCustomAccentCssVars("#7c3aed", "dark");
     });
@@ -296,21 +304,174 @@ describe("Visual Theme Accent Harmonization", () => {
       ":root[data-app-style='honeyglass']"
     );
 
-    // Restoring the theme's default accent removes harmony overrides cleanly
+    // 4. Explicitly locking tone to "default" restores 100% original theme background even with a different Accent Color!
     act(() => {
-      ctx.updateSetting("theme", "amber");
+      ctx.updateSetting("appearanceStyleTone", "default");
+    });
+    expect(ctx.settings.theme).toBe("emerald");
+    expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBeNull();
+
+    // Changing Accent Color or dragging Custom Accent Color while locked to "default" keeps theme background untouched
+    act(() => {
+      ctx.updateSetting("theme", "blue");
+      applyCustomAccentCssVars("#e11d48", "dark");
     });
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
     expect(document.documentElement.getAttribute("data-theme-harmony")).toBeNull();
 
-    // Custom interface text color remains inline and does not collide with theme harmony
+    // 5. Choosing an explicit sub-tone ("rose") applies rose surface independently from active Accent Color
     act(() => {
-      ctx.updateSetting("theme", "rose");
+      ctx.updateSetting("appearanceStyleTone", "rose");
+    });
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("rose");
+    act(() => {
+      ctx.updateSetting("theme", "teal");
+    });
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("rose");
+
+    // 6. Switching Visual Theme via applyAppearanceStyle resets tone cleanly to "match-accent"
+    act(() => {
+      ctx.applyAppearanceStyle("mecha");
+    });
+    expect(ctx.settings.appearanceStyle).toBe("mecha");
+    expect(ctx.settings.appearanceStyleTone).toBe("match-accent");
+    expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
+
+    // Choosing an Accent right after switching to mecha updates mecha's tri-color tone automatically
+    act(() => {
+      ctx.updateSetting("theme", "violet");
+    });
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("violet");
+
+    // 7. Custom interface text color remains inline and does not collide with theme tone harmony
+    act(() => {
       ctx.updateSetting("customInterfaceTextColor", "#1e3a8a");
     });
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).not.toBeNull();
     expect(document.documentElement.getAttribute("data-custom-interface-text")).toBe("#1e3a8a");
     expect(document.documentElement.style.getPropertyValue("--foreground")).not.toBe("");
+  });
+
+  it("resolves theme tone targets accurately across default, match-accent, and preset modes", () => {
+    expect(resolveVisualThemeToneTarget("mecha", "default", "rose")).toEqual({ toneTheme: null });
+    expect(buildVisualThemeToneHarmonyCss("mecha", "default", "rose")).toBe("");
+
+    expect(resolveVisualThemeToneTarget("mecha", "blue", "rose")).toEqual({ toneTheme: null });
+    expect(resolveVisualThemeToneTarget("mecha", "violet", "rose")).toEqual({ toneTheme: "violet" });
+
+    expect(resolveVisualThemeToneTarget("mecha", undefined, "rose")).toEqual({ toneTheme: "rose", customHex: undefined });
+    expect(resolveVisualThemeToneTarget("mecha", "match-accent", "blue")).toEqual({ toneTheme: null });
+    expect(resolveVisualThemeToneTarget("mecha", "match-accent", "rose")).toEqual({ toneTheme: "rose", customHex: undefined });
+    expect(resolveVisualThemeToneTarget("mecha", "match-accent", "custom", "#10b981")).toEqual({
+      toneTheme: "custom",
+      customHex: "#10b981",
+    });
+  });
+
+  it("renders borderless per-card Theme Color Tone swatch on Visual Theme cards with tri-color previews and preserves accent color", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        language: "th",
+        appearanceStyle: "mecha",
+        appearanceStyleTone: "default",
+        theme: "rose",
+      })
+    );
+
+    const { container } = render(
+      createElement(AppSettingsProvider, null, createElement(SettingsTabView, { initialCategory: "appearance" }))
+    );
+
+    // No duplicate standalone tone section cluttering between Visual Theme and Accent Color
+    expect(container.querySelector('[data-setting-id="appearance-visual-theme-tone"]')).toBeNull();
+
+    // Per-card tone trigger is a clean edge-to-edge swatch with zero thick white bg-background ring
+    const mechaTrigger = screen.getByTestId("theme-card-tone-trigger-mecha");
+    expect(mechaTrigger).toHaveAttribute("data-tone-preview", "tricolor");
+    expect(mechaTrigger.className).not.toContain("bg-background");
+    expect(mechaTrigger.querySelectorAll("span > span")).toHaveLength(3);
+    expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
+
+    // Open mecha card's tone popover
+    fireEvent.click(mechaTrigger);
+
+    const defaultBtn = screen.getByTestId("theme-card-tone-default-mecha");
+    const followBtn = screen.getByTestId("theme-card-tone-match-accent-mecha");
+    const violetToneBtn = screen.getByTestId("theme-card-tone-mecha-violet");
+
+    expect(defaultBtn).toHaveAttribute("aria-pressed", "true");
+    expect(violetToneBtn).toHaveAttribute("data-tone-preview", "tricolor");
+    expect(violetToneBtn.querySelectorAll("span > span")).toHaveLength(3);
+    expect(screen.queryByTestId("theme-card-tone-mecha-custom")).toBeNull();
+
+    // Clicking violet sub-tone applies EVA violet tri-color armor while keeping accent color = "rose"
+    fireEvent.click(violetToneBtn);
+    expect(violetToneBtn).toHaveAttribute("aria-pressed", "true");
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("violet");
+    expect(document.documentElement.getAttribute("data-app-theme")).toBe("rose");
+
+    // Clicking "Follow accent color" switches theme surface to follow active "rose" accent
+    fireEvent.click(followBtn);
+    expect(followBtn).toHaveAttribute("aria-pressed", "true");
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("rose");
+
+    // Clicking reset restores original Mecha palette ("default") while accent remains "rose"
+    fireEvent.click(screen.getByTestId("theme-card-tone-reset-mecha"));
+    expect(defaultBtn).toHaveAttribute("aria-pressed", "true");
+    expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
+    expect(document.documentElement.getAttribute("data-app-theme")).toBe("rose");
+
+    // Picking a sub-tone directly on an unselected sibling card (`pixel` on same page) switches style + tone without overwriting accent color
+    fireEvent.click(screen.getByTestId("theme-card-tone-trigger-pixel"));
+    fireEvent.click(screen.getByTestId("theme-card-tone-pixel-emerald"));
+    expect(document.documentElement.getAttribute("data-app-style")).toBe("pixel");
+    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("emerald");
+    expect(document.documentElement.getAttribute("data-app-theme")).toBe("rose");
+  });
+
+  it("omits tone selector and keeps surfaces pure on neutral themes (default, midnight, eink)", () => {
+    for (const style of APPEARANCE_STYLE_OPTIONS) {
+      const expectedSupport = !NEUTRAL_THEMES_WITHOUT_TONE.has(style.id);
+      expect(supportsVisualThemeTone(style.id)).toBe(expectedSupport);
+    }
+
+    for (const neutralId of ["default", "midnight", "eink"] as const) {
+      expect(resolveVisualThemeToneTarget(neutralId, "match-accent", "rose")).toEqual({
+        toneTheme: null,
+      });
+      expect(resolveVisualThemeToneTarget(neutralId, "rose", "rose")).toEqual({
+        toneTheme: null,
+      });
+      expect(buildVisualThemeToneHarmonyCss(neutralId, "match-accent", "custom", "#e11d48")).toBe("");
+    }
+
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        language: "en",
+        appearanceStyle: "default",
+        theme: "rose",
+      })
+    );
+
+    render(
+      createElement(AppSettingsProvider, null, createElement(SettingsTabView, { initialCategory: "appearance" }))
+    );
+
+    // On page 1: default and midnight have NO tone trigger; chromatic themes like paper and glass DO
+    expect(screen.queryByTestId("theme-card-tone-trigger-default")).toBeNull();
+    expect(screen.queryByTestId("theme-card-tone-trigger-midnight")).toBeNull();
+    expect(screen.getByTestId("theme-card-tone-trigger-paper")).toBeInTheDocument();
+    expect(screen.getByTestId("theme-card-tone-trigger-glass")).toBeInTheDocument();
+    // Neutral default theme with rose accent emits zero harmony overrides
+    expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
+
+    // Expanding all themes confirms eink also has NO tone trigger while sakura DOES
+    fireEvent.click(screen.getByTestId("appearance-themes-toggle-all"));
+    expect(screen.queryByTestId("theme-card-tone-trigger-eink")).toBeNull();
+    expect(screen.getByTestId("theme-card-tone-trigger-sakura")).toBeInTheDocument();
   });
 
   it("preserves CSS shorthand companion declarations so tri-color top stripes and active tab seams never disappear", () => {

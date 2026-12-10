@@ -1489,7 +1489,7 @@ export async function runOllamaChatHistory(
       cleanText ||
       (proposals.length > 0
         ? lang === "en"
-          ? "Done — I have prepared the requested in-app action below."
+          ? "Done. I have prepared the requested in-app action below."
           : "เรียบร้อยครับ ผมจัดการคำสั่งในแอปไว้ให้ด้านล่างแล้วครับ"
         : rawFinal);
     return {

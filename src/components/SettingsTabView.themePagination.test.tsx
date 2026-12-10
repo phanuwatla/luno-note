@@ -48,7 +48,7 @@ describe("SettingsTabView - Visual Theme Pagination & Show All", () => {
     expect(visualSection).not.toBeNull();
 
     const getVisibleThemeCards = () =>
-      visualSection!.querySelectorAll(".grid > button");
+      visualSection!.querySelectorAll("[data-theme-card]");
 
     const totalPages = Math.ceil(APPEARANCE_STYLE_OPTIONS.length / 8);
 

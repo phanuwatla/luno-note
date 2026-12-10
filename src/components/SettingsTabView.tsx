@@ -98,7 +98,14 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, applyCustomTextColorCssVars, useAppSettings, useCustomFonts, useEditorBackground } from "@/hooks/useAppSettings";
+import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, applyCustomTextColorCssVars, useAppSettings, useCustomFonts, useEditorBackground, type AppSettings, type AppTheme, type AppearanceStyle, type AppearanceStyleTone } from "@/hooks/useAppSettings";
+import {
+  TRICOLOR_THEME_PRESETS,
+  isTriColorTheme,
+  resolveTriColorSet,
+  resolveVisualThemeToneTarget,
+  supportsVisualThemeTone,
+} from "@/lib/visualThemeHarmony";
 import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { saveCustomFont, renameCustomFont, deleteCustomFont, getFontDisplayFileSize, type CustomFont } from "@/lib/customFontStore";
 import {
@@ -314,6 +321,239 @@ function SettingsPaginationBar({
   );
 }
 
+function TriColorDot({
+  colors,
+  sizeClass = "h-3.5 w-3.5",
+}: {
+  colors: readonly [string, string, string];
+  sizeClass?: string;
+}) {
+  return (
+    <span className={`${sizeClass} rounded-full overflow-hidden inline-flex shrink-0 border border-black/15 dark:border-white/20`}>
+      <span className="flex h-full w-full -rotate-45 scale-125 pointer-events-none">
+        <span style={{ width: "46%", backgroundColor: colors[0] }} />
+        <span style={{ width: "30%", backgroundColor: colors[1] }} />
+        <span style={{ width: "24%", backgroundColor: colors[2] }} />
+      </span>
+    </span>
+  );
+}
+
+interface ThemeCardTonePopoverProps {
+  style: (typeof APPEARANCE_STYLE_OPTIONS)[number];
+  themeName: string;
+  isSelected: boolean;
+  activeTone: AppearanceStyleTone;
+  accentTheme: AppTheme;
+  customAccentColor: string;
+  isEffectiveDark: boolean;
+  onSelectTone: (styleId: AppearanceStyle, tone: AppearanceStyleTone) => void;
+  t: ReturnType<typeof useTranslation>["t"];
+}
+
+function ThemeCardTonePopover({
+  style,
+  themeName,
+  isSelected,
+  activeTone,
+  accentTheme,
+  customAccentColor,
+  isEffectiveDark,
+  onSelectTone,
+  t,
+}: ThemeCardTonePopoverProps) {
+  const [open, setOpen] = useState(false);
+
+  const modeKey = isEffectiveDark ? "dark" : "light";
+  const triStyleId = isTriColorTheme(style.id) ? style.id : null;
+  const triPalette = triStyleId ? TRICOLOR_THEME_PRESETS[triStyleId] : null;
+  const recommendedColor =
+    APP_THEMES.find((th) => th.id === style.recommendedTheme)?.color || style.accentPreview;
+  const accentSwatchColor =
+    accentTheme === "custom"
+      ? customAccentColor
+      : APP_THEMES.find((th) => th.id === accentTheme)?.color || "#26A295";
+  const defaultTriColors = triPalette ? triPalette[style.recommendedTheme][modeKey] : null;
+
+  const resolvedTone = isSelected
+    ? resolveVisualThemeToneTarget(style.id, activeTone, accentTheme, customAccentColor)
+    : { toneTheme: null };
+
+  const triggerTriColors = triStyleId
+    ? resolvedTone.toneTheme
+      ? resolveTriColorSet(triStyleId, resolvedTone.toneTheme, resolvedTone.customHex, modeKey)
+      : defaultTriColors
+    : null;
+  const triggerSolidColor =
+    isSelected && resolvedTone.toneTheme
+      ? resolvedTone.toneTheme === "custom"
+        ? resolvedTone.customHex || customAccentColor
+        : APP_THEMES.find((th) => th.id === resolvedTone.toneTheme)?.color || recommendedColor
+      : recommendedColor;
+
+  const hasOverriddenToneOnCard = isSelected && resolvedTone.toneTheme !== null;
+  const activeToneLabel =
+    activeTone === "default"
+      ? t("settings.visualThemeToneDefault")
+      : activeTone === "match-accent"
+      ? t("settings.visualThemeToneFollowAccent")
+      : t(`settings.theme${activeTone.charAt(0).toUpperCase() + activeTone.slice(1)}` as any);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              data-testid={`theme-card-tone-trigger-${style.id}`}
+              data-tone-preview={triggerTriColors ? "tricolor" : "solid"}
+              aria-label={`${themeName} - ${t("settings.visualThemeTone")}`}
+              aria-expanded={open}
+              onClick={(e) => e.stopPropagation()}
+              style={triggerTriColors ? undefined : { backgroundColor: triggerSolidColor }}
+              className={`absolute bottom-2.5 right-2.5 z-10 h-5 w-5 rounded-full overflow-hidden border border-black/15 dark:border-white/20 shadow-sm transition-all cursor-pointer ${
+                isSelected || open
+                  ? "opacity-100 hover:scale-110"
+                  : "opacity-75 group-hover:opacity-100 focus-visible:opacity-100 hover:scale-110"
+              }`}
+            >
+              {triggerTriColors && (
+                <span className="flex h-full w-full -rotate-45 scale-125 pointer-events-none">
+                  <span style={{ width: "46%", backgroundColor: triggerTriColors[0] }} />
+                  <span style={{ width: "30%", backgroundColor: triggerTriColors[1] }} />
+                  <span style={{ width: "24%", backgroundColor: triggerTriColors[2] }} />
+                </span>
+              )}
+            </button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          {isSelected
+            ? `${t("settings.visualThemeTone")}: ${activeToneLabel}`
+            : t("settings.visualThemeTone")}
+        </TooltipContent>
+      </Tooltip>
+
+      <PopoverContent
+        align="end"
+        side="bottom"
+        sideOffset={6}
+        onClick={(e) => e.stopPropagation()}
+        className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
+      >
+        <div className="flex items-start justify-between gap-2 mb-2.5">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-foreground truncate">{themeName}</div>
+            <div className="text-[10px] text-muted-foreground mt-0.5">
+              {t("settings.visualThemeTone")}
+            </div>
+          </div>
+          {hasOverriddenToneOnCard && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-testid={`theme-card-tone-reset-${style.id}`}
+                  aria-label={t("settings.resetToThemeDefault")}
+                  onClick={() => onSelectTone(style.id, "default")}
+                  className="h-6 w-6 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{t("settings.resetToThemeDefault")}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 mb-2.5">
+          <button
+            type="button"
+            data-testid={`theme-card-tone-default-${style.id}`}
+            aria-pressed={isSelected && activeTone === "default"}
+            onClick={() => onSelectTone(style.id, "default")}
+            className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] transition-all cursor-pointer min-w-0 ${
+              isSelected && activeTone === "default"
+                ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
+                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30"
+            }`}
+          >
+            {defaultTriColors ? (
+              <TriColorDot colors={defaultTriColors} sizeClass="h-2.5 w-2.5" />
+            ) : (
+              <span
+                className="h-2.5 w-2.5 rounded-full shrink-0 border border-black/15 dark:border-white/20"
+                style={{ backgroundColor: recommendedColor }}
+              />
+            )}
+            <span className="truncate">{t("settings.visualThemeToneDefault")}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid={`theme-card-tone-match-accent-${style.id}`}
+            aria-pressed={isSelected && activeTone === "match-accent"}
+            onClick={() => onSelectTone(style.id, "match-accent")}
+            className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] transition-all cursor-pointer min-w-0 ${
+              isSelected && activeTone === "match-accent"
+                ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
+                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30"
+            }`}
+          >
+            <span
+              className="h-2.5 w-2.5 rounded-full shrink-0 border border-black/15 dark:border-white/20"
+              style={{ backgroundColor: accentSwatchColor }}
+            />
+            <span className="truncate">{t("settings.visualThemeToneFollowAccent")}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {APP_THEMES.map((th) => {
+            const presetId = th.id as Exclude<typeof th.id, "custom">;
+            const swatchLabel = t(
+              `settings.theme${th.id.charAt(0).toUpperCase() + th.id.slice(1)}` as any
+            );
+            const triSet = triPalette ? triPalette[presetId]?.[modeKey] : null;
+            const isToneSelected = isSelected && activeTone === presetId;
+
+            return (
+              <Tooltip key={th.id}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid={`theme-card-tone-${style.id}-${th.id}`}
+                    data-tone-preview={triSet ? "tricolor" : "solid"}
+                    aria-label={swatchLabel}
+                    aria-pressed={isToneSelected}
+                    style={triSet ? undefined : { backgroundColor: th.color }}
+                    onClick={() => onSelectTone(style.id, presetId)}
+                    className={`h-6 w-6 rounded-full overflow-hidden transition-all cursor-pointer border border-black/10 dark:border-white/15 justify-self-center ${
+                      isToneSelected
+                        ? "ring-2 ring-foreground ring-offset-2 ring-offset-popover scale-110 shadow-sm"
+                        : "opacity-85 hover:opacity-100 hover:scale-105"
+                    }`}
+                  >
+                    {triSet && (
+                      <span className="flex h-full w-full -rotate-45 scale-125 pointer-events-none">
+                        <span style={{ width: "46%", backgroundColor: triSet[0] }} />
+                        <span style={{ width: "30%", backgroundColor: triSet[1] }} />
+                        <span style={{ width: "24%", backgroundColor: triSet[2] }} />
+                      </span>
+                    )}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{swatchLabel}</TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 interface SettingsTabViewProps {
   onClose?: () => void;
   initialCategory?: SettingsCategory;
@@ -342,6 +582,32 @@ export default function SettingsTabView({
   onOpenWhatsNew,
 }: SettingsTabViewProps) {
   const { settings, updateSetting, updateSettings, applyAppearanceStyle, resetSettings } = useAppSettings();
+  const handleSelectThemeCardTone = useCallback(
+    (styleId: AppearanceStyle, tone: AppearanceStyleTone) => {
+      const currentStyle = settings.appearanceStyle || "default";
+      if (currentStyle === styleId) {
+        updateSetting("appearanceStyleTone", tone);
+        return;
+      }
+
+      const opt = APPEARANCE_STYLE_OPTIONS.find((o) => o.id === styleId);
+      const update: Partial<AppSettings> = {
+        appearanceStyle: styleId,
+        appearanceStyleTone: tone,
+        customInterfaceTextColor: "",
+        customEditorTextColor: "",
+      };
+      if (opt?.recommendedColorScheme) {
+        update.colorScheme = opt.recommendedColorScheme;
+      }
+      if (opt?.recommendedFontFamily) {
+        update.fontFamily = opt.recommendedFontFamily;
+        update.editorFontFamily = opt.recommendedEditorFontFamily || opt.recommendedFontFamily;
+      }
+      updateSettings(update);
+    },
+    [settings.appearanceStyle, updateSetting, updateSettings]
+  );
   const { customFonts, refresh: refreshCustomFonts } = useCustomFonts();
   const { imageUrl: editorBgUrl, meta: editorBgMeta } = useEditorBackground(settings.editorBackgroundImage);
   const fontFileInputRef = useRef<HTMLInputElement>(null);
@@ -1919,10 +2185,41 @@ export default function SettingsTabView({
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1">
                         {visibleAppearanceStyles.map((style) => {
                           const isSelected = (settings.appearanceStyle || "default") === style.id;
+                          const activeTone = settings.appearanceStyleTone || "match-accent";
+                          const isEffectiveDark =
+                            settings.colorScheme === "dark" ||
+                            (settings.colorScheme === "system" &&
+                              typeof window !== "undefined" &&
+                              Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
                           const isDark = style.recommendedColorScheme === "dark" || (style.id === "default" && settings.colorScheme === "dark");
                           const bgPreview = isDark ? style.darkBg : style.lightBg;
                           const sbPreview = isDark ? style.darkSidebar : style.lightSidebar;
-                          const accentColor = APP_THEMES.find((th) => th.id === style.recommendedTheme)?.color || style.accentPreview;
+                          const resolvedCardTone = isSelected
+                            ? resolveVisualThemeToneTarget(
+                                style.id,
+                                activeTone,
+                                settings.theme,
+                                settings.customAccentColor
+                              )
+                            : { toneTheme: null };
+                          const accentColor =
+                            isSelected && resolvedCardTone.toneTheme
+                              ? resolvedCardTone.toneTheme === "custom"
+                                ? resolvedCardTone.customHex || settings.customAccentColor || style.accentPreview
+                                : APP_THEMES.find((th) => th.id === resolvedCardTone.toneTheme)?.color || style.accentPreview
+                              : APP_THEMES.find((th) => th.id === style.recommendedTheme)?.color || style.accentPreview;
+                          const activeTriPreview = isTriColorTheme(style.id)
+                            ? resolvedCardTone.toneTheme
+                              ? resolveTriColorSet(
+                                  style.id,
+                                  resolvedCardTone.toneTheme,
+                                  resolvedCardTone.customHex,
+                                  isDark ? "dark" : "light"
+                                )
+                              : TRICOLOR_THEME_PRESETS[style.id][style.recommendedTheme][isDark ? "dark" : "light"]
+                            : null;
+                          const themeLabel = t(style.nameKey as any);
+                          const hasToneControl = supportsVisualThemeTone(style.id);
 
                           const getInnerRadiusClass = () => {
                             switch (style.id) {
@@ -1988,16 +2285,20 @@ export default function SettingsTabView({
                           const innerRadiusClass = getInnerRadiusClass();
 
                           return (
-                            <button
+                            <div
                               key={style.id}
-                              type="button"
-                              onClick={() => applyAppearanceStyle(style.id)}
-                              className={`group relative flex flex-col rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                              data-theme-card={style.id}
+                              className={`group relative flex flex-col rounded-xl border transition-all ${
                                 isSelected
                                   ? "border-primary bg-primary/10 shadow-sm"
                                   : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30 hover:bg-foreground/[0.02]"
                               }`}
                             >
+                              <button
+                                type="button"
+                                onClick={() => applyAppearanceStyle(style.id)}
+                                className="flex flex-col flex-1 p-2.5 text-left cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                              >
                               {/* Mini UI Mockup Preview - Uniform crisp border with signature inner roundness */}
                               <div
                                 className="w-full h-14 overflow-hidden flex mb-2 relative rounded-lg border border-border/40"
@@ -2251,7 +2552,9 @@ export default function SettingsTabView({
                                       style={{
                                         border: isDark ? "1px solid #2b354b" : "1px solid #cbd5e1",
                                         borderTop: "2.5px solid transparent",
-                                        backgroundImage: isDark
+                                        backgroundImage: activeTriPreview
+                                          ? `linear-gradient(${isDark ? "#171d2c, #171d2c" : "#ffffff, #ffffff"}), linear-gradient(90deg, ${activeTriPreview[0]} 0%, ${activeTriPreview[0]} 45%, ${activeTriPreview[1]} 45%, ${activeTriPreview[1]} 75%, ${activeTriPreview[2]} 75%, ${activeTriPreview[2]} 100%)`
+                                          : isDark
                                           ? "linear-gradient(#171d2c, #171d2c), linear-gradient(90deg, #3b82f6 0%, #3b82f6 45%, #ef4444 45%, #ef4444 75%, #facc15 75%, #facc15 100%)"
                                           : "linear-gradient(#ffffff, #ffffff), linear-gradient(90deg, #2563eb 0%, #2563eb 45%, #dc2626 45%, #dc2626 75%, #eab308 75%, #eab308 100%)",
                                         backgroundOrigin: "border-box",
@@ -2259,9 +2562,9 @@ export default function SettingsTabView({
                                       }}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: "#2563eb" }} />
-                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: "#dc2626" }} />
-                                        <div className="h-1.5 w-1.5 rounded-sm" style={{ backgroundColor: "#eab308" }} />
+                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: activeTriPreview?.[0] || "#2563eb" }} />
+                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: activeTriPreview?.[1] || "#dc2626" }} />
+                                        <div className="h-1.5 w-1.5 rounded-sm" style={{ backgroundColor: activeTriPreview?.[2] || "#eab308" }} />
                                       </div>
                                       <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-slate-800/20"}`} />
                                     </div>
@@ -2367,7 +2670,9 @@ export default function SettingsTabView({
                                       style={{
                                         border: isDark ? "1px solid #323642" : "1px solid #a8a092",
                                         borderTop: "2.5px solid transparent",
-                                        backgroundImage: isDark
+                                        backgroundImage: activeTriPreview
+                                          ? `linear-gradient(${isDark ? "#1e2026, #1e2026" : "#f4efe6, #f4efe6"}), linear-gradient(90deg, ${activeTriPreview[0]} 0%, ${activeTriPreview[0]} 40%, ${activeTriPreview[1]} 40%, ${activeTriPreview[1]} 74%, ${activeTriPreview[2]} 74%, ${activeTriPreview[2]} 100%)`
+                                          : isDark
                                           ? "linear-gradient(#1e2026, #1e2026), linear-gradient(90deg, #fb923c 0%, #fb923c 40%, #2dd4bf 40%, #2dd4bf 74%, #facc15 74%, #facc15 100%)"
                                           : "linear-gradient(#f4efe6, #f4efe6), linear-gradient(90deg, #f97316 0%, #f97316 40%, #14b8a6 40%, #14b8a6 74%, #eab308 74%, #eab308 100%)",
                                         backgroundOrigin: "border-box",
@@ -2587,7 +2892,9 @@ export default function SettingsTabView({
                                       <div
                                         className="absolute top-0 inset-x-0 h-1"
                                         style={{
-                                          background: "linear-gradient(90deg, #0284c7 0 42%, #f59e0b 42% 72%, #ea580c 72% 100%)",
+                                          background: activeTriPreview
+                                            ? `linear-gradient(90deg, ${activeTriPreview[0]} 0 42%, ${activeTriPreview[1]} 42% 72%, ${activeTriPreview[2]} 72% 100%)`
+                                            : "linear-gradient(90deg, #0284c7 0 42%, #f59e0b 42% 72%, #ea580c 72% 100%)",
                                         }}
                                       />
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
@@ -2671,13 +2978,27 @@ export default function SettingsTabView({
                                   )}
                                 </div>
                               </div>
-                              <span className={`text-xs font-semibold line-clamp-1 ${isSelected ? "text-primary" : "text-foreground"}`}>
-                                {t(style.nameKey as any) || style.id}
+                              <span className={`text-xs font-semibold line-clamp-1 ${hasToneControl ? "pr-7" : ""} ${isSelected ? "text-primary" : "text-foreground"}`}>
+                                {themeLabel}
                               </span>
-                              <span className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">
+                              <span className={`text-[10px] text-muted-foreground line-clamp-1 mt-0.5 ${hasToneControl ? "pr-7" : ""}`}>
                                 {t(style.descKey as any)}
                               </span>
-                            </button>
+                              </button>
+                              {hasToneControl && (
+                                <ThemeCardTonePopover
+                                  style={style}
+                                  themeName={themeLabel}
+                                  isSelected={isSelected}
+                                  activeTone={activeTone}
+                                  accentTheme={settings.theme}
+                                  customAccentColor={settings.customAccentColor || "#26A295"}
+                                  isEffectiveDark={isEffectiveDark}
+                                  onSelectTone={handleSelectThemeCardTone}
+                                  t={t}
+                                />
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -2762,7 +3083,14 @@ export default function SettingsTabView({
                               value={settings.customAccentColor || "#26A295"}
                               fallbackColor="#26A295"
                               commitMode="release"
-                              onLiveChange={(hex) => applyCustomAccentCssVars(hex, settings.colorScheme)}
+                              onLiveChange={(hex) =>
+                                applyCustomAccentCssVars(
+                                  hex,
+                                  settings.colorScheme,
+                                  settings.appearanceStyle,
+                                  settings.appearanceStyleTone
+                                )
+                              }
                               onChange={(hex) => {
                                 updateSettings({
                                   customAccentColor: hex,

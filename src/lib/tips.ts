@@ -36,14 +36,14 @@ export const TIPS: TipItem[] = [
   {
     id: "shortcut-fix-language",
     category: "shortcuts",
-    th: "พิมพ์ลืมเปลี่ยนภาษา? กด Ctrl + Shift + L เพื่อแก้ข้อความไทย ↔ อังกฤษ และสลับภาษาแป้นพิมพ์อัตโนมัติได้ทั้งในแอปและบน Windows",
-    en: "Typed in the wrong layout? Press Ctrl + Shift + L (customizable) to convert Thai ↔ English text and switch layouts inside Luno Note and across Windows apps.",
+    th: "พิมพ์ลืมเปลี่ยนภาษา? กด Ctrl + Shift + L เพื่อแก้ข้อความไทย / อังกฤษ และสลับภาษาแป้นพิมพ์อัตโนมัติได้ทั้งในแอปและบน Windows",
+    en: "Typed in the wrong layout? Press Ctrl + Shift + L (customizable) to convert Thai / English text and switch layouts inside Luno Note and across Windows apps.",
   },
   {
     id: "shortcut-customizable",
     category: "shortcuts",
     th: "ปรับแต่งปุ่มลัดได้เองใน การตั้งค่า > ทางลัด คลิกที่รายการที่ต้องการเพื่อบันทึกคีย์ลัดใหม่พร้อมตรวจเช็กปุ่มซ้ำอัตโนมัติ",
-    en: "Customize shortcuts in Settings → Shortcuts — click any binding to record your own keys with automatic conflict detection.",
+    en: "Customize shortcuts in Settings > Shortcuts. Click any binding to record your own keys with automatic conflict detection.",
   },
   {
     id: "shortcut-tab-cycling",
@@ -105,24 +105,24 @@ export const TIPS: TipItem[] = [
     id: "editor-collapsible-headings",
     category: "editor",
     th: "คลิกลูกศรหน้าหัวข้อ (H1–H6) เพื่อพับเก็บหรือขยายเนื้อหาด้านใต้ โดยระบบจะจำสถานะการพับไว้แยกรายโน้ต",
-    en: "Click the toggle arrow beside any heading (H1–H6) to collapse or expand sections — fold states stay saved per note.",
+    en: "Click the toggle arrow beside any heading (H1–H6) to collapse or expand sections; fold states stay saved per note.",
   },
   {
     id: "editor-toggle-blocks",
     category: "editor",
     th: "พิมพ์ /toggle เพื่อสร้างกล่องพับซ่อนเนื้อหา สำหรับเก็บรายละเอียดเสริมหรือข้อสรุปให้หน้าโน้ตสะอาดตา",
-    en: "Type /toggle to create collapsible toggle blocks — great for keeping extra details or study notes tidy.",
+    en: "Type /toggle to create collapsible toggle blocks, great for keeping extra details or study notes tidy.",
   },
   {
     id: "editor-live-preview",
     category: "editor",
     th: "เปิด 'Live Preview ขณะแก้ไข' ใน การตั้งค่า > มาร์กดาวน์ เพื่อซ่อนสัญลักษณ์มาร์กดาวน์และเผยโค้ดเฉพาะจุดที่เคอร์เซอร์อยู่",
-    en: "Enable 'Live Preview in edit mode' under Settings → Markdown to hide syntax and reveal raw markup only on the active cursor element.",
+    en: "Enable 'Live Preview in edit mode' under Settings > Markdown to hide syntax and reveal raw markup only on the active cursor element.",
   },
   {
     id: "editor-wrong-lang-ghost",
     category: "editor",
-    th: "เมื่อเผลอพิมพ์ผิดภาษา (เช่น \"l;ylfu\") ตัวแก้ไขจะแสดงคำแนะนำ Ghost Text (\"สวัสดี\") — กด Tab เพื่อแทนที่ได้ทันที",
+    th: "เมื่อเผลอพิมพ์ผิดภาษา (เช่น \"l;ylfu\") ตัวแก้ไขจะแสดงคำแนะนำ Ghost Text (\"สวัสดี\") แล้วกด Tab เพื่อแทนที่ได้ทันที",
     en: "Mistyped in the wrong keyboard layout? Look for inline Ghost Text suggestions and press Tab to replace them instantly.",
   },
   {
@@ -153,7 +153,7 @@ export const TIPS: TipItem[] = [
     id: "editor-text-highlight-color",
     category: "editor",
     th: "เปลี่ยนสีข้อความและสีไฮไลต์เฉพาะจุดได้จากแผงเลือกสีและเครื่องมือดูดสี หรือตั้งสีเริ่มต้นของตัวอักษรได้ใน การตั้งค่า > การแสดงผลและธีม",
-    en: "Style selected text or highlights using the 60fps HSV/HEX/Eyedropper Color Picker, or tune default UI and Editor text colors in Settings → Appearance.",
+    en: "Style selected text or highlights using the 60fps HSV/HEX/Eyedropper Color Picker, or tune default UI and Editor text colors in Settings > Appearance.",
   },
   {
     id: "editor-paste-plain-text",
@@ -177,7 +177,7 @@ export const TIPS: TipItem[] = [
     id: "editor-smart-typography",
     category: "editor",
     th: "เปิด Smart Typography ใน การตั้งค่า > มาร์กดาวน์ เพื่อแปลงขีด (—), อัญประกาศโค้ง และลิงก์ URL ให้อัตโนมัติขณะพิมพ์",
-    en: "Use Smart Typography in Settings → Markdown to auto-format dashes (—), curly quotes, symbols, and clickable URLs as you type.",
+    en: "Use Smart Typography in Settings > Markdown to auto-format dashes (—), curly quotes, symbols, and clickable URLs as you type.",
   },
   {
     id: "editor-audio-record",
@@ -219,7 +219,7 @@ export const TIPS: TipItem[] = [
     id: "editor-pdf-inko",
     category: "editor",
     th: "เปิดไฟล์ .pdf ใน Luno เพื่อวาดเส้น ไฮไลต์ข้อความ แทรกกล่องข้อความ คั่นหน้า และบันทึกแยกชั้นโดยไม่แก้ไฟล์ต้นฉบับ",
-    en: "Open .pdf files to draw, highlight, add text boxes, and bookmark pages — saved non-destructively without altering the base PDF.",
+    en: "Open .pdf files to draw, highlight, add text boxes, and bookmark pages, saved non-destructively without altering the base PDF.",
   },
   {
     id: "editor-code-codemirror",
@@ -233,7 +233,7 @@ export const TIPS: TipItem[] = [
     id: "workspace-local-first",
     category: "workspace",
     th: "ไฟล์ทั้งหมด (.md, .txt, .canvas, .html, .pdf) จัดเก็บในโฟลเดอร์เครื่องของคุณโดยตรง ทำงานออฟไลน์ได้ 100%",
-    en: "All files (.md, .txt, .canvas, .html, .pdf) live directly in your local folder — 100% private and offline-first.",
+    en: "All files (.md, .txt, .canvas, .html, .pdf) live directly in your local folder, 100% private and offline-first.",
   },
   {
     id: "workspace-relations-graph",
@@ -263,7 +263,7 @@ export const TIPS: TipItem[] = [
     id: "workspace-file-extensions",
     category: "workspace",
     th: "อยากให้รายชื่อไฟล์สะอาดตา? เลือกเปิดหรือปิดการแสดงนามสกุลไฟล์ (.md, .canvas) ได้ที่ การตั้งค่า > ไฟล์และถังขยะ",
-    en: "Prefer cleaner file names? Toggle 'Show file extensions' on or off under Settings → Files & Trash.",
+    en: "Prefer cleaner file names? Toggle 'Show file extensions' on or off under Settings > Files & Trash.",
   },
   {
     id: "workspace-multi-tab",
@@ -293,13 +293,13 @@ export const TIPS: TipItem[] = [
     id: "workspace-gdrive-sync",
     category: "workspace",
     th: "เชื่อมต่อ Google Drive ใน การตั้งค่า > พื้นที่จัดเก็บข้อมูล เพื่อซิงค์ Workspace ข้ามอุปกรณ์หรือสร้างลิงก์แชร์โน้ตได้สะดวก",
-    en: "Connect Google Drive in Settings → Data & Storage to sync workspaces across devices and share note links.",
+    en: "Connect Google Drive in Settings > Data & Storage to sync workspaces across devices and share note links.",
   },
   {
     id: "workspace-zip-backup",
     category: "workspace",
     th: "สำรองโน้ตและโฟลเดอร์ทั้ง Workspace เป็นไฟล์ .zip ได้ในคลิกเดียวที่เมนู การตั้งค่า > สำรองข้อมูล",
-    en: "Export a full .zip backup of your entire workspace in one click from Settings → Backup.",
+    en: "Export a full .zip backup of your entire workspace in one click from Settings > Backup.",
   },
   {
     id: "workspace-web-viewer",
@@ -311,7 +311,7 @@ export const TIPS: TipItem[] = [
     id: "workspace-trash-recovery",
     category: "workspace",
     th: "ไฟล์ที่ถูกลบจะถูกย้ายไปยังถังขยะชั่วคราว สามารถกู้คืนหรือตั้งระยะเวลาเก็บอัตโนมัติได้ใน การตั้งค่า > ไฟล์และถังขยะ",
-    en: "Deleted files move safely to Trash for recovery — configure retention rules in Settings → Files & Trash.",
+    en: "Deleted files move safely to Trash for recovery. Configure retention rules in Settings > Files & Trash.",
   },
   {
     id: "workspace-switching",
@@ -325,7 +325,7 @@ export const TIPS: TipItem[] = [
     id: "template-starters",
     category: "templates",
     th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต ทั้งเอกสารมาร์กดาวน์, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
-    en: "Jumpstart work from the Templates tab — featuring Markdown, Plain Text, HTML pages, and starter Canvas boards.",
+    en: "Jumpstart work from the Templates tab, featuring Markdown, Plain Text, HTML pages, and starter Canvas boards.",
   },
   {
     id: "template-defaults",
@@ -369,19 +369,19 @@ export const TIPS: TipItem[] = [
     id: "ai-local-ollama",
     category: "ai",
     th: "ใช้งาน Luno AI แบบออฟไลน์ 100% บนเครื่องผ่าน Ollama พร้อมติดตั้งในคลิกเดียว สตรีมคำตอบสด และปุ่มหยุดสร้างข้อความ",
-    en: "Run Luno AI 100% offline on your device with Ollama — featuring 1-click setup, live token streaming, and a Stop button.",
+    en: "Run Luno AI 100% offline on your device with Ollama, featuring 1-click setup, live token streaming, and a Stop button.",
   },
   {
     id: "ai-auto-fallback",
     category: "ai",
     th: "เปิด 'สลับไปใช้ Ollama อัตโนมัติ' ใน การตั้งค่า > ผู้ช่วย AI เพื่อให้ระบบสลับมาใช้ AI บนเครื่องเมื่อโควตา Gemini เต็มหรือออฟไลน์",
-    en: "Enable 'Auto-fallback to Ollama' in Settings → AI Assistant so Luno switches seamlessly to local AI if Gemini hits limits or goes offline.",
+    en: "Enable 'Auto-fallback to Ollama' in Settings > AI Assistant so Luno switches seamlessly to local AI if Gemini hits limits or goes offline.",
   },
   {
     id: "ai-in-app-control",
     category: "ai",
     th: "เปิด 'การรับรู้บริบทและการควบคุมแอป' ใน การตั้งค่า > ผู้ช่วย AI เพื่อให้ Luno AI ช่วยปรับธีม เปิดแท็บ หรือสร้าง/ติดแท็กโน้ตพร้อมปุ่มย้อนกลับและกล่องยืนยันความปลอดภัย",
-    en: "Enable App Awareness & In-App Control under Settings → AI Assistant so Luno AI can tune settings with 1-click Undo, open tabs, or propose note edits safely.",
+    en: "Enable App Awareness & In-App Control under Settings > AI Assistant so Luno AI can tune settings with 1-click Undo, open tabs, or propose note edits safely.",
   },
   {
     id: "ai-assistant-polish",
@@ -425,13 +425,13 @@ export const TIPS: TipItem[] = [
     id: "customization-wallpapers",
     category: "customization",
     th: "ตั้งภาพพื้นหลังเอดิเตอร์ใน การตั้งค่า > การแสดงผลและธีม พร้อมปรับความทึบ เบลอ และการจัดวางภาพหลัง Markdown, โค้ด, แคนวาส และ PDF",
-    en: "Set a custom Editor Background wallpaper under Settings → Appearance with adjustable opacity, blur, and fit behind Markdown, Code, Canvas, and PDF views.",
+    en: "Set a custom Editor Background wallpaper under Settings > Appearance with adjustable opacity, blur, and fit behind Markdown, Code, Canvas, and PDF views.",
   },
   {
     id: "customization-accents",
     category: "customization",
     th: "ปรับแต่งสีเน้น จากชุดสีแนะนำ หรือกำหนดรหัสสี HEX เองได้อิสระใน การตั้งค่า > การแสดงผลและธีม",
-    en: "Pick a preset accent color or dial in any custom HEX accent palette under Settings → Appearance.",
+    en: "Pick a preset accent color or dial in any custom HEX accent palette under Settings > Appearance.",
   },
   {
     id: "customization-icons",
@@ -461,13 +461,13 @@ export const TIPS: TipItem[] = [
     id: "customization-toolbar-presets",
     category: "customization",
     th: "จัดเรียง ซ่อน/แสดงปุ่มบน Toolbar หรือเลือกพรีเซ็ตสำเร็จรูป (มินิมอล, งานและประชุม, วิชาการ, โปรแกรมเมอร์) ได้ใน การตั้งค่า > ตัวแก้ไขและการพิมพ์",
-    en: "Reorder or hide toolbar buttons, or apply 1-click Toolbar Presets (Minimal, Tasks, Academic, Code) in Settings → Editor.",
+    en: "Reorder or hide toolbar buttons, or apply 1-click Toolbar Presets (Minimal, Tasks, Academic, Code) in Settings > Editor.",
   },
   {
     id: "customization-motion-safety",
     category: "customization",
     th: "เปิด/ปิดเอฟเฟกต์แอนิเมชัน หรือตั้งค่า 'ยืนยันก่อนปิดแอป' เพื่อป้องกันการเผลอกดปิดหน้าต่างได้ใน การตั้งค่า > ทั่วไป",
-    en: "Toggle UI animations off for reduced motion or enable 'Confirm before exit' under Settings → General to avoid accidental exits.",
+    en: "Toggle UI animations off for reduced motion or enable 'Confirm before exit' under Settings > General to avoid accidental exits.",
   },
 ];
 

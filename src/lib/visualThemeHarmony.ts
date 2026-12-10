@@ -9,7 +9,7 @@ import {
   type HslColor,
 } from "@/lib/colorUtils";
 import { getContrastRatio, getRelativeLuminance } from "@/lib/colorContrast";
-import type { AppTheme, AppearanceStyle } from "@/hooks/useAppSettings";
+import type { AppTheme, AppearanceStyle, AppearanceStyleTone } from "@/hooks/useAppSettings";
 
 export const THEME_HARMONY_STYLE_ELEMENT_ID = "luno-theme-accent-harmony";
 
@@ -1034,6 +1034,120 @@ export function applyVisualThemeAccentHarmony(
     "data-theme-harmony",
     theme === "custom" ? `custom:${customAccentColor || "#26A295"}` : theme
   );
+}
+
+/**
+ * Neutral / monochrome Visual Themes whose core identity is pure white, pure black OLED,
+ * or distraction-free monochrome ink paper. These themes intentionally keep their surface
+ * backgrounds unchanged and omit the per-card Theme Color Tone selector.
+ */
+export const NEUTRAL_THEMES_WITHOUT_TONE = new Set<AppearanceStyle>([
+  "default",
+  "midnight",
+  "eink",
+]);
+
+export function supportsVisualThemeTone(appearanceStyle: AppearanceStyle): boolean {
+  return !NEUTRAL_THEMES_WITHOUT_TONE.has(appearanceStyle);
+}
+
+export interface ResolvedThemeToneTarget {
+  /** `null` keeps the Visual Theme's original CSS 100% untouched (zero harmony rules emitted). */
+  toneTheme: AppTheme | null;
+  customHex?: string;
+}
+
+/**
+ * Resolves the effective surface/background tone for a Visual Theme independently from Accent Color:
+ * - Neutral themes (`default`, `midnight`, `eink`): always `{ toneTheme: null }`.
+ * - `"default"`: returns `{ toneTheme: null }` so the Visual Theme keeps its original
+ *   background & surface palette regardless of which Accent Color is selected.
+ * - `"match-accent"` (or omitted): follows the active Accent Color (including custom hex accents,
+ *   still bypassed when it matches the theme's native default).
+ * - Any explicit preset sub-tone: applies that sub-tone independently of Accent Color
+ *   (still bypassed when the explicit preset equals the theme's native `recommendedTheme`).
+ */
+export function resolveVisualThemeToneTarget(
+  appearanceStyle: AppearanceStyle,
+  appearanceStyleTone: AppearanceStyleTone | undefined,
+  accentTheme: AppTheme,
+  customAccentColor?: string
+): ResolvedThemeToneTarget {
+  const styleId: AppearanceStyle =
+    appearanceStyle && appearanceStyle in VISUAL_THEME_HARMONY_PROFILES
+      ? appearanceStyle
+      : "default";
+
+  if (!supportsVisualThemeTone(styleId)) {
+    return { toneTheme: null };
+  }
+
+  const resolvedToneMode = appearanceStyleTone ?? "match-accent";
+
+  if (resolvedToneMode === "default") {
+    return { toneTheme: null };
+  }
+
+  if (resolvedToneMode === "match-accent") {
+    if (isVisualThemeDefaultAccent(styleId, accentTheme)) {
+      return { toneTheme: null };
+    }
+    return {
+      toneTheme: accentTheme,
+      customHex: accentTheme === "custom" ? customAccentColor : undefined,
+    };
+  }
+
+  if (isVisualThemeDefaultAccent(styleId, resolvedToneMode)) {
+    return { toneTheme: null };
+  }
+
+  return { toneTheme: resolvedToneMode };
+}
+
+/**
+ * Generates harmonized CSS for the Visual Theme's chosen sub-tone (`appearanceStyleTone`),
+ * returning `""` when `"default"` or when the resolved tone matches the theme's native palette.
+ */
+export function buildVisualThemeToneHarmonyCss(
+  appearanceStyle: AppearanceStyle,
+  appearanceStyleTone: AppearanceStyleTone | undefined,
+  accentTheme: AppTheme,
+  customAccentColor?: string
+): string {
+  const resolved = resolveVisualThemeToneTarget(
+    appearanceStyle,
+    appearanceStyleTone,
+    accentTheme,
+    customAccentColor
+  );
+  if (!resolved.toneTheme) {
+    return "";
+  }
+  return buildVisualThemeHarmonyCss(appearanceStyle, resolved.toneTheme, resolved.customHex);
+}
+
+/**
+ * Applies (or clears) the Visual Theme's sub-tone CSS in `document.head` independently from Accent Color.
+ */
+export function applyVisualThemeToneHarmony(
+  appearanceStyle: AppearanceStyle,
+  appearanceStyleTone: AppearanceStyleTone | undefined,
+  accentTheme: AppTheme,
+  customAccentColor?: string
+): void {
+  if (typeof document === "undefined") return;
+  const resolved = resolveVisualThemeToneTarget(
+    appearanceStyle,
+    appearanceStyleTone,
+    accentTheme,
+    customAccentColor
+  );
+  if (!resolved.toneTheme) {
+    clearVisualThemeAccentHarmony();
+    return;
+  }
+  applyVisualThemeAccentHarmony(appearanceStyle, resolved.toneTheme, resolved.customHex);
 }
 
 export function clearVisualThemeAccentHarmony(): void {

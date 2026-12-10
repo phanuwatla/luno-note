@@ -422,6 +422,13 @@ export function buildSettingsSearchCatalog({
     settings.theme === "custom"
       ? "settings.themeCustom"
       : `settings.theme${settings.theme.charAt(0).toUpperCase()}${settings.theme.slice(1)}`;
+  const activeStyleTone = settings.appearanceStyleTone || "match-accent";
+  const activeStyleToneKey =
+    activeStyleTone === "default"
+      ? "settings.visualThemeToneDefault"
+      : activeStyleTone === "match-accent"
+      ? "settings.visualThemeToneFollowAccent"
+      : `settings.theme${activeStyleTone.charAt(0).toUpperCase()}${activeStyleTone.slice(1)}`;
   const activePackOpt = ICON_PACK_OPTIONS.find((p) => p.id === (settings.iconPack || "lucide"));
   const widthMap: Record<string, string> = {
     compact: translate(language, "settings.optCompact640"),
@@ -458,6 +465,24 @@ export function buildSettingsSearchCatalog({
       valuePreview: activeStyleOpt ? translate(language, activeStyleOpt.nameKey) : undefined,
       options: APPEARANCE_STYLE_OPTIONS.flatMap((s) => [{ key: s.nameKey }, { key: s.descKey }]),
       keywordKeys: ["settings.searchKwDarkMode"],
+    }),
+    makeItem({
+      id: "appearance-visual-theme-tone",
+      targetId: "appearance-visual-theme",
+      category: "appearance",
+      group: { key: "settings.colorSchemeGroup" },
+      title: { key: "settings.visualThemeTone" },
+      description: { key: "settings.visualThemeToneDesc" },
+      valuePreview: translate(language, activeStyleToneKey),
+      options: [
+        { key: "settings.visualThemeToneDefault" },
+        { key: "settings.visualThemeToneFollowAccent" },
+        ...APP_THEMES.map((th) => ({
+          key: `settings.theme${th.id.charAt(0).toUpperCase()}${th.id.slice(1)}`,
+        })),
+      ],
+      keywordKeys: ["settings.searchKwDarkMode"],
+      keywordLiterals: ["sub-tone", "surface tone", "theme tone", "tricolor", "โทนสี", "พื้นหลังธีม"],
     }),
     makeItem({
       id: "appearance-accent-color",

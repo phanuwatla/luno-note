@@ -31,6 +31,10 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - If you spot an unrelated bug, visual polish idea, or refactoring opportunity outside the current request, **leave it untouched** and briefly mention it to the user so they can decide.
 3. **Self-Audit Diff Before Delivery**:
    - Review your `git diff` line by line before finishing. Revert any accidental or "nice-to-have" change that does not directly serve the user's prompt.
+4. **Execution Efficiency (Fast & Economical Agent Workflow)**:
+   - **Locate Before Reading**: Search for symbols, keys, or call sites first (`Select-String` / `rg`) and read only the relevant line ranges instead of whole large files.
+   - **Batch Independent Calls**: Run independent read-only lookups or edits to separate files in parallel rather than sequential round-trips.
+   - **Scoped Iteration, Single Final Gate**: Run targeted tests (e.g., `npx vitest run <file>`) while iterating, then run the full mandatory verification suite (`npx tsc --noEmit`, `npm test`, `npm run build`, `node --check`) once after your final edit.
 
 ---
 
@@ -60,7 +64,7 @@ For full rule details and examples, read the authoritative documents in `docs/st
 
 ---
 
-## B. Coding Standards (`LN-TS-01`, `LN-PERF-01`, `LN-PERF-02`, `LN-SEC-01`, `LN-SEC-02`, `LN-LOCK-01`)
+## B. Coding Standards (`LN-TS-01`, `LN-PERF-01`, `LN-PERF-02`, `LN-PERF-03`, `LN-SEC-01`, `LN-SEC-02`, `LN-LOCK-01`)
 
 1. **Strict Electron IPC Contract & Symlink-Aware Confinement**:
    - Every IPC handler in `electron/main.js` touching the filesystem MUST check `isPathAllowedForIpc()`, which validates both lexical and real filesystem paths (`resolveExistingRealPath` via `fs.realpathSync.native`) to block `../` traversal and symlink/Windows junction escapes, and blocks sensitive system/credential paths (`isCriticalSystemPath`: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `AppData`, `/etc`, `/var`, `/usr`, etc.).
@@ -70,11 +74,12 @@ For full rule details and examples, read the authoritative documents in `docs/st
 2. **Zero Wildcard Icon Imports & On-Demand Heavy Asset Loading**:
    - NEVER use `import * as ...` on `lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, or `iconoir-react`. Register pack icons via explicit named imports in `src/lib/iconRegistries.ts`.
    - NEVER eagerly inject large UMD/browser scripts (such as `mammoth.browser.min.js`) at application startup in `src/main.tsx` or `index.html`; lazy-load them on demand when the feature is invoked (`ensureMammothLoaded()` in `src/lib/docxUtils.ts`).
-3. **React & Canvas Performance Hygiene**:
+3. **React, Canvas & Large-Vault Performance Hygiene (`LN-PERF-02`, `LN-PERF-03`)**:
    - Wrap expensive initializers in lazy `useState(() => ...)` / `useRef`.
    - Keep `keyboardLanguage` isolated in `KeyboardLanguageContext` (`useKeyboardLanguage()`); never put high-frequency typing state into `AppSettingsContext`.
    - Continuous `requestAnimationFrame` canvas loops (such as `RelationsView.tsx`) MUST be demand-driven: pause when hidden in background tabs (`width <= 0 || height <= 0 || document.hidden`) or when physics/camera/hover animations converge, cache `getComputedStyle(document.documentElement)` lookups via `MutationObserver`, and reuse module-scoped `Intl.Segmenter` singletons (`src/lib/graphUtils.ts`).
    - Do not mount nested `<TooltipProvider>` wrappers (root `src/App.tsx` owns the single `<TooltipProvider>`).
+   - **Large-Vault & High-Frequency Hygiene (`LN-PERF-03`)**: Debounce/throttle high-frequency operations (search filtering, auto-save, index/graph rebuilds, persistence writes); bound, paginate, or virtualize large lists/trees (large vaults, search results, trash) and avoid O(N²) full-vault scans, repeated regex/parser instantiation inside loops, or deep-cloning entire note trees on every edit.
 4. **Security & Data Integrity (International Standard)**:
    - `sanitizeHtml` fails closed (`return ""`). Always sanitize HTML from external document imports (`docxToHtml`), PDF/Print/DOC export generators (`generatePdfHtml`, `generateDocHtml`), and dynamic SVG/HTML strings (`dangerouslySetInnerHTML`). Validate dynamic SVG colors (`SAFE_CSS_COLOR_RE`), clamp numeric SVG dimensions (`clampNumericOption`), and sanitize custom `@font-face` rules.
    - OAuth 2.0 loopback flows (`google-oauth-login`) MUST enforce both PKCE (`code_challenge`) and cryptographic `state` CSRF verification (`queryState === oauthState`), sanitize loopback HTML parameters, and emit `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
@@ -110,7 +115,10 @@ For full rule details and examples, read the authoritative documents in `docs/st
    - **English register**:
      - Match the same calm, concise desktop-app voice: `"built-in browser"` / `"external browser"` (not `"embedded browser"` / `"webview"`), `"Sign-in unavailable..."` / `"Could not..."` / `"restricts..."` (not harsh `"blocked"` or internal jargon).
    - Always inspect existing `settings.*` and `webViewer.*` entries in `th.ts`/`en.ts` before authoring new copy so vocabulary and register stay unified.
-4. **Forbidden Patterns** (enforced automatically by `src/translation/translations.test.ts`):
+4. **Formal Punctuation & Navigation Separators (No Arrow Glyphs or Em-Dashes in UI Copy)**:
+   - **No Directional Arrows in UI Text**: Never use Unicode arrow glyphs (`→`, `←`, `↑`, `↓`, `↔`, or extended arrows) in UI copy, navigation paths, breadcrumbs, What's New, tips, or error guidance. Use `>` for menu/setting paths (e.g., `Settings > Shortcuts`, `การตั้งค่า > ทางลัด`) and `/` for language or bidirectional pairs (e.g., `Thai / English`, `ไทย / อังกฤษ`). Exceptions: literal symbol badges/previews such as `M↓` (`NoteFormatIndicator`), Smart Typography rules/examples `(© / → / …)`, and emoji picker items.
+   - **No Em-Dashes (`—`) in UI Copy**: Never use the long em-dash (`—`) in user-facing text, release notes, tips, templates, or messages, as it reads like unpolished AI-generated prose. Use standard punctuation instead (commas `,`, colons `:`, periods `.`, semicolons `;`, or standard hyphens `-` where appropriate). Exceptions: literal Smart Typography rules/examples and empty-value placeholders (`—`).
+5. **Forbidden Patterns** (enforced automatically by `src/translation/translations.test.ts`):
    - NO inline `isTh ? "ไทย" : "EN"` or `language === "th" ? ... : ...` ternaries in UI components.
    - NO dead `t("existing.key") || "Fallback"` fallbacks.
    - NO hardcoded Thai or English user-facing strings in toasts, aria-labels, tooltips, or modals.

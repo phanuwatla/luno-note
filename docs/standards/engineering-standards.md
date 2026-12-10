@@ -21,7 +21,7 @@
 
 ---
 
-## Master Rulebook (21 Standards)
+## Master Rulebook (22 Standards)
 
 ### 1. `LN-UI-01` — Existing UI as Reference & Visual Identity Preservation
 - **Rule Name**: Existing UI as Reference & Design Consistency
@@ -443,3 +443,19 @@
 - **Incorrect Example**: Adding a new `<SelectItem>` to New File dialogs (`Sidebar.tsx` / `Editor.tsx`) and `CreateNoteOptions` without registering it in `src/lib/noteCrypto.ts` or verifying lock/unlock/relock end-to-end.
 - **Allowed Exceptions**: Non-creatable external/binary/media attachments (images, audio, video, PDFs, archives) and virtual/system tabs.
 - **Enforcement Scope**: `src/lib/noteCrypto.ts`, `src/components/Sidebar.tsx`, `src/components/Editor.tsx`, `src/pages/Index.tsx`, format-specific editors/previews, and automated guards in `src/lib/noteCrypto.test.ts` & `src/lib/securityAndIntegrity.test.ts`.
+
+---
+
+### 22. `LN-PERF-03` — Large-Vault Scalability, Debounced Work & Bounded Rendering
+- **Rule Name**: Large-Vault & High-Frequency Operation Efficiency
+- **Purpose**: Keep Luno Note responsive when a workspace contains hundreds or thousands of notes, large media folders, or rapid user input.
+- **Requirements**:
+  - Debounce or throttle high-frequency operations (sidebar/command search, auto-save, link/graph re-indexing, `localStorage` persistence) rather than running full-vault scans or disk writes on every keystroke.
+  - Avoid O(N²) full-vault scans, repeated `new RegExp(...)` / parser instantiation inside tight loops, or deep-cloning entire note/tree arrays on every single-note edit.
+  - Bound, paginate, or virtualize large rendered collections (large file trees, search result lists, trash lists, version histories) so DOM node count stays predictable.
+  - Defer heavy metadata extraction or content indexing off the critical startup/mount path when not immediately visible.
+- **Rationale**: Linear or quadratic work over an entire vault on every keystroke or note edit degrades typing latency and UI responsiveness as user knowledge bases grow.
+- **Correct Example**: Debouncing search input, hoisting `RegExp` / `Intl.Segmenter` / parser instances outside loops, and updating only the affected note entry in state.
+- **Incorrect Example**: Scanning and regex-parsing every note's full content synchronously inside a React render or on every `onChange` keystroke.
+- **Allowed Exceptions**: Explicit user-triggered one-shot operations (e.g., workspace export or manual full-vault search) with async/progress handling.
+- **Enforcement Scope**: `src/hooks/**`, `src/lib/**`, `src/components/Sidebar.tsx`, `src/components/Search*`, `src/pages/Index.tsx`.

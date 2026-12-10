@@ -13,7 +13,7 @@ import {
 } from "@/lib/shortcuts";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { getContrastToneFromLuminance } from "@/lib/colorContrast";
-import { applyVisualThemeAccentHarmony } from "@/lib/visualThemeHarmony";
+import { applyVisualThemeToneHarmony } from "@/lib/visualThemeHarmony";
 
 export type AppTheme =
   | "emerald"
@@ -37,6 +37,13 @@ export type AppTheme =
   | "slate"
   | "custom";
 export type ColorScheme = "light" | "dark" | "system";
+/**
+ * Independent surface/background tone for the active Visual Theme:
+ * - `"default"`: keeps the Visual Theme's original palette 100% untouched regardless of Accent Color
+ * - `"match-accent"`: automatically harmonizes the Visual Theme with the active Accent Color (including custom)
+ * - Preset tone (`"emerald" | ... | "slate"`): explicit surface sub-tone independent of Accent Color
+ */
+export type AppearanceStyleTone = "default" | "match-accent" | Exclude<AppTheme, "custom">;
 
 export interface AppThemeConfig {
   id: AppTheme;
@@ -108,14 +115,20 @@ export function hexToHsl(hex: string): { h: number; s: number; l: number; hslStr
 export function applyCustomAccentCssVars(
   hex: string,
   colorScheme: ColorScheme,
-  appearanceStyle?: AppearanceStyle
+  appearanceStyle?: AppearanceStyle,
+  appearanceStyleTone?: AppearanceStyleTone
 ): void {
   if (typeof document === "undefined") return;
   const resolvedHex = hex || "#26A295";
   const activeStyle =
     appearanceStyle ||
     ((document.documentElement.getAttribute("data-app-style") as AppearanceStyle) || "default");
-  applyVisualThemeAccentHarmony(activeStyle, "custom", resolvedHex);
+  const activeStyleTone =
+    appearanceStyleTone ||
+    ((document.documentElement.getAttribute("data-app-style-tone") as AppearanceStyleTone) || "match-accent");
+  if (activeStyleTone === "match-accent") {
+    applyVisualThemeToneHarmony(activeStyle, "match-accent", "custom", resolvedHex);
+  }
   document.documentElement.setAttribute("data-app-theme", "custom");
   document.documentElement.setAttribute("data-custom-accent-color", resolvedHex);
   const logoFilter = getThemeLogoFilter("custom", resolvedHex);
@@ -210,10 +223,19 @@ function getCachedThemeDefaultForeground(
   appearanceStyle: AppearanceStyle,
   isDark: boolean,
   theme?: AppTheme,
-  customAccentColor?: string
+  customAccentColor?: string,
+  appearanceStyleTone?: AppearanceStyleTone
 ): { fg: string; mutedFg: string } {
-  const accentKey = theme === "custom" ? `custom:${customAccentColor || ""}` : theme || "";
-  const key = `${appearanceStyle}:${accentKey}:${isDark ? "dark" : "light"}`;
+  const effectiveTone = appearanceStyleTone || "match-accent";
+  const toneKey =
+    effectiveTone === "default"
+      ? "default"
+      : effectiveTone === "match-accent"
+      ? theme === "custom"
+        ? `match:custom:${customAccentColor || ""}`
+        : `match:${theme || ""}`
+      : effectiveTone;
+  const key = `${appearanceStyle}:${toneKey}:${isDark ? "dark" : "light"}`;
   const cached = themeDefaultForegroundCache.get(key);
   if (cached) return cached;
 
@@ -269,6 +291,7 @@ export function applyCustomTextColorCssVars(options: {
   editorColor?: string;
   colorScheme: ColorScheme;
   appearanceStyle: AppearanceStyle;
+  appearanceStyleTone?: AppearanceStyleTone;
   theme?: AppTheme;
   customAccentColor?: string;
 }): void {
@@ -290,7 +313,8 @@ export function applyCustomTextColorCssVars(options: {
           options.appearanceStyle,
           isDark,
           options.theme,
-          options.customAccentColor
+          options.customAccentColor,
+          options.appearanceStyleTone
         )
       : null;
 
@@ -1653,6 +1677,7 @@ export interface AppSettings {
   editorFontFamily: FontFamilyOption;
   theme: AppTheme;
   appearanceStyle: AppearanceStyle;
+  appearanceStyleTone: AppearanceStyleTone;
   colorScheme: ColorScheme;
   autoSave: boolean;
   reopenTabs: boolean;
@@ -1850,6 +1875,11 @@ const VALID_THEMES: AppTheme[] = [
   "slate",
   "custom",
 ];
+const VALID_APPEARANCE_STYLE_TONES: AppearanceStyleTone[] = [
+  "default",
+  "match-accent",
+  ...(VALID_THEMES.filter((t): t is Exclude<AppTheme, "custom"> => t !== "custom")),
+];
 const VALID_COLOR_SCHEMES: ColorScheme[] = ["light", "dark", "system"];
 export const VALID_FONT_FAMILIES: FontFamilyOption[] = [
   "inter",
@@ -1956,6 +1986,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorFontFamily: "inter",
   theme: "emerald",
   appearanceStyle: "default",
+  appearanceStyleTone: "match-accent",
   colorScheme: "system",
   autoSave: true,
   reopenTabs: true,
@@ -2072,6 +2103,10 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     normalizedRawStyle && VALID_APPEARANCE_STYLES.includes(normalizedRawStyle as AppearanceStyle)
       ? (normalizedRawStyle as AppearanceStyle)
       : "default";
+  const appearanceStyleTone: AppearanceStyleTone =
+    raw?.appearanceStyleTone && VALID_APPEARANCE_STYLE_TONES.includes(raw.appearanceStyleTone as AppearanceStyleTone)
+      ? (raw.appearanceStyleTone as AppearanceStyleTone)
+      : "match-accent";
   const colorScheme: ColorScheme = raw?.colorScheme && VALID_COLOR_SCHEMES.includes(raw.colorScheme as ColorScheme) ? (raw.colorScheme as ColorScheme) : "system";
   const confirmBeforeDelete = raw?.confirmBeforeDelete !== false;
 
@@ -2337,6 +2372,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     editorFontFamily,
     theme,
     appearanceStyle,
+    appearanceStyleTone,
     colorScheme,
     autoSave: typeof raw?.autoSave === "boolean" ? raw.autoSave : DEFAULT_SETTINGS.autoSave,
     reopenTabs: typeof raw?.reopenTabs === "boolean" ? raw.reopenTabs : DEFAULT_SETTINGS.reopenTabs,
@@ -2916,6 +2952,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     }
     const update: Partial<AppSettings> = {
       appearanceStyle: styleId,
+      appearanceStyleTone: "match-accent",
       theme: opt.recommendedTheme,
       customInterfaceTextColor: "",
       customEditorTextColor: "",
@@ -2947,9 +2984,16 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const activeStyle = settings.appearanceStyle || "default";
-    applyVisualThemeAccentHarmony(activeStyle, settings.theme, settings.customAccentColor);
+    const activeStyleTone = settings.appearanceStyleTone || "match-accent";
+    applyVisualThemeToneHarmony(
+      activeStyle,
+      activeStyleTone,
+      settings.theme,
+      settings.customAccentColor
+    );
     document.documentElement.setAttribute("data-app-theme", settings.theme);
     document.documentElement.setAttribute("data-app-style", activeStyle);
+    document.documentElement.setAttribute("data-app-style-tone", activeStyleTone);
     document.documentElement.setAttribute("data-app-font", settings.fontFamily);
     document.documentElement.setAttribute("data-editor-font", settings.editorFontFamily || settings.fontFamily);
     document.documentElement.setAttribute("lang", settings.language || "en");
@@ -2959,7 +3003,12 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
     const applyCustomThemeVars = () => {
       if (settings.theme === "custom") {
-        applyCustomAccentCssVars(settings.customAccentColor || "#26A295", settings.colorScheme, activeStyle);
+        applyCustomAccentCssVars(
+          settings.customAccentColor || "#26A295",
+          settings.colorScheme,
+          activeStyle,
+          activeStyleTone
+        );
       } else {
         clearCustomAccentCssVars();
       }
@@ -2973,7 +3022,16 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       mq.addEventListener("change", handleMqChange);
       return () => mq.removeEventListener("change", handleMqChange);
     }
-  }, [settings.theme, settings.customAccentColor, settings.appearanceStyle, settings.fontFamily, settings.editorFontFamily, settings.colorScheme, settings.language]);
+  }, [
+    settings.theme,
+    settings.customAccentColor,
+    settings.appearanceStyle,
+    settings.appearanceStyleTone,
+    settings.fontFamily,
+    settings.editorFontFamily,
+    settings.colorScheme,
+    settings.language,
+  ]);
 
   // Dynamically update document favicon to match theme accent color (debounced so rapid color changes stay smooth)
   useEffect(() => {
@@ -3094,6 +3152,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         editorColor: settings.customEditorTextColor,
         colorScheme: settings.colorScheme,
         appearanceStyle: settings.appearanceStyle || "default",
+        appearanceStyleTone: settings.appearanceStyleTone || "match-accent",
         theme: settings.theme,
         customAccentColor: settings.customAccentColor,
       });
@@ -3117,6 +3176,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     settings.customEditorTextColor,
     settings.colorScheme,
     settings.appearanceStyle,
+    settings.appearanceStyleTone,
     settings.theme,
     settings.customAccentColor,
   ]);

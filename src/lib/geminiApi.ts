@@ -1410,7 +1410,7 @@ export async function runGeminiChatHistory(
     cleanText ||
     (allProposals.length > 0
       ? lang === "en"
-        ? "Done — I have prepared the requested in-app action below."
+        ? "Done. I have prepared the requested in-app action below."
         : "เรียบร้อยครับ ผมจัดการคำสั่งในแอปไว้ให้ด้านล่างแล้วครับ"
       : rawFinalText);
 

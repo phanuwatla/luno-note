@@ -86,7 +86,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "Luno AI รับรู้บริบทในแอปและสั่งงานอย่างปลอดภัย 3 ระดับ",
         },
         description: {
-          en: "Allow Luno AI to read unlocked workspace awareness and execute safe UI actions (switching themes, opening tabs, finding notes) with 1-click Undo, or propose note creation, tagging, appending, and trashing via preview Confirmation Cards—with API keys and PIN-locked notes strictly isolated.",
+          en: "Allow Luno AI to read unlocked workspace awareness and execute safe UI actions (switching themes, opening tabs, finding notes) with 1-click Undo, or propose note creation, tagging, appending, and trashing via preview Confirmation Cards, with API keys and PIN-locked notes strictly isolated.",
           th: "อนุญาตให้ Luno AI รับรู้ภาพรวมการตั้งค่าและไฟล์ที่ไม่ได้ล็อก พร้อมสั่งปรับธีม เปิดแท็บ หรือจัดการการแสดงผลได้ทันทีโดยมีปุ่มย้อนกลับในคลิกเดียว รวมถึงเสนอสร้าง แก้ชื่อ ติดแท็ก หรือย้ายลงถังขยะผ่านการ์ดยืนยันที่ปลอดภัย โดยไม่เข้าถึงคีย์หรือโน้ตที่ล็อก PIN เด็ดขาด",
         },
         icon: Sparkles,
@@ -110,8 +110,8 @@ const RELEASES: ReleaseVersion[] = [
           th: "ปรับแต่งคีย์ลัดได้เองทั่วแอปพร้อมซิงก์ไปยังตัวช่วยซ่อมภาษาทั้งระบบ",
         },
         description: {
-          en: "Record custom keyboard bindings in Settings → Shortcuts across General, Editor formatting, Canvas, PDF tools, and System-wide Fix Language (with real-time validation and conflict detection synced cleanly to Windows Tray helper LunoFixLang).",
-          th: "บันทึกคีย์ลัดใหม่ได้เองใน การตั้งค่า → ทางลัด ทั้งคำสั่งทั่วไป จัดรูปแบบข้อความ แคนวาส PDF และคีย์ลัดซ่อมภาษาทั้งระบบ พร้อมตรวจจับปุ่มชนและซิงก์ไปยังตัวช่วยพื้นหลัง LunoFixLang บน Windows ทันที",
+          en: "Record custom keyboard bindings in Settings > Shortcuts across General, Editor formatting, Canvas, PDF tools, and System-wide Fix Language (with real-time validation and conflict detection synced cleanly to Windows Tray helper LunoFixLang).",
+          th: "บันทึกคีย์ลัดใหม่ได้เองใน การตั้งค่า > ทางลัด ทั้งคำสั่งทั่วไป จัดรูปแบบข้อความ แคนวาส PDF และคีย์ลัดซ่อมภาษาทั้งระบบ พร้อมตรวจจับปุ่มชนและซิงก์ไปยังตัวช่วยพื้นหลัง LunoFixLang บน Windows ทันที",
         },
         icon: KeyRound,
         badge: { en: "Shortcuts", th: "คีย์ลัดอิสระ", variant: "default" },
@@ -202,7 +202,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "วอลเปเปอร์พื้นหลังเอดิเตอร์และตัวเลือกสี Custom 60fps มาตรฐานเดียวกัน",
         },
         description: {
-          en: "Personalize Markdown, Plain Text, Code, Infinite Canvas, PDF, and Media views with a shared background wallpaper (up to 15 MB) featuring opacity, blur, cover/contain/fill/tile fit, and position controls—paired with a 60fps HSV/HEX/Eyedropper Color Picker unified across Settings, Editor, PDF, Canvas, and Icons.",
+          en: "Personalize Markdown, Plain Text, Code, Infinite Canvas, PDF, and Media views with a shared background wallpaper (up to 15 MB) featuring opacity, blur, cover/contain/fill/tile fit, and position controls, paired with a 60fps HSV/HEX/Eyedropper Color Picker unified across Settings, Editor, PDF, Canvas, and Icons.",
           th: "ตั้งค่าภาพพื้นหลังเอดิเตอร์ได้สูงสุด 15 MB (เลือกจากเครื่องหรือ Workspace) ปรับความทึบ เบลอ โหมดจัดวาง และตำแหน่งได้พร้อมกันทั้ง Markdown, โค้ด, แคนวาส, PDF และสื่อ พร้อมแผงเลือกสี custom SV/Hue/HEX/ดูดสี 60fps เดียวกันทั่วทั้งโปรแกรม",
         },
         icon: Image,
@@ -318,7 +318,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "Luno Infinite Canvas (.canvas) รองรับพรีวิวไฟล์สดและวาดเส้นอิสระ",
         },
         description: {
-          en: "Build visual workspaces, flowcharts, and mind maps on an infinite pan-and-zoom board. Create Text notes, Sticky notes, 12 Basic/Flowchart shapes, colored Group frames, live Workspace File embeds (Markdown, Code, PDF, DOCX, Audio, Video), live Web preview cards, freehand Pen/Highlighter strokes, and directional connectors—complete with Minimap, Outline/Backlinks inspector, 4 built-in templates, SVG/PNG export, and full Search, Tags, Relations Graph & Trash support.",
+          en: "Build visual workspaces, flowcharts, and mind maps on an infinite pan-and-zoom board. Create Text notes, Sticky notes, 12 Basic/Flowchart shapes, colored Group frames, live Workspace File embeds (Markdown, Code, PDF, DOCX, Audio, Video), live Web preview cards, freehand Pen/Highlighter strokes, and directional connectors, complete with Minimap, Outline/Backlinks inspector, 4 built-in templates, SVG/PNG export, and full Search, Tags, Relations Graph & Trash support.",
           th: "ออกแบบกระดานความคิด ผังงาน และ Mind Map บนพื้นที่ไร้ขอบเขต รองรับการ์ดข้อความ Sticky Note รูปทรงเรขาคณิตและ Flowchart 12 แบบ กลุ่มการ์ด การฝังไฟล์จาก Workspace แบบโต้ตอบได้จริง (มาร์กดาวน์, โค้ด, PDF, DOCX, เสียง, วิดีโอ) การ์ดเว็บพรีวิว ปากกา/ไฮไลต์วาดเส้นอิสระ และเส้นเชื่อมแบบมีทิศทาง พร้อม Minimap แผงโครงร่าง/Backlinks เทมเพลตเริ่มต้น 4 แบบ การส่งออกเป็น SVG/PNG และการรองรับในค้นหา แท็ก กราฟความสัมพันธ์ และถังขยะครบวงจร",
         },
         icon: Layers,
@@ -330,7 +330,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "สวิตช์เปิด-ปิดการแสดงนามสกุลไฟล์ (.md, .txt, .canvas) ทั่วทั้งแอป",
         },
         description: {
-          en: "Control whether file extensions appear in the Sidebar tree, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Note viewer, Media Pickers, and AI citations—switching cleanly between minimal note titles and explicit filenames without renaming files on disk.",
+          en: "Control whether file extensions appear in the Sidebar tree, Tab Bar, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Locked Note viewer, Media Pickers, and AI citations, switching cleanly between minimal note titles and explicit filenames without renaming files on disk.",
           th: "เลือกแสดงหรือซ่อนนามสกุลไฟล์ได้ทั้งในแถบไฟล์ด้านซ้าย แถบแท็บ แถบ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ โน้ตที่ล็อก และรายการอ้างอิงของ Luno AI โดยไม่เปลี่ยนชื่อไฟล์จริงบนดิสก์",
         },
         icon: FileText,
@@ -342,7 +342,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "Fix Language สลับภาษาคีย์บอร์ดอัตโนมัติทั้งระบบและซิงก์สถานะภาษาแบบเรียลไทม์",
         },
         description: {
-          en: "Built-in LunoFixLang Win32 helper converts mistyped Thai/English text in any Windows app AND automatically switches your active Windows keyboard layout so you can keep typing seamlessly—with live tray/status layout synchronization.",
+          en: "Built-in LunoFixLang Win32 helper converts mistyped Thai/English text in any Windows app AND automatically switches your active Windows keyboard layout so you can keep typing seamlessly, with live tray/status layout synchronization.",
           th: "ตัวช่วยระบบ LunoFixLang (Win32) แปลงข้อความพิมพ์ผิดภาษาไทย/อังกฤษได้ในทุกโปรแกรมบน Windows พร้อมสลับภาษาแป้นพิมพ์ของระบบให้อัตโนมัติทันทีเพื่อพิมพ์ต่อได้ไม่สะดุด และซิงก์สถานะภาษาที่ใช้งานอยู่แบบเรียลไทม์",
         },
         icon: Languages,
@@ -395,8 +395,8 @@ const RELEASES: ReleaseVersion[] = [
         category: { en: "Workspace Extensions, Zoom & System Integration", th: "นามสกุลไฟล์ การซูม และเครื่องมือระบบ" },
         items: [
           {
-            en: "Added Show File Extensions setting (Settings → General) respected uniformly across Sidebar, Tabs, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Search, Media Pickers, and AI context.",
-            th: "เพิ่มการตั้งค่า แสดงนามสกุลไฟล์ (ตั้งค่า → ทั่วไป) ที่ทำงานสอดคล้องกันทั้งในแถบข้าง แท็บ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ และ AI",
+            en: "Added Show File Extensions setting (Settings > General) respected uniformly across Sidebar, Tabs, Breadcrumbs, Home, Favorites, Tags, Templates, Trash, Search, Media Pickers, and AI context.",
+            th: "เพิ่มการตั้งค่า แสดงนามสกุลไฟล์ (ตั้งค่า > ทั่วไป) ที่ทำงานสอดคล้องกันทั้งในแถบข้าง แท็บ Breadcrumb หน้าแรก รายการโปรด แท็ก เทมเพลต ถังขยะ และ AI",
           },
           {
             en: "Added Auto-Switch Keyboard Layout option to System Fix Language powered by compiled Win32 helper LunoFixLang.exe with live layout monitoring.",
@@ -446,7 +446,7 @@ const RELEASES: ReleaseVersion[] = [
       },
       {
         title: {
-          en: "Live Streaming Chat, Stop Control & Gemini→Ollama Auto-Fallback",
+          en: "Live Streaming Chat, Stop Control & Gemini > Ollama Auto-Fallback",
           th: "สตรีมคำตอบสด ปุ่มหยุดสร้างข้อความ และสลับสำรองอัตโนมัติ",
         },
         description: {
@@ -462,7 +462,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "ความรู้การใช้งาน Luno Note ในตัวและระบบป้องกันความปลอดภัย",
         },
         description: {
-          en: "Both Gemini and Ollama assistants understand Luno Note's features, menus, and shortcuts on demand to guide your workflow accurately—while enforcing strict privacy and confidentiality guardrails.",
+          en: "Both Gemini and Ollama assistants understand Luno Note's features, menus, and shortcuts on demand to guide your workflow accurately, while enforcing strict privacy and confidentiality guardrails.",
           th: "ทั้ง Gemini และ Ollama เข้าใจฟีเจอร์ เมนู และคีย์ลัดของ Luno Note อย่างแม่นยำพร้อมแนะนำขั้นตอนการใช้งานได้ทันที ควบคู่กับมาตรการป้องกันความเป็นส่วนตัวและความลับของระบบอย่างเข้มงวด",
         },
         icon: ShieldCheck,
@@ -474,7 +474,7 @@ const RELEASES: ReleaseVersion[] = [
           th: "ระบบแอนิเมชันและจังหวะตอบสนองที่เป็นหนึ่งเดียวทั้งโปรแกรม",
         },
         description: {
-          en: "Smooth, GPU-composited transitions across views, sidebars, tabs, trees, switches, checkboxes, and dialogs with crisp tactile press feedback—while honoring the Toggle Animations accessibility setting down to 0.001ms across every component.",
+          en: "Smooth, GPU-composited transitions across views, sidebars, tabs, trees, switches, checkboxes, and dialogs with crisp tactile press feedback, while honoring the Toggle Animations accessibility setting down to 0.001ms across every component.",
           th: "การเปลี่ยนผ่านหน้าจอ แถบข้าง แท็บ รายการต้นไม้ สวิตช์ และกล่องโต้ตอบที่นุ่มนวลและตอบสนองฉับไวด้วย GPU Compositing พร้อมเคารพการตั้งค่าปิด-เปิดแอนิเมชันอย่างสมบูรณ์ทั้งระบบ",
         },
         icon: Zap,
@@ -498,8 +498,8 @@ const RELEASES: ReleaseVersion[] = [
         category: { en: "Dual AI Provider & Ollama Integration", th: "ระบบ AI คู่ขนานและ Ollama บนเครื่อง" },
         items: [
           {
-            en: "Unified AI Provider switcher (Gemini Cloud / Ollama Local) directly in Luno AI chat header and Settings → AI Assistant.",
-            th: "สลับผู้ให้บริการ AI ระหว่าง Gemini (คลาวด์) และ Ollama (บนเครื่อง) ได้ทั้งจากหน้าแชต Luno AI และหน้า ตั้งค่า → ผู้ช่วย AI",
+            en: "Unified AI Provider switcher (Gemini Cloud / Ollama Local) directly in Luno AI chat header and Settings > AI Assistant.",
+            th: "สลับผู้ให้บริการ AI ระหว่าง Gemini (คลาวด์) และ Ollama (บนเครื่อง) ได้ทั้งจากหน้าแชต Luno AI และหน้า ตั้งค่า > ผู้ช่วย AI",
           },
           {
             en: "Full Ollama execution support across multi-turn chat and all 10 inline Editor AI actions (with automatic small-model selection in Fast style).",
@@ -2277,8 +2277,8 @@ const RELEASES: ReleaseVersion[] = [
     version: "1.0.0",
     releaseDate: "2026",
     tagline: {
-      en: "Initial Release of Luno Note — Fast, Local-first Markdown Workspace",
-      th: "เปิดตัว Luno Note เวอร์ชันแรก — พื้นที่จดบันทึกมาร์กดาวน์ที่รวดเร็วและปลอดภัยในเครื่องคุณ",
+      en: "Initial Release of Luno Note: Fast, Local-first Markdown Workspace",
+      th: "เปิดตัว Luno Note เวอร์ชันแรก: พื้นที่จดบันทึกมาร์กดาวน์ที่รวดเร็วและปลอดภัยในเครื่องคุณ",
     },
     highlights: [
       {
