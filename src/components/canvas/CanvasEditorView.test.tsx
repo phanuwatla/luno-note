@@ -37,11 +37,25 @@ beforeAll(() => {
       pointerId: number;
       pointerType: string;
       pressure: number;
-      constructor(type: string, params: PointerEventInit = {}) {
+      isPrimary: boolean;
+      width: number;
+      height: number;
+      private _coalesced: PointerEvent[];
+      constructor(
+        type: string,
+        params: PointerEventInit & { coalescedEvents?: PointerEvent[] } = {}
+      ) {
         super(type, params);
         this.pointerId = params.pointerId ?? 1;
         this.pointerType = params.pointerType ?? "mouse";
         this.pressure = params.pressure ?? 0;
+        this.isPrimary = params.isPrimary ?? true;
+        this.width = params.width ?? 1;
+        this.height = params.height ?? 1;
+        this._coalesced = params.coalescedEvents ?? [];
+      }
+      getCoalescedEvents() {
+        return this._coalesced;
       }
     }
     globalThis.PointerEvent = JsdomPointerEvent as unknown as typeof PointerEvent;
@@ -2808,5 +2822,269 @@ describe("CanvasEditorView Component", () => {
       const next = parseTransform(worldLayer.style.transform);
       expect(next.zoom).toBeLessThan(afterCtrlZoom.zoom);
     });
+  });
+
+  it("floats canvas toolbar over full-bleed transparent canvas viewport so grid and theme backgrounds blend seamlessly", () => {
+    const { container } = renderCanvas(makeCanvasNote("", "canvas-floating-toolbar-blend"));
+
+    const canvasView = container.querySelector('[data-canvas-view="true"]') as HTMLElement | null;
+    const toolbarWrapper = container.querySelector('[data-canvas-toolbar-wrapper="true"]') as HTMLElement | null;
+    const toolbarCapsule = container.querySelector('[data-canvas-toolbar="true"]') as HTMLElement | null;
+
+    expect(canvasView).toBeInTheDocument();
+    expect(canvasView?.className).toContain("bg-transparent");
+    expect(canvasView?.className).not.toContain("bg-background");
+
+    expect(toolbarWrapper).toBeInTheDocument();
+    expect(toolbarWrapper?.className).toContain("absolute");
+    expect(toolbarWrapper?.className).toContain("top-0");
+    expect(toolbarWrapper?.className).toContain("pointer-events-none");
+    expect(toolbarWrapper?.className).toContain("z-20");
+
+    expect(toolbarCapsule).toBeInTheDocument();
+    expect(toolbarCapsule?.className).toContain("pointer-events-auto");
+  });
+
+  it("supports stylus pen writing with touch-action:none, pressure sensitivity, coalesced samples, palm rejection, and hardware tail eraser", async () => {
+    const { container, onContentChange } = renderCanvas(makeCanvasNote("", "canvas-stylus-pen"));
+    const viewport = container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+
+    // 1. Viewport disables native touch-scroll/gesture hijacking so stylus strokes never pointercancel
+    expect(viewport.className).toContain("touch-none");
+    expect(viewport.className).toContain("select-none");
+    expect(viewport.style.touchAction).toBe("none");
+
+    // 2. Switch to Pen tool and draw with real stylus pointerType="pen" + varying pressure + coalesced samples
+    fireEvent.click(screen.getByRole("button", { name: /^Pen$|^ปากกา$/ }));
+
+    fireEvent.pointerDown(viewport, {
+      pointerId: 50,
+      pointerType: "pen",
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+      pressure: 0.2,
+      clientX: 200,
+      clientY: 200,
+    });
+
+    // Stray palm landing on the touchscreen mid-stroke MUST be ignored and must NOT corrupt or end the pen stroke
+    fireEvent.pointerDown(viewport, {
+      pointerId: 51,
+      pointerType: "touch",
+      isPrimary: false,
+      button: 0,
+      buttons: 1,
+      width: 48,
+      height: 48,
+      clientX: 700,
+      clientY: 500,
+    });
+    fireEvent.pointerMove(viewport, {
+      pointerId: 51,
+      pointerType: "touch",
+      isPrimary: false,
+      buttons: 1,
+      clientX: 740,
+      clientY: 520,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 51,
+      pointerType: "touch",
+      isPrimary: false,
+      buttons: 0,
+      clientX: 740,
+      clientY: 520,
+    });
+
+    // High-frequency coalesced pen samples with rising pressure
+    const c1 = new PointerEvent("pointermove", {
+      pointerId: 50,
+      pointerType: "pen",
+      buttons: 1,
+      pressure: 0.55,
+      clientX: 230,
+      clientY: 205,
+    });
+    const c2 = new PointerEvent("pointermove", {
+      pointerId: 50,
+      pointerType: "pen",
+      buttons: 1,
+      pressure: 0.92,
+      clientX: 260,
+      clientY: 210,
+    });
+    const moveEv = new PointerEvent("pointermove", {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 50,
+      pointerType: "pen",
+      buttons: 1,
+      pressure: 0.92,
+      clientX: 260,
+      clientY: 210,
+    });
+    Object.defineProperty(moveEv, "getCoalescedEvents", { value: () => [c1, c2] });
+    fireEvent(viewport, moveEv);
+
+    fireEvent.pointerUp(viewport, {
+      pointerId: 50,
+      pointerType: "pen",
+      isPrimary: true,
+      button: 0,
+      buttons: 0,
+      pressure: 0,
+      clientX: 260,
+      clientY: 210,
+    });
+
+    await waitFor(() => {
+      expect(onContentChange).toHaveBeenCalled();
+    });
+    const afterPenDoc = JSON.parse(
+      onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+    );
+    expect(afterPenDoc.luno.strokes).toHaveLength(1);
+    const penStroke = afterPenDoc.luno.strokes[0];
+    expect(penStroke.tool).toBe("pen");
+    // Coalesced samples captured (start + c1 + c2 = 3 points) and ZERO points from rejected palm at x=700
+    expect(penStroke.points).toHaveLength(3);
+    expect(penStroke.points[0].p).toBeCloseTo(0.2, 2);
+    expect(penStroke.points[2].p).toBeGreaterThan(0.7);
+    expect(penStroke.points.every((pt: { x: number }) => pt.x < 400)).toBe(true);
+
+    // 3. Stray touch right after pen lift (palm grace window) must NOT create a stray dot/stroke
+    const callsBeforePalm = onContentChange.mock.calls.length;
+    fireEvent.pointerDown(viewport, {
+      pointerId: 52,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+      clientX: 400,
+      clientY: 400,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 52,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+      buttons: 0,
+      clientX: 400,
+      clientY: 400,
+    });
+    expect(onContentChange.mock.calls.length).toBe(callsBeforePalm);
+
+    // 4. Hardware stylus tail eraser (button=5 / buttons=32) erases stroke directly while still in Pen tool
+    fireEvent.pointerDown(viewport, {
+      pointerId: 53,
+      pointerType: "pen",
+      isPrimary: true,
+      button: 5,
+      buttons: 32,
+      clientX: 195,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(viewport, {
+      pointerId: 53,
+      pointerType: "pen",
+      isPrimary: true,
+      buttons: 32,
+      clientX: 265,
+      clientY: 210,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 53,
+      pointerType: "pen",
+      isPrimary: true,
+      button: 5,
+      buttons: 0,
+      clientX: 265,
+      clientY: 210,
+    });
+
+    await waitFor(() => {
+      const latest = JSON.parse(
+        onContentChange.mock.calls[onContentChange.mock.calls.length - 1]?.[1] as string
+      );
+      expect(latest.luno?.strokes ?? []).toHaveLength(0);
+    });
+  });
+
+  it("supports 2-finger pinch-zoom on touchscreen and discards accidental 1-finger touch ink before pinch", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "pinch-card", type: "text", x: 100, y: 100, width: 220, height: 120, text: "Pinch target" },
+      ],
+      edges: [],
+    });
+    const { container, onContentChange } = renderCanvas(makeCanvasNote(board, "canvas-pinch-zoom"));
+    const viewport = container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    const cardEl = container.querySelector('[data-canvas-node-id="pinch-card"]') as HTMLElement;
+    const worldLayer = cardEl.parentElement?.parentElement as HTMLElement;
+
+    const getZoom = () => {
+      const m = worldLayer.style.transform.match(/scale\(([-\d.]+)\)/);
+      return m ? Number(m[1]) : 1;
+    };
+
+    const initialZoom = getZoom();
+    fireEvent.click(screen.getByRole("button", { name: /^Pen$|^ปากกา$/ }));
+
+    // 1st finger touches down, then 2nd finger lands -> transitions to pinch and discards accidental touch dot
+    fireEvent.pointerDown(viewport, {
+      pointerId: 70,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+      clientX: 300,
+      clientY: 300,
+    });
+    fireEvent.pointerDown(viewport, {
+      pointerId: 71,
+      pointerType: "touch",
+      isPrimary: false,
+      button: 0,
+      buttons: 1,
+      clientX: 400,
+      clientY: 300,
+    });
+    // Spread fingers from 100px apart to 200px apart
+    fireEvent.pointerMove(viewport, {
+      pointerId: 70,
+      pointerType: "touch",
+      buttons: 1,
+      clientX: 250,
+      clientY: 300,
+    });
+    fireEvent.pointerMove(viewport, {
+      pointerId: 71,
+      pointerType: "touch",
+      buttons: 1,
+      clientX: 450,
+      clientY: 300,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 70,
+      pointerType: "touch",
+      buttons: 0,
+      clientX: 250,
+      clientY: 300,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 71,
+      pointerType: "touch",
+      buttons: 0,
+      clientX: 450,
+      clientY: 300,
+    });
+
+    await waitFor(() => {
+      expect(getZoom()).toBeGreaterThan(initialZoom);
+    });
+    // Zero accidental strokes committed from the 1st finger touch before the 2nd finger landed
+    expect(onContentChange).not.toHaveBeenCalled();
   });
 });

@@ -572,6 +572,16 @@ export default function NoteEditorPreview({
                 };
               },
             },
+            "data-sticker": {
+              default: null,
+              parseHTML: (element) => element.getAttribute("data-sticker"),
+              renderHTML: (attributes) => {
+                if (!attributes["data-sticker"]) return {};
+                return {
+                  "data-sticker": attributes["data-sticker"],
+                };
+              },
+            },
           };
         },
         addNodeView() {

@@ -57,7 +57,7 @@ describe("WebViewerView Insert Link Functionality", () => {
   it("inserts directly into the active note when exactly 1 active note is open", () => {
     const onInsertMock = vi.fn();
 
-    render(
+    const { container } = render(
       <AppSettingsProvider>
         <WebViewerView
           initialUrl="https://example.com"
@@ -67,6 +67,11 @@ describe("WebViewerView Insert Link Functionality", () => {
         />
       </AppSettingsProvider>
     );
+
+    const omnibox = container.querySelector('[data-web-viewer-omnibox="true"]');
+    const lockSvg = omnibox?.querySelector("svg");
+    expect(lockSvg?.getAttribute("class")).toContain("text-primary");
+    expect(lockSvg?.getAttribute("class")).not.toContain("emerald-");
 
     const insertBtn = screen.getByRole("button", { name: /Insert link to active note|แทรกลิงก์ลงในโน้ตปัจจุบัน/i });
     fireEvent.click(insertBtn);

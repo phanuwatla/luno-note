@@ -4,9 +4,29 @@ import path from "node:path";
 import { savePdfAnnotationSidecar, loadPdfAnnotationSidecar } from "@/lib/inkoPdfBridge";
 import { generateQrCodeSvg } from "@/lib/qrCode";
 import { parseEncryptedEnvelope, isLockableTextFile } from "@/lib/noteCrypto";
-import { sanitizeWorkspaceSettingsPayload, DEFAULT_SETTINGS } from "@/hooks/useAppSettings";
-import { buildLunoAiLiveContext, formatLunoAiLiveContextForPrompt } from "@/lib/lunoAiContext";
-import { validateAndClassifyAiActions, FORBIDDEN_SETTING_KEYS } from "@/lib/lunoAiActions";
+import {
+  APP_THEMES,
+  APPEARANCE_STYLE_OPTIONS,
+  DEFAULT_SETTINGS,
+  FONT_OPTIONS,
+  TOOLBAR_PRESETS,
+  VALID_APPEARANCE_STYLE_TONES,
+  sanitizeWorkspaceSettingsPayload,
+} from "@/hooks/useAppSettings";
+import {
+  buildLunoAiLiveContext,
+  formatLunoAiLiveContextForPrompt,
+  getAvailableAppOptionsCatalog,
+} from "@/lib/lunoAiContext";
+import {
+  FORBIDDEN_SETTING_KEYS,
+  SAFE_TIER0_SETTING_KEYS,
+  SENSITIVE_TIER1_SETTING_KEYS,
+  validateAndClassifyAiActions,
+} from "@/lib/lunoAiActions";
+import { ICON_PACK_OPTIONS } from "@/lib/iconPacks";
+import { NOTE_TEMPLATE_METADATA } from "@/lib/templates";
+import { SYSTEM_TAB_IDS } from "@/lib/systemTabs";
 import { generatePdfHtml } from "@/lib/pdfExportGenerator";
 import { generateDocHtml } from "@/lib/docExportGenerator";
 import { docxToHtml } from "@/lib/docxUtils";
@@ -98,12 +118,14 @@ describe("Security & Data Integrity Regression Guards", () => {
       geminiApiKey: "AIza-secret-key",
       googleDriveClientId: "client-id-secret",
       ollamaBaseUrl: "http://192.168.1.50:11434",
+      aiMemoryNotes: ["Always summarize concisely"],
     } as Parameters<typeof sanitizeWorkspaceSettingsPayload>[0] & { ollamaBaseUrl?: string }) as Record<string, unknown>;
 
     expect(payload.userName).toBeUndefined();
     expect(payload.geminiApiKey).toBeUndefined();
     expect(payload.googleDriveClientId).toBeUndefined();
     expect(payload.ollamaBaseUrl).toBeUndefined();
+    expect(payload.aiMemoryNotes).toBeUndefined();
     expect(payload.theme).toBe("emerald");
   });
 
@@ -300,5 +322,44 @@ describe("Security & Data Integrity Regression Guards", () => {
     );
     expect(blocked).toHaveLength(2);
     expect(blocked.every((a) => a.tier === 2 && a.status === "blocked")).toBe(true);
+  });
+
+  it("LN-AI-01: every AppSettings key, customization catalog, and system tab stays continuously synced with Luno AI", () => {
+    const allSettingKeys = Object.keys(DEFAULT_SETTINGS);
+    for (const key of allSettingKeys) {
+      const inSafe = SAFE_TIER0_SETTING_KEYS.has(key);
+      const inSensitive = SENSITIVE_TIER1_SETTING_KEYS.has(key);
+      const inForbidden = FORBIDDEN_SETTING_KEYS.has(key);
+      const bucketCount = Number(inSafe) + Number(inSensitive) + Number(inForbidden);
+
+      expect(
+        bucketCount,
+        `AppSettings key "${key}" must be classified in EXACTLY ONE Luno AI security bucket (SAFE_TIER0_SETTING_KEYS, SENSITIVE_TIER1_SETTING_KEYS, or FORBIDDEN_SETTING_KEYS) and synced with lunoAiContext.ts & lunoKnowledge.ts (LN-AI-01)`
+      ).toBe(1);
+    }
+
+    // Dynamic options catalog must always reflect live source-of-truth registries
+    const catalog = getAvailableAppOptionsCatalog();
+    expect(catalog.themes).toHaveLength(APP_THEMES.length);
+    expect(catalog.appearanceStyles).toHaveLength(APPEARANCE_STYLE_OPTIONS.length);
+    expect(catalog.appearanceStyleTones).toHaveLength(VALID_APPEARANCE_STYLE_TONES.length);
+    expect(catalog.fonts).toHaveLength(FONT_OPTIONS.length);
+    expect(catalog.iconPacks).toHaveLength(ICON_PACK_OPTIONS.length);
+    expect(catalog.toolbarPresets).toHaveLength(TOOLBAR_PRESETS.length);
+    expect(catalog.templates).toHaveLength(Object.keys(NOTE_TEMPLATE_METADATA).length);
+
+    // Every non-AI system tab must be reachable via open_app_view
+    for (const tabId of SYSTEM_TAB_IDS) {
+      if (tabId === "luno-ai") continue;
+      const result = validateAndClassifyAiActions(
+        [{ type: "open_app_view", payload: { view: tabId } }],
+        { settings: DEFAULT_SETTINGS, notes: [] }
+      );
+      expect(
+        result.length,
+        `System tab "${tabId}" must be supported by Luno AI open_app_view (LN-AI-01)`
+      ).toBe(1);
+      expect(result[0].status).not.toBe("blocked");
+    }
   });
 });

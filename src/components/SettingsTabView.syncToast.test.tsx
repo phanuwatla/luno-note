@@ -90,6 +90,18 @@ describe("SettingsTabView - Google Drive manual sync toast lifecycle", () => {
     renderStorageSettings();
 
     const syncButton = await screen.findByRole("button", { name: en.settings.syncNow });
+
+    const connectedBadges = screen.getAllByText(en.settings.connected);
+    expect(connectedBadges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of connectedBadges) {
+      expect(badge.className).toContain("bg-primary/10");
+      expect(badge.className).toContain("text-primary");
+      expect(badge.className).not.toContain("emerald-");
+      const dot = badge.querySelector("span");
+      expect(dot?.className).toContain("bg-primary");
+      expect(dot?.className).not.toContain("emerald-");
+    }
+
     fireEvent.click(syncButton);
 
     await waitFor(() => {
@@ -116,6 +128,18 @@ describe("SettingsTabView - Google Drive manual sync toast lifecycle", () => {
     renderStorageSettings();
 
     const syncButton = await screen.findByRole("button", { name: en.settings.syncNow });
+
+    const connectedBadges = screen.getAllByText(en.settings.connected);
+    expect(connectedBadges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of connectedBadges) {
+      expect(badge.className).toContain("bg-primary/10");
+      expect(badge.className).toContain("text-primary");
+      expect(badge.className).not.toContain("emerald-");
+      const dot = badge.querySelector("span");
+      expect(dot?.className).toContain("bg-primary");
+      expect(dot?.className).not.toContain("emerald-");
+    }
+
     fireEvent.click(syncButton);
 
     // Immediately upon click, only the "started" toast should be displayed (not "complete")
@@ -149,6 +173,18 @@ describe("SettingsTabView - Google Drive manual sync toast lifecycle", () => {
     renderStorageSettings();
 
     const syncButton = await screen.findByRole("button", { name: en.settings.syncNow });
+
+    const connectedBadges = screen.getAllByText(en.settings.connected);
+    expect(connectedBadges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of connectedBadges) {
+      expect(badge.className).toContain("bg-primary/10");
+      expect(badge.className).toContain("text-primary");
+      expect(badge.className).not.toContain("emerald-");
+      const dot = badge.querySelector("span");
+      expect(dot?.className).toContain("bg-primary");
+      expect(dot?.className).not.toContain("emerald-");
+    }
+
     fireEvent.click(syncButton);
 
     expect(mockToast).toHaveBeenCalledTimes(1);
@@ -181,6 +217,18 @@ describe("SettingsTabView - Google Drive manual sync toast lifecycle", () => {
     renderStorageSettings();
 
     const syncButton = await screen.findByRole("button", { name: en.settings.syncNow });
+
+    const connectedBadges = screen.getAllByText(en.settings.connected);
+    expect(connectedBadges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of connectedBadges) {
+      expect(badge.className).toContain("bg-primary/10");
+      expect(badge.className).toContain("text-primary");
+      expect(badge.className).not.toContain("emerald-");
+      const dot = badge.querySelector("span");
+      expect(dot?.className).toContain("bg-primary");
+      expect(dot?.className).not.toContain("emerald-");
+    }
+
     fireEvent.click(syncButton);
 
     expect(mockToast).toHaveBeenCalledTimes(1);

@@ -261,4 +261,90 @@ describe("Editor Luno AI content targeting", () => {
       expect(container.textContent).toContain("ไฟล์ปรับปรุงแล้ว");
     });
   });
+
+  it("renders toolbar Luno AI panel as literal plain text and passes plain format for .txt files", async () => {
+    const plainTextContent = [
+      "Recipe: Handcrafted Truffle Cream Fettuccine",
+      "=============================================",
+      "Overview",
+      "--------",
+      "- Prep Time: 15 mins",
+      "[x] Main Ingredients: Fresh fettuccine",
+      "[ ] Seasoning: Black truffle paste",
+    ].join("\n");
+
+    const txtNote: Note = {
+      id: "test-note-plain-txt-ai",
+      title: "recipe.txt",
+      content: plainTextContent,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      fileName: "recipe.txt",
+      contentFormat: "plain",
+    };
+
+    const proposedPlainText = [
+      "สูตรอาหาร: เฟตตูชินีครีมทรัฟเฟิล",
+      "=============================================",
+      "ภาพรวม",
+      "--------",
+      "- เวลาเตรียม: 15 นาที",
+      "[x] วัตถุดิบหลัก: เส้นเฟตตูชินีสด",
+      "[ ] เครื่องปรุง: เพสต์เห็ดทรัฟเฟิลดำ",
+    ].join("\n");
+
+    (geminiApi.runGeminiAction as any).mockResolvedValueOnce({
+      result: proposedPlainText,
+      modelUsed: "gemini-2.5-flash",
+    });
+
+    const { container } = render(
+      <AppSettingsProvider>
+        <EditorWithAiSettings note={txtNote} />
+      </AppSettingsProvider>
+    );
+
+    const aiBtn = await screen.findByRole("button", { name: /Luno AI/i });
+    await waitFor(() => {
+      expect(aiBtn).not.toBeDisabled();
+    });
+
+    window.dispatchEvent(
+      new CustomEvent("luno:trigger-ai-action", {
+        detail: { action: "translate" },
+      })
+    );
+
+    await waitFor(() => {
+      expect(geminiApi.runGeminiAction).toHaveBeenCalled();
+    });
+
+    const callArgs = (geminiApi.runGeminiAction as any).mock.calls[0];
+    expect(callArgs[1]).toBe("translate");
+    expect(callArgs[2]).toBe(plainTextContent);
+    expect(callArgs[5]).toBe("plain");
+
+    // Verify AiAssistantPanel renders plain text literally (no Markdown lists, checkboxes, or <hr>)
+    const acceptBtn = await screen.findByRole("button", { name: /ยอมรับ|Accept|เอา/i });
+    const aiPanel = container.querySelector('[data-ai-panel="true"]');
+    expect(aiPanel).not.toBeNull();
+    expect(aiPanel?.querySelector('[data-ai-plain-text="original"]')?.textContent).toBe(plainTextContent);
+    expect(aiPanel?.querySelector('[data-ai-plain-text="proposed"]')?.textContent).toBe(proposedPlainText);
+    expect(aiPanel?.querySelector(".editor-markdown-content")).toBeNull();
+    expect(aiPanel?.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(aiPanel?.querySelector("ul")).toBeNull();
+    expect(aiPanel?.querySelector("hr")).toBeNull();
+
+    // Accepting diff inserts literal plain-text paragraphs without checkboxes or bullet lists
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.click(acceptBtn);
+
+    await waitFor(() => {
+      const editorEl = container.querySelector(".tiptap");
+      expect(editorEl?.querySelector('input[type="checkbox"]')).toBeNull();
+      expect(editorEl?.querySelector("ul")).toBeNull();
+      expect(editorEl?.textContent).toContain("[x] วัตถุดิบหลัก: เส้นเฟตตูชินีสด");
+      expect(editorEl?.textContent).toContain("- เวลาเตรียม: 15 นาที");
+    });
+  });
 });

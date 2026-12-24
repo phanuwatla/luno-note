@@ -59,6 +59,7 @@ import { Button } from "@/components/ui/button";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
   type NoteCollectionSortBy,
@@ -70,6 +71,7 @@ import {
   usePersistedCollectionViewMode,
 } from "@/components/shared/NoteCollectionPrimitives";
 import type { Note } from "@/hooks/useNotes";
+import type { WorkspaceSharedState } from "@/lib/workspaceSharedItems";
 
 interface TagsTabViewProps {
   notes: Note[];
@@ -78,6 +80,8 @@ interface TagsTabViewProps {
   onRenameTagGlobally?: (oldTag: string, newTag: string) => void;
   onDeleteTagGlobally?: (tag: string) => void;
   onCreateBlankNote?: () => void;
+  sharedState?: WorkspaceSharedState;
+  rootFolderName?: string | null;
 }
 
 export type TagsSortBy = NoteCollectionSortBy;
@@ -93,6 +97,8 @@ export default function TagsTabView({
   onRenameTagGlobally,
   onDeleteTagGlobally,
   onCreateBlankNote,
+  sharedState,
+  rootFolderName,
 }: TagsTabViewProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -595,7 +601,7 @@ export default function TagsTabView({
                   }`}
                 >
                   <span>#{tag}</span>
-                  <span className="text-[10px] font-mono opacity-80 ml-1">({count})</span>
+                  <span className="text-[10px] tabular-nums opacity-80 ml-1">({count})</span>
                   {(onRenameTagGlobally || onDeleteTagGlobally) && (
                     <DropdownMenu
                       open={openMenuTag === tag}
@@ -738,6 +744,13 @@ export default function TagsTabView({
                               <span className="font-semibold text-foreground text-xs truncate group-hover:text-primary transition-colors">
                                 {getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                               </span>
+                              <NoteSharedIndicator
+                                note={note}
+                                sharedState={sharedState}
+                                rootFolderName={rootFolderName}
+                                tooltipSide="top"
+                                className="h-3.5 w-3.5"
+                              />
                               {displayTags && displayTags.length > 0 &&
                                 displayTags.slice(0, 3).map((tag, idx) => (
                                   <button
@@ -877,6 +890,13 @@ export default function TagsTabView({
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
+                              <NoteSharedIndicator
+                                note={note}
+                                sharedState={sharedState}
+                                rootFolderName={rootFolderName}
+                                tooltipSide="top"
+                                className="h-3.5 w-3.5"
+                              />
                               <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md border border-border/40 bg-sidebar-accent/60 text-muted-foreground uppercase">
                                 .{formatExt.toLowerCase()}
                               </span>

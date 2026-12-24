@@ -15,8 +15,15 @@ export interface EditorSearchStats {
   current: number;
 }
 
+export interface EditorSearchOptionsFlags {
+  matchCase?: boolean;
+  wholeWord?: boolean;
+}
+
 export interface EditorSearchPluginState {
   query: string;
+  matchCase: boolean;
+  wholeWord: boolean;
   matches: EditorSearchMatch[];
   currentIndex: number;
   decorations: DecorationSet;
@@ -27,7 +34,8 @@ export interface EditorSearchOptions {
 }
 
 type EditorSearchMeta =
-  | { type: "setQuery"; query: string; preferredIndex?: number }
+  | { type: "setQuery"; query: string; preferredIndex?: number; matchCase?: boolean; wholeWord?: boolean }
+  | { type: "setOptions"; matchCase?: boolean; wholeWord?: boolean }
   | { type: "next" }
   | { type: "prev" }
   | { type: "clear" };
@@ -36,28 +44,35 @@ export const editorSearchPluginKey = new PluginKey<EditorSearchPluginState>("edi
 
 export const MAX_EDITOR_SEARCH_MATCHES = 2000;
 const MAX_PREFILL_SELECTION_LENGTH = 200;
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
 
 const EMPTY_SEARCH_STATE: EditorSearchPluginState = {
   query: "",
+  matchCase: false,
+  wholeWord: false,
   matches: [],
   currentIndex: -1,
   decorations: DecorationSet.empty,
 };
 
 /**
- * Scans every textblock in the ProseMirror document for case-insensitive literal
- * matches of `query`, supporting matches that span across inline marks (e.g. bold,
- * italic, highlight, links) without crossing hard breaks or inline atom nodes.
+ * Scans every textblock in the ProseMirror document for literal matches of `query`
+ * (optionally case-sensitive and/or whole-word), supporting matches that span across
+ * inline marks (e.g. bold, italic, highlight, links) without crossing hard breaks or
+ * inline atom nodes.
  */
 export function findDocumentSearchMatches(
   doc: PMNode,
   query: string,
-  maxMatches: number = MAX_EDITOR_SEARCH_MATCHES
+  maxMatches: number = MAX_EDITOR_SEARCH_MATCHES,
+  options?: EditorSearchOptionsFlags
 ): EditorSearchMatch[] {
   const trimmed = query.trim();
   if (!trimmed || maxMatches <= 0) return [];
 
-  const needle = trimmed.toLowerCase();
+  const matchCase = Boolean(options?.matchCase);
+  const wholeWord = Boolean(options?.wholeWord);
+  const needle = matchCase ? trimmed : trimmed.toLowerCase();
   const matches: EditorSearchMatch[] = [];
 
   doc.descendants((node, pos) => {
@@ -84,8 +99,8 @@ export function findDocumentSearchMatches(
 
     if (!blockText) return false;
 
-    const lowerBlockText = blockText.toLowerCase();
-    const hasLengthDrift = lowerBlockText.length !== blockText.length;
+    const searchBlockText = matchCase ? blockText : blockText.toLowerCase();
+    const hasLengthDrift = !matchCase && searchBlockText.length !== blockText.length;
 
     let lowerToOrigMap: number[] | null = null;
     if (hasLengthDrift) {
@@ -99,8 +114,8 @@ export function findDocumentSearchMatches(
     }
 
     let searchFrom = 0;
-    while (searchFrom <= lowerBlockText.length - needle.length) {
-      const idx = lowerBlockText.indexOf(needle, searchFrom);
+    while (searchFrom <= searchBlockText.length - needle.length) {
+      const idx = searchBlockText.indexOf(needle, searchFrom);
       if (idx === -1) break;
 
       const origStartIdx = lowerToOrigMap ? lowerToOrigMap[idx] : idx;
@@ -122,7 +137,16 @@ export function findDocumentSearchMatches(
           }
         }
 
-        if (!crossesBoundary) {
+        let passesWholeWord = true;
+        if (wholeWord && !crossesBoundary) {
+          const prevChar = origStartIdx > 0 ? blockText[origStartIdx - 1] : "";
+          const nextChar = origEndIdx + 1 < blockText.length ? blockText[origEndIdx + 1] : "";
+          if ((prevChar && WORD_CHAR_RE.test(prevChar)) || (nextChar && WORD_CHAR_RE.test(nextChar))) {
+            passesWholeWord = false;
+          }
+        }
+
+        if (!crossesBoundary && passesWholeWord) {
           const from = posMap[origStartIdx];
           const to = posMap[origEndIdx] + 1;
           if (from >= 0 && to > from && to <= doc.content.size) {
@@ -312,16 +336,97 @@ function readSearchResult(editor: CoreEditor): {
 
 export function setEditorSearchQuery(
   editor: CoreEditor | null,
-  query: string
+  query: string,
+  options?: EditorSearchOptionsFlags
 ): { stats: EditorSearchStats; activeMatch: EditorSearchMatch | null } {
   if (!editor || editor.isDestroyed) {
     return { stats: { total: 0, current: -1 }, activeMatch: null };
   }
   const tr = editor.state.tr
     .setMeta("addToHistory", false)
-    .setMeta(editorSearchPluginKey, { type: "setQuery", query } satisfies EditorSearchMeta);
+    .setMeta(editorSearchPluginKey, {
+      type: "setQuery",
+      query,
+      matchCase: options?.matchCase,
+      wholeWord: options?.wholeWord,
+    } satisfies EditorSearchMeta);
   editor.view.dispatch(tr);
   return readSearchResult(editor);
+}
+
+export function setEditorSearchOptions(
+  editor: CoreEditor | null,
+  options: EditorSearchOptionsFlags
+): { stats: EditorSearchStats; activeMatch: EditorSearchMatch | null } {
+  if (!editor || editor.isDestroyed) {
+    return { stats: { total: 0, current: -1 }, activeMatch: null };
+  }
+  const tr = editor.state.tr
+    .setMeta("addToHistory", false)
+    .setMeta(editorSearchPluginKey, {
+      type: "setOptions",
+      matchCase: options.matchCase,
+      wholeWord: options.wholeWord,
+    } satisfies EditorSearchMeta);
+  editor.view.dispatch(tr);
+  return readSearchResult(editor);
+}
+
+export function replaceCurrentEditorSearchMatch(
+  editor: CoreEditor | null,
+  replacement: string
+): { replaced: boolean; stats: EditorSearchStats; activeMatch: EditorSearchMatch | null } {
+  if (!editor || editor.isDestroyed || !editor.isEditable) {
+    return { replaced: false, stats: { total: 0, current: -1 }, activeMatch: null };
+  }
+  const state = editorSearchPluginKey.getState(editor.state);
+  if (!state || state.matches.length === 0) {
+    return { replaced: false, stats: { total: 0, current: -1 }, activeMatch: null };
+  }
+  const idx =
+    state.currentIndex >= 0 && state.currentIndex < state.matches.length
+      ? state.currentIndex
+      : 0;
+  const match = state.matches[idx];
+  if (!match || match.from < 0 || match.to > editor.state.doc.content.size) {
+    return { replaced: false, ...readSearchResult(editor) };
+  }
+
+  unfoldHeadingsContainingPos(editor, match.from);
+  const tr = editor.state.tr.insertText(replacement, match.from, match.to);
+  editor.view.dispatch(tr);
+  return { replaced: true, ...readSearchResult(editor) };
+}
+
+export function replaceAllEditorSearchMatches(
+  editor: CoreEditor | null,
+  replacement: string
+): { replacedCount: number; stats: EditorSearchStats } {
+  if (!editor || editor.isDestroyed || !editor.isEditable) {
+    return { replacedCount: 0, stats: { total: 0, current: -1 } };
+  }
+  const state = editorSearchPluginKey.getState(editor.state);
+  if (!state || state.matches.length === 0) {
+    return { replacedCount: 0, stats: { total: 0, current: -1 } };
+  }
+
+  const matchesDesc = [...state.matches].sort((a, b) => b.from - a.from);
+  for (const m of matchesDesc) {
+    unfoldHeadingsContainingPos(editor, m.from);
+  }
+
+  const tr = editor.state.tr;
+  let replacedCount = 0;
+  for (const m of matchesDesc) {
+    if (m.from >= 0 && m.to <= tr.doc.content.size && m.from < m.to) {
+      tr.insertText(replacement, m.from, m.to);
+      replacedCount += 1;
+    }
+  }
+  if (replacedCount > 0) {
+    editor.view.dispatch(tr);
+  }
+  return { replacedCount, stats: readSearchResult(editor).stats };
 }
 
 export function findNextEditorSearchMatch(
@@ -383,18 +488,70 @@ export const EditorSearch = Extension.create<EditorSearchOptions>({
             const meta = tr.getMeta(editorSearchPluginKey) as EditorSearchMeta | undefined;
 
             if (meta?.type === "clear") {
-              return EMPTY_SEARCH_STATE;
+              return {
+                ...EMPTY_SEARCH_STATE,
+                matchCase: prevState.matchCase,
+                wholeWord: prevState.wholeWord,
+              };
+            }
+
+            if (meta?.type === "setOptions") {
+              const nextMatchCase = meta.matchCase !== undefined ? Boolean(meta.matchCase) : prevState.matchCase;
+              const nextWholeWord = meta.wholeWord !== undefined ? Boolean(meta.wholeWord) : prevState.wholeWord;
+              if (!prevState.query.trim()) {
+                return {
+                  ...EMPTY_SEARCH_STATE,
+                  matchCase: nextMatchCase,
+                  wholeWord: nextWholeWord,
+                };
+              }
+              const matches = findDocumentSearchMatches(tr.doc, prevState.query, MAX_EDITOR_SEARCH_MATCHES, {
+                matchCase: nextMatchCase,
+                wholeWord: nextWholeWord,
+              });
+              if (matches.length === 0) {
+                return {
+                  query: prevState.query,
+                  matchCase: nextMatchCase,
+                  wholeWord: nextWholeWord,
+                  matches: [],
+                  currentIndex: -1,
+                  decorations: DecorationSet.empty,
+                };
+              }
+              const cursorPos = tr.selection.from;
+              const nearestIdx = matches.findIndex((m) => m.from >= cursorPos);
+              const currentIndex = nearestIdx !== -1 ? nearestIdx : 0;
+              return {
+                query: prevState.query,
+                matchCase: nextMatchCase,
+                wholeWord: nextWholeWord,
+                matches,
+                currentIndex,
+                decorations: buildEditorSearchDecorations(tr.doc, matches, currentIndex),
+              };
             }
 
             if (meta?.type === "setQuery") {
               const nextQuery = String(meta.query ?? "");
+              const nextMatchCase = meta.matchCase !== undefined ? Boolean(meta.matchCase) : prevState.matchCase;
+              const nextWholeWord = meta.wholeWord !== undefined ? Boolean(meta.wholeWord) : prevState.wholeWord;
               if (!nextQuery.trim()) {
-                return EMPTY_SEARCH_STATE;
+                return {
+                  ...EMPTY_SEARCH_STATE,
+                  matchCase: nextMatchCase,
+                  wholeWord: nextWholeWord,
+                };
               }
-              const matches = findDocumentSearchMatches(tr.doc, nextQuery);
+              const matches = findDocumentSearchMatches(tr.doc, nextQuery, MAX_EDITOR_SEARCH_MATCHES, {
+                matchCase: nextMatchCase,
+                wholeWord: nextWholeWord,
+              });
               if (matches.length === 0) {
                 return {
                   query: nextQuery,
+                  matchCase: nextMatchCase,
+                  wholeWord: nextWholeWord,
                   matches: [],
                   currentIndex: -1,
                   decorations: DecorationSet.empty,
@@ -402,6 +559,10 @@ export const EditorSearch = Extension.create<EditorSearchOptions>({
               }
 
               let currentIndex = 0;
+              const sameQueryAndOptions =
+                prevState.query.trim().toLowerCase() === nextQuery.trim().toLowerCase() &&
+                prevState.matchCase === nextMatchCase &&
+                prevState.wholeWord === nextWholeWord;
               if (
                 typeof meta.preferredIndex === "number" &&
                 meta.preferredIndex >= 0 &&
@@ -409,7 +570,7 @@ export const EditorSearch = Extension.create<EditorSearchOptions>({
               ) {
                 currentIndex = meta.preferredIndex;
               } else if (
-                prevState.query.trim().toLowerCase() === nextQuery.trim().toLowerCase() &&
+                sameQueryAndOptions &&
                 prevState.currentIndex >= 0 &&
                 prevState.currentIndex < matches.length
               ) {
@@ -422,6 +583,8 @@ export const EditorSearch = Extension.create<EditorSearchOptions>({
 
               return {
                 query: nextQuery,
+                matchCase: nextMatchCase,
+                wholeWord: nextWholeWord,
                 matches,
                 currentIndex,
                 decorations: buildEditorSearchDecorations(tr.doc, matches, currentIndex),
@@ -455,13 +618,18 @@ export const EditorSearch = Extension.create<EditorSearchOptions>({
               if (!prevState.query.trim()) {
                 return prevState;
               }
-              const matches = findDocumentSearchMatches(tr.doc, prevState.query);
+              const matches = findDocumentSearchMatches(tr.doc, prevState.query, MAX_EDITOR_SEARCH_MATCHES, {
+                matchCase: prevState.matchCase,
+                wholeWord: prevState.wholeWord,
+              });
               const currentIndex =
                 matches.length === 0
                   ? -1
                   : Math.min(Math.max(prevState.currentIndex, 0), matches.length - 1);
               return {
                 query: prevState.query,
+                matchCase: prevState.matchCase,
+                wholeWord: prevState.wholeWord,
                 matches,
                 currentIndex,
                 decorations: buildEditorSearchDecorations(tr.doc, matches, currentIndex),

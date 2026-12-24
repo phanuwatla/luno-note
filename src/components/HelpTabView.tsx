@@ -6,7 +6,6 @@ import {
   Columns,
   Cloud,
   Tag,
-  Sparkles,
   Loader2,
   RefreshCw,
   Download,
@@ -25,6 +24,7 @@ import { toast } from "@/hooks/use-toast";
 import { getToolbarIcon } from "@/lib/iconPacks";
 import { APP_VERSION, APP_AUTHOR, APP_AUTHOR_URL, APP_ABOUT_CREDIT, openExternalUrl } from "@/lib/appVersion";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
+import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import { ShortcutsSection } from "@/components/shared/ShortcutsSection";
 import { AboutUpdateCard } from "@/components/shared/AboutUpdateCard";
 
@@ -163,7 +163,7 @@ export default function HelpTabView({
       {
         title: "AI Assistant (Luno AI)",
         desc: t("help.intelligentCompanionToSummarizeRewri"),
-        icon: Sparkles,
+        icon: LunoAIIcon,
       },
       {
         title: t("help.splitViewDualPane"),
@@ -431,11 +431,11 @@ export default function HelpTabView({
                                   <button
                                     type="button"
                                     onClick={() => handleCopy(item.syntax, codeId)}
-                                    className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 active:scale-95 transition-all font-mono text-[11px] font-semibold text-foreground cursor-pointer shrink-0 flex items-center gap-1.5"
+                                    className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 active:scale-95 transition-all text-[11px] font-semibold text-foreground cursor-pointer shrink-0 flex items-center gap-1.5"
                                   >
                                     <span>{item.syntax}</span>
                                     {copiedCode === codeId ? (
-                                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                      <Check className="h-3 w-3 text-primary shrink-0" />
                                     ) : null}
                                   </button>
                                 </TooltipTrigger>

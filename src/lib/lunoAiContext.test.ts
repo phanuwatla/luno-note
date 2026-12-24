@@ -37,6 +37,7 @@ describe("lunoAiContext — Real-Time Safe Snapshot & Privacy Isolation", () => 
       language: "th",
       colorScheme: "dark",
       appearanceStyle: "cyberpunk",
+      appearanceStyleTone: "match-accent",
       theme: "violet",
       fontFamily: "ibmPlexThai",
       editorFontFamily: "firaCode",
@@ -62,6 +63,8 @@ describe("lunoAiContext — Real-Time Safe Snapshot & Privacy Isolation", () => 
     expect(snapshot.appearance.colorScheme).toBe("dark");
     expect(snapshot.appearance.resolvedColorScheme).toBe("dark");
     expect(snapshot.appearance.appearanceStyle).toBe("cyberpunk");
+    expect(snapshot.appearance.appearanceStyleTone).toBe("match-accent");
+    expect(snapshot.appearance.supportsAppearanceStyleTone).toBe(true);
     expect(snapshot.appearance.theme).toBe("violet");
     expect(snapshot.appearance.fontFamily).toBe("ibmPlexThai");
     expect(snapshot.appearance.editorFontFamily).toBe("firaCode");
@@ -185,5 +188,25 @@ describe("lunoAiContext — Real-Time Safe Snapshot & Privacy Isolation", () => 
     const snapshot = buildLunoAiLiveContext({ settings, notes: [] });
     expect(snapshot.user.displayName).not.toContain("</luno_live_state>");
     expect(snapshot.user.displayName).not.toContain("<system>");
+  });
+
+  it("formats ultra-lean essential live state with real-time identity, tone, and memories", () => {
+    const settings = makeSettings({
+      userName: "Ploy",
+      appearanceStyle: "nord",
+      appearanceStyleTone: "match-accent",
+      theme: "violet",
+      aiMemoryNotes: ["ตอบกระชับเป็นข้อๆ"],
+    });
+    const snapshot = buildLunoAiLiveContext({ settings, notes: [] });
+    const essential = formatLunoAiLiveContextForPrompt(snapshot, "essential");
+    const full = formatLunoAiLiveContextForPrompt(snapshot, "full");
+
+    expect(essential).toContain("<luno_live_state>");
+    expect(essential).toContain('User: "Ploy"');
+    expect(essential).toContain("tone=match-accent");
+    expect(essential).toContain("accent=violet");
+    expect(essential).toContain("ตอบกระชับเป็นข้อๆ");
+    expect(essential.length).toBeLessThan(full.length * 0.5);
   });
 });

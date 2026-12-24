@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import {
   VALID_ICON_PACK_IDS,
   ICON_PACK_OPTIONS,
@@ -33,6 +34,14 @@ describe("iconPacks integrity & multi-pack support", () => {
         expect(direct, `Missing TOOLBAR_ICON_MAP.${toolId}["${pack}"]`).toBeDefined();
         expect(getToolbarIcon(toolId, pack)).toBe(direct);
       }
+    }
+  });
+
+  it("uses LunoAIIcon for ai and aiAssistant across all icon packs while keeping sparkles pack-specific", () => {
+    for (const pack of VALID_ICON_PACK_IDS) {
+      expect(getToolbarIcon("ai", pack)).toBe(LunoAIIcon);
+      expect(getToolbarIcon("aiAssistant", pack)).toBe(LunoAIIcon);
+      expect(getToolbarIcon("sparkles", pack)).not.toBe(LunoAIIcon);
     }
   });
 

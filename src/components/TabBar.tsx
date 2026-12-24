@@ -35,13 +35,13 @@ import {
   ContextMenuSubContent,
 } from "@/components/ui/context-menu";
 import WindowControls from "@/components/WindowControls";
+import { PanelRightCloseIcon } from "@/components/icons/PanelRightCloseIcon";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { isSystemTab as checkIsSystemTab, isWebViewerTab } from "@/lib/systemTabs";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { toast } from "@/hooks/use-toast";
 import { APP_VERSION } from "@/lib/appVersion";
-import lunoLogo from "@/assets/luno-logo.png";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { getNoteDisplayName } from "@/lib/fileIconUtils";
 
@@ -58,6 +58,8 @@ interface TabBarProps {
   onSplitTab?: (id: string) => void;
   onNewTab?: () => void;
   onReorderTabs?: (fromIndex: number, toIndex: number) => void;
+  showWindowControls?: boolean;
+  onCloseSplit?: () => void;
 }
 
 function WebFaviconIcon({ note, isActive }: { note: Note; isActive: boolean }) {
@@ -239,7 +241,7 @@ const TabItem = React.memo(function TabItem({
             isDragging ? "opacity-40 scale-[0.98] bg-muted/60" : ""
           } ${
             isActive
-              ? "bg-background text-foreground shadow-sm border-t border-x border-border/40 font-semibold"
+              ? "bg-background text-foreground font-semibold"
               : "text-muted-foreground/80 hover:text-foreground hover:bg-background/40 font-medium"
           }`}
           onClick={() => onSelectTab(note.id)}
@@ -437,6 +439,8 @@ function TabBarComponent({
   onSplitTab,
   onNewTab,
   onReorderTabs,
+  showWindowControls = true,
+  onCloseSplit,
 }: TabBarProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -483,19 +487,19 @@ function TabBarComponent({
   return (
       <div
         data-tabbar="true"
-        className="flex items-center justify-between bg-sidebar-accent/50 h-10 select-none shrink-0 border-b border-border/30"
+        className="relative flex items-center justify-between bg-sidebar-accent/50 h-10 select-none shrink-0 border-b border-border/30"
         style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
       >
         <div
           ref={scrollRef}
-          className="no-scrollbar flex items-end gap-0.5 overflow-x-auto px-2 pt-1 h-full flex-1 min-w-0"
+          className="no-scrollbar relative z-10 -mb-px flex items-end gap-0.5 overflow-x-auto px-3 pt-1 self-stretch flex-1 min-w-0"
         >
           {tabs.length === 0 ? (
             <div
               data-tab-item="true"
               data-active="true"
               style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-              className="group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-2 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 bg-background text-foreground shadow-sm border-t border-x border-border/40 font-semibold"
+              className="group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-2 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 bg-background text-foreground font-semibold"
             >
               <FileText className="h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0 flex-1 truncate">{t("editor.newTab")}</span>
@@ -578,7 +582,7 @@ function TabBarComponent({
                   onClick={onNewTab}
                   aria-label={t("editor.newTab")}
                   style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/80 hover:bg-background/60 hover:text-foreground transition-colors mb-0.5 ml-1"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/80 hover:bg-background/60 hover:text-foreground transition-colors mb-1 ml-2.5"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -588,8 +592,29 @@ function TabBarComponent({
           )}
         </div>
 
-        {/* Custom Windows Controls (-, □, ✕) */}
-        <WindowControls />
+        {/* Close Split & Custom Windows Controls (-, □, ✕) */}
+        {(onCloseSplit || showWindowControls) && (
+          <div className="flex items-center shrink-0">
+            {onCloseSplit && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={onCloseSplit}
+                    aria-label={t("editor.closeSplit")}
+                    style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-background/60 hover:text-foreground transition-colors mr-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <PanelRightCloseIcon className="h-3.5 w-3.5 pointer-events-none" />
+                    <span className="sr-only">{t("editor.closeSplit")}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("editor.closeSplit")}</TooltipContent>
+              </Tooltip>
+            )}
+            {showWindowControls && <WindowControls />}
+          </div>
+        )}
       </div>
   );
 }
@@ -598,6 +623,8 @@ function areTabBarPropsEqual(prevProps: TabBarProps, nextProps: TabBarProps): bo
   if (prevProps.activeTabId !== nextProps.activeTabId) return false;
   if (prevProps.onSelectTab !== nextProps.onSelectTab) return false;
   if (prevProps.onCloseTab !== nextProps.onCloseTab) return false;
+  if (prevProps.showWindowControls !== nextProps.showWindowControls) return false;
+  if (prevProps.onCloseSplit !== nextProps.onCloseSplit) return false;
 
   const prevTabs = prevProps.tabs;
   const nextTabs = nextProps.tabs;

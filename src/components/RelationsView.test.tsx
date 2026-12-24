@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import RelationsView from "./RelationsView";
-import { AppSettingsProvider } from "@/hooks/useAppSettings";
+import { AppSettingsProvider, FONT_FAMILY_CSS } from "@/hooks/useAppSettings";
 import type { Note } from "@/hooks/useNotes";
 
 const mockNotes: Note[] = [
@@ -43,6 +43,24 @@ const mockNotes: Note[] = [
 describe("RelationsView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-app-font");
+    document.documentElement.removeAttribute("data-editor-font");
+    document.documentElement.removeAttribute("data-app-theme");
+    document.documentElement.removeAttribute("data-custom-accent-color");
+    document.documentElement.style.removeProperty("--app-font-family");
+    document.documentElement.style.removeProperty("--primary");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-app-font");
+    document.documentElement.removeAttribute("data-editor-font");
+    document.documentElement.removeAttribute("data-app-theme");
+    document.documentElement.removeAttribute("data-custom-accent-color");
+    document.documentElement.style.removeProperty("--app-font-family");
+    document.documentElement.style.removeProperty("--primary");
   });
 
   it("renders status bar with note count, image count, and links count", () => {
@@ -141,5 +159,333 @@ describe("RelationsView", () => {
     expect(screen.queryByText(/1 รูปภาพ|1 images/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/1 วิดีโอ|1 videos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/1 เสียง|1 audio/i)).not.toBeInTheDocument();
+  });
+
+  it("renders canvas node labels using the active interface font rather than editor font", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        fontFamily: "prompt",
+        editorFontFamily: "serif",
+        enableAnimations: false,
+      })
+    );
+
+    const drawnFonts: string[] = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillText: vi.fn(function (this: { font: string }) {
+        drawnFonts.push(this.font);
+      }),
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+    };
+
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(mockCtx as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    render(
+      <AppSettingsProvider>
+        <RelationsView notes={mockNotes} />
+      </AppSettingsProvider>
+    );
+
+    act(() => {
+      while (rafCallbacks.length > 0) {
+        const cb = rafCallbacks.shift();
+        cb?.(performance.now());
+      }
+    });
+
+    expect(getContextSpy).toHaveBeenCalledWith("2d");
+    expect(drawnFonts.length).toBeGreaterThan(0);
+    expect(drawnFonts.every((font) => font.includes(FONT_FAMILY_CSS.prompt))).toBe(true);
+    expect(drawnFonts.some((font) => font.includes("Noto Serif Thai"))).toBe(false);
+  });
+
+  it("updates canvas node labels when a custom interface font is applied via --app-font-family", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        fontFamily: "custom-luno-ui",
+        editorFontFamily: "mono",
+        enableAnimations: false,
+      })
+    );
+    document.documentElement.style.setProperty("--app-font-family", "'My Custom UI Font', sans-serif");
+
+    const drawnFonts: string[] = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillText: vi.fn(function (this: { font: string }) {
+        drawnFonts.push(this.font);
+      }),
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+    };
+
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      mockCtx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    render(
+      <AppSettingsProvider>
+        <RelationsView notes={mockNotes} />
+      </AppSettingsProvider>
+    );
+
+    act(() => {
+      while (rafCallbacks.length > 0) {
+        const cb = rafCallbacks.shift();
+        cb?.(performance.now());
+      }
+    });
+
+    expect(drawnFonts.length).toBeGreaterThan(0);
+    expect(drawnFonts.every((font) => font.includes("'My Custom UI Font', sans-serif"))).toBe(true);
+
+    // Simulate custom font rename / reload event
+    drawnFonts.length = 0;
+    document.documentElement.style.setProperty("--app-font-family", "'Renamed UI Font', sans-serif");
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("luno:custom-fonts-changed"));
+      while (rafCallbacks.length > 0) {
+        const cb = rafCallbacks.shift();
+        cb?.(performance.now());
+      }
+    });
+
+    expect(drawnFonts.length).toBeGreaterThan(0);
+    expect(drawnFonts.every((font) => font.includes("'Renamed UI Font', sans-serif"))).toBe(true);
+  });
+
+  it("harmonizes note and media node colors with the active primary theme instead of hardcoding emerald", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        theme: "rose",
+        colorScheme: "light",
+        enableAnimations: false,
+      })
+    );
+
+    const mediaNotes: Note[] = [
+      {
+        id: "note-harmony-1",
+        title: "Gallery",
+        fileName: "Gallery.md",
+        content:
+          "![Pic](pic.png) ![[clip.mp4]] ![[voice.mp3]] ![[spec.pdf]]",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ];
+
+    const filledColors: string[] = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(function (this: { fillStyle: string }) {
+        filledColors.push(this.fillStyle);
+      }),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillText: vi.fn(),
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+    };
+
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      mockCtx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    render(
+      <AppSettingsProvider>
+        <RelationsView notes={mediaNotes} />
+      </AppSettingsProvider>
+    );
+
+    act(() => {
+      while (rafCallbacks.length > 0) {
+        const cb = rafCallbacks.shift();
+        cb?.(performance.now());
+      }
+    });
+
+    // Exclude canvas background mask fills (#ffffff / #090d16)
+    const nodeColors = filledColors.filter((c) => c.startsWith("hsl("));
+    expect(nodeColors.length).toBeGreaterThanOrEqual(5);
+
+    // None of the nodes should be hardcoded to Emerald (174), Violet (262), or Sky (199)
+    expect(nodeColors.some((c) => c.startsWith("hsl(174 "))).toBe(false);
+    expect(nodeColors.some((c) => c.startsWith("hsl(262 "))).toBe(false);
+    expect(nodeColors.some((c) => c.startsWith("hsl(199 "))).toBe(false);
+
+    // Rose primary (hue 347) anchors note & image nodes, with analogous companions (315, 13, 43)
+    expect(nodeColors.some((c) => c.startsWith("hsl(347 "))).toBe(true);
+    expect(nodeColors.some((c) => c.startsWith("hsl(315 "))).toBe(true);
+    expect(nodeColors.some((c) => c.startsWith("hsl(13 "))).toBe(true);
+    expect(nodeColors.some((c) => c.startsWith("hsl(43 "))).toBe(true);
+  });
+
+  it("harmonizes node colors with a custom primary accent color", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        theme: "custom",
+        customAccentColor: "#2563EB",
+        colorScheme: "light",
+        enableAnimations: false,
+      })
+    );
+
+    const filledColors: string[] = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(function (this: { fillStyle: string }) {
+        filledColors.push(this.fillStyle);
+      }),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillText: vi.fn(),
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+    };
+
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      mockCtx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    render(
+      <AppSettingsProvider>
+        <RelationsView notes={mockNotes} />
+      </AppSettingsProvider>
+    );
+
+    act(() => {
+      while (rafCallbacks.length > 0) {
+        const cb = rafCallbacks.shift();
+        cb?.(performance.now());
+      }
+    });
+
+    const nodeColors = filledColors.filter((c) => c.startsWith("hsl("));
+    expect(nodeColors.length).toBeGreaterThan(0);
+    // Custom blue #2563EB has hue ~221; must not fall back to Emerald (hue 174)
+    expect(nodeColors.some((c) => c.startsWith("hsl(174 "))).toBe(false);
+    expect(nodeColors.some((c) => c.startsWith("hsl(221 "))).toBe(true);
+  });
+
+  it("keeps relations header and canvas container transparent so theme backgrounds blend seamlessly with tab and page", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <RelationsView notes={mockNotes} />
+      </AppSettingsProvider>
+    );
+
+    const header = container.querySelector('[data-relations-header="true"]');
+    const canvas = container.querySelector("canvas");
+    const canvasContainer = canvas?.parentElement;
+
+    expect(header).toBeInTheDocument();
+    expect(header?.className).toContain("bg-transparent");
+    expect(header?.className).not.toContain("bg-background");
+    expect(header?.className).toContain("border-b");
+    expect(header?.className).toContain("border-border/40");
+
+    expect(canvasContainer).toBeTruthy();
+    expect(canvasContainer?.className).toContain("bg-transparent");
+    expect(canvasContainer?.className).not.toContain("bg-background");
   });
 });

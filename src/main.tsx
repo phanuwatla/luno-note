@@ -33,6 +33,7 @@ import "@fontsource/trirong/400.css";
 import "@fontsource/trirong/500.css";
 import "@fontsource/trirong/600.css";
 import "@fontsource/trirong/700.css";
+import "./styles/notoColorEmoji.css";
 import App from "./App.tsx";
 import "./index.css";
 

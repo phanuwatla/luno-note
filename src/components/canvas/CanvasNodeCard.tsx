@@ -49,6 +49,8 @@ import {
   resolveFileTextContent,
   type CanvasFilePreviewKind,
 } from "@/lib/canvas/canvasMediaResolver";
+import { isCanvasStickerNode } from "@/lib/canvas/canvasSchema";
+import { getFigmaRotateCursor, getRotatedResizeCursor } from "@/lib/selectionCursor";
 
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
@@ -77,6 +79,8 @@ interface CanvasNodeCardProps {
   resolveAssetDataUrl?: (assetPath: string) => Promise<string | null>;
   onPointerDownNode: (e: React.PointerEvent, node: CanvasNode) => void;
   onStartResize: (e: React.PointerEvent, node: CanvasNode, handle: ResizeHandle) => void;
+  onStartRotate?: (e: React.PointerEvent, node: CanvasNode) => void;
+  onResetRotation?: (nodeId: string) => void;
   onStartConnect: (e: React.PointerEvent, node: CanvasNode, side: CanvasNodeSide) => void;
   onFinishConnect: (node: CanvasNode, side: CanvasNodeSide) => void;
   isConnectTargetActive: boolean;
@@ -101,6 +105,32 @@ const RESIZE_HANDLES: Array<{ handle: ResizeHandle; className: string; cursor: s
   { handle: "s", className: "left-3 right-3 -bottom-1 h-2 z-[4]", cursor: "ns-resize" },
   { handle: "sw", className: "-left-1.5 -bottom-1.5 h-3 w-3 z-[6]", cursor: "nesw-resize" },
   { handle: "w", className: "top-3 bottom-3 -left-1 w-2 z-[4]", cursor: "ew-resize" },
+];
+
+const STICKER_PDF_HANDLES: ReadonlyArray<{
+  handle: ResizeHandle;
+  positionClass: string;
+}> = [
+  { handle: "nw", positionClass: "left-0 top-0" },
+  { handle: "n", positionClass: "left-1/2 top-0" },
+  { handle: "ne", positionClass: "left-full top-0" },
+  { handle: "e", positionClass: "left-full top-1/2" },
+  { handle: "se", positionClass: "left-full top-full" },
+  { handle: "s", positionClass: "left-1/2 top-full" },
+  { handle: "sw", positionClass: "left-0 top-full" },
+  { handle: "w", positionClass: "left-0 top-1/2" },
+];
+
+const STICKER_ROTATE_CORNERS: ReadonlyArray<{
+  corner: "nw" | "ne" | "se" | "sw";
+  baseAngle: number;
+  offsetX: -1 | 1;
+  offsetY: -1 | 1;
+}> = [
+  { corner: "nw", baseAngle: 0, offsetX: -1, offsetY: -1 },
+  { corner: "ne", baseAngle: 90, offsetX: 1, offsetY: -1 },
+  { corner: "se", baseAngle: 180, offsetX: 1, offsetY: 1 },
+  { corner: "sw", baseAngle: 270, offsetX: -1, offsetY: 1 },
 ];
 
 const CONNECTOR_PORTS: Array<{ side: CanvasNodeSide; className: string }> = [
@@ -164,6 +194,8 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
   resolveAssetDataUrl: resolveAssetDataUrlProp,
   onPointerDownNode,
   onStartResize,
+  onStartRotate,
+  onResetRotation,
   onStartConnect,
   onFinishConnect,
   isConnectTargetActive,
@@ -245,11 +277,13 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
     return resolveMatchingNote(nodeFile, notes);
   }, [nodeType, nodeFile, notes]);
 
+  const nodeSubpath = node.type === "file" ? node.subpath : undefined;
+
   // Resolve file preview classification (image, audio, video, pdf, canvas, html, code, plain, markdown, docx, binary)
   const initialPreviewMeta = useMemo(() => {
     if (nodeType !== "file") return { kind: "binary" as CanvasFilePreviewKind };
-    return resolveFilePreviewMeta(nodeFile, matchedNote);
-  }, [nodeType, nodeFile, matchedNote]);
+    return resolveFilePreviewMeta(nodeFile, matchedNote, nodeSubpath);
+  }, [nodeType, nodeFile, matchedNote, nodeSubpath]);
 
   const [resolvedKind, setResolvedKind] = useState<CanvasFilePreviewKind>(initialPreviewMeta.kind);
   const [resolvedMediaSrc, setResolvedMediaSrc] = useState<string | null>(null);
@@ -651,6 +685,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
     return undefined;
   }, [node.fontFamily, customFonts]);
   const hasExplicitNoFill = node.fillColor === "none";
+  const isStickerNode = isCanvasStickerNode(node);
   const customFillOpacity = Math.max(0.1, Math.min(1, (node.fillOpacity ?? 100) / 100));
   const vectorStrokeColor =
     isSelected || isConnectTargetActive
@@ -670,7 +705,8 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
       data-canvas-node="true"
       data-canvas-node-id={node.id}
       data-canvas-node-type={node.type}
-      data-canvas-node-shape={node.shape || "card"}
+      data-canvas-node-shape={isStickerNode ? "sticker" : node.shape || "card"}
+      data-canvas-sticker={isStickerNode ? "true" : undefined}
       data-canvas-selected={isSelected || isConnectTargetActive ? "true" : undefined}
       data-canvas-colored={palette ? "true" : undefined}
       aria-selected={isSelected ? "true" : undefined}
@@ -708,11 +744,19 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
         }
       }}
       style={{
-        transform: `translate3d(${node.x}px, ${node.y}px, 0)`,
+        transform:
+          isStickerNode && node.rotation && Math.abs(node.rotation) > 0.05
+            ? `translate3d(${node.x}px, ${node.y}px, 0) rotate(${node.rotation}deg)`
+            : `translate3d(${node.x}px, ${node.y}px, 0)`,
+        transformOrigin: "center center",
         width: `${node.width}px`,
         height: `${node.height}px`,
         borderColor: isVectorShape
           ? undefined
+          : isStickerNode
+          ? isSelected || isConnectTargetActive
+            ? "hsl(var(--primary))"
+            : "transparent"
           : isSelected || isConnectTargetActive
           ? isGroup && palette?.accent
             ? palette.accent
@@ -725,15 +769,15 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
               ? "var(--canvas-group-border, hsl(var(--muted-foreground) / 0.36))"
               : undefined),
         borderWidth:
-          !isVectorShape && !isGroup && (node.borderWidth !== undefined || node.noStroke)
+          !isVectorShape && !isGroup && !isStickerNode && (node.borderWidth !== undefined || node.noStroke)
             ? isSelected || isConnectTargetActive
               ? `${Math.max(2, node.borderWidth ?? 2)}px`
               : node.noStroke
               ? "0px"
               : `${node.borderWidth}px`
             : undefined,
-        backgroundColor: isVectorShape
-          ? undefined
+        backgroundColor: isVectorShape || isStickerNode
+          ? "transparent"
           : hasExplicitNoFill && !isGroup
           ? "transparent"
           : isGroup
@@ -746,6 +790,12 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
               isSelected || isConnectTargetActive
                 ? "border-2"
                 : "border-[1.5px]"
+            }`
+          : isStickerNode
+          ? `rounded-none border-0 bg-transparent shadow-none ${
+              isSelected || isConnectTargetActive
+                ? "z-[5]"
+                : "z-[4]"
             }`
           : isVectorShape
           ? `bg-transparent border-0 shadow-none ${
@@ -803,6 +853,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
       {/* Colored tint overlay for non-group rectangular/card nodes (including default sticky note tint) */}
       {!isGroup &&
         !isVectorShape &&
+        !isStickerNode &&
         !hasExplicitNoFill &&
         (customFillColor || palette?.surface || node.shape === "sticky") && (
           <div
@@ -1066,8 +1117,8 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
           style={{ fontFamily: "var(--app-font-family, inherit)" }}
           className="relative h-full w-full"
         >
-          {/* Floating filename label above top-left border */}
-          {zoom >= 0.25 && (
+          {/* Floating filename label above top-left border (hidden for borderless stickers) */}
+          {zoom >= 0.25 && !isStickerNode && (
             <div
               onPointerDown={(e) => {
                 if (isEditing) return;
@@ -1087,7 +1138,11 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
           )}
 
           {/* Edge-to-edge clipped body inside card frame */}
-          <div className={`relative flex h-full w-full flex-col overflow-hidden ${shapeRadiusClass}`}>
+          <div
+            className={`relative flex h-full w-full flex-col ${
+              isStickerNode ? "overflow-visible p-1" : `overflow-hidden ${shapeRadiusClass}`
+            }`}
+          >
             {isLockedMatchedNote || isEncryptedNote(hydratedTextContent) ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-muted-foreground">
                 <LockIcon className="h-6 w-6 opacity-75" />
@@ -1099,7 +1154,11 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
                   src={resolvedMediaSrc}
                   alt={(node as CanvasFileNode).file}
                   onError={recoverFailedMedia}
-                  className="h-full w-full object-cover select-none"
+                  className={
+                    isStickerNode
+                      ? "h-full w-full object-contain select-none drop-shadow-sm"
+                      : "h-full w-full object-cover select-none"
+                  }
                   draggable={false}
                 />
               ) : (
@@ -1445,7 +1504,7 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
       )}
 
       {/* ==================== CONNECTOR PORTS (4 SIDES - SHOW EACH ON LOCAL HOVER) ==================== */}
-      {!readOnly && !isEditing && CONNECTOR_PORTS.map((port) => {
+      {!readOnly && !isEditing && !isStickerNode && CONNECTOR_PORTS.map((port) => {
         const slantedStyle: React.CSSProperties | undefined =
           node.shape === "triangle" && (port.side === "left" || port.side === "right")
             ? { [port.side]: `${Math.round(node.width * 0.25 - 16)}px` }
@@ -1479,8 +1538,97 @@ export const CanvasNodeCard = React.memo(function CanvasNodeCard({
         );
       })}
 
-      {/* ==================== RESIZE HANDLES (INVISIBLE CORNERS + EDGE RAILS) ==================== */}
-      {!readOnly && !isEditing && showResizeHandles && RESIZE_HANDLES.map((item) => (
+      {/* ==================== PDF-EDITOR STYLE SELECTION FRAME (FOR SELECTED STICKERS) ==================== */}
+      {!readOnly && !isEditing && isStickerNode && (isSelected || isConnectTargetActive) && (() => {
+        const safeZoom = Math.max(0.15, zoom || 1);
+        const inv = 1 / safeZoom;
+        const rotDeg = node.rotation || 0;
+        const strokeW = 1.25 * inv;
+        const dashLen = 4 * inv;
+        const sqPx = 6 * inv;
+        const hitPx = 14 * inv;
+        const rotHitPx = 18 * inv;
+        const rotOffsetPx = 16 * inv;
+
+        return (
+          <>
+            <svg
+              data-sticker-selection-frame="true"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[5] h-full w-full overflow-visible"
+            >
+              <rect
+                x="0"
+                y="0"
+                width="100%"
+                height="100%"
+                fill="none"
+                stroke="hsl(var(--primary))"
+                strokeWidth={strokeW}
+                strokeDasharray={`${dashLen} ${dashLen}`}
+              />
+            </svg>
+
+            {/* 4 Figma-style outer-corner rotation zones (no top stem) */}
+            {showResizeHandles && onStartRotate && STICKER_ROTATE_CORNERS.map(({ corner, baseAngle, offsetX, offsetY }) => (
+              <div
+                key={`rotate-${corner}`}
+                data-sticker-rotate-zone={corner}
+                role="button"
+                tabIndex={-1}
+                aria-label={t("sticker.rotateHandle")}
+                style={{
+                  width: `${rotHitPx}px`,
+                  height: `${rotHitPx}px`,
+                  ...(offsetX < 0 ? { left: `${-rotOffsetPx}px` } : { right: `${-rotOffsetPx}px` }),
+                  ...(offsetY < 0 ? { top: `${-rotOffsetPx}px` } : { bottom: `${-rotOffsetPx}px` }),
+                  cursor: getFigmaRotateCursor(baseAngle + rotDeg),
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onStartRotate(e, node);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  onResetRotation?.(node.id);
+                }}
+                className="absolute z-[5]"
+              />
+            ))}
+
+            {/* 8 crisp white square resize handles with primary border */}
+            {showResizeHandles && STICKER_PDF_HANDLES.map(({ handle, positionClass }) => (
+              <div
+                key={handle}
+                data-sticker-resize-handle={handle}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onStartResize(e, node, handle);
+                }}
+                style={{
+                  width: `${hitPx}px`,
+                  height: `${hitPx}px`,
+                  cursor: getRotatedResizeCursor(handle, rotDeg),
+                }}
+                className={`absolute z-[7] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center ${positionClass}`}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: `${sqPx}px`,
+                    height: `${sqPx}px`,
+                    borderWidth: `${strokeW}px`,
+                  }}
+                  className="pointer-events-none block border-solid border-primary bg-white"
+                />
+              </div>
+            ))}
+          </>
+        );
+      })()}
+
+      {/* ==================== RESIZE HANDLES (INVISIBLE CORNERS + EDGE RAILS FOR NON-STICKER CARDS) ==================== */}
+      {!readOnly && !isEditing && !isStickerNode && showResizeHandles && RESIZE_HANDLES.map((item) => (
         <div
           key={item.handle}
           onPointerDown={(e) => {

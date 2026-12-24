@@ -8,6 +8,8 @@ import { getImageFromIndexedDb } from "@/lib/imageStore";
 import { isAudioMedia, isVideoMedia, probeWebmMediaKind } from "@/lib/webmClassifier";
 import { pdfSessionCleanBase64Map } from "@/components/PdfEditorView";
 import { buildLunoAssetUrl } from "@/lib/urlUtils";
+import { isKnownStickerCdnUrl } from "@/lib/stickerCatalog";
+import { resolveCachedStickerUrl } from "@/lib/stickerStore";
 
 export type CanvasFilePreviewKind =
   | "image"
@@ -117,11 +119,15 @@ export function getImageMimeType(pathOrName: string): string {
  */
 export function resolveFilePreviewMeta(
   nodeFile: string,
-  matchedNote?: Note
+  matchedNote?: Note,
+  subpath?: string
 ): ResolvedFilePreviewMeta {
   const fileName = matchedNote?.fileName || nodeFile || "";
   const ext = getExtensionFromPath(fileName);
 
+  if (subpath === "#image" || subpath === "#sticker") {
+    return { kind: "image" };
+  }
   if (PDF_EXT_RE.test(fileName)) {
     return { kind: "pdf" };
   }
@@ -352,6 +358,19 @@ export async function resolveFileMediaSrc(params: {
     return { src: directContent, detectedKind: mediaKind };
   }
 
+  if (
+    nodeFile &&
+    (nodeFile.startsWith("http://") || nodeFile.startsWith("https://"))
+  ) {
+    if (mediaKind === "image" && nodeFile.startsWith("https://") && isKnownStickerCdnUrl(nodeFile)) {
+      const cachedStickerUrl = await resolveCachedStickerUrl(nodeFile);
+      if (cachedStickerUrl) {
+        return { src: cachedStickerUrl, detectedKind: "image" };
+      }
+    }
+    return { src: nodeFile, detectedKind: mediaKind };
+  }
+
   const { cleanFile, matchedRelPath, candidateKeys, fullPathProp } = buildPathCandidates(
     nodeFile,
     matchedNote
@@ -505,14 +524,21 @@ export async function resolveFileMediaSrc(params: {
     }
   }
 
-  // 4. IndexedDB image fallback
-  if (mediaKind === "image" && matchedNote) {
+  // 4. IndexedDB image fallback (supports workspace notes and web-only custom stickers/uploads)
+  if (mediaKind === "image") {
     try {
-      const idbBlob = await getImageFromIndexedDb(matchedNote.id);
-      if (idbBlob) {
-        const url = URL.createObjectURL(idbBlob);
-        imageLocalCache.set(matchedRelPath, url);
-        return { src: url, detectedKind: "image" };
+      const idbKeys = [
+        ...(matchedNote ? [matchedNote.id] : []),
+        ...candidateKeys,
+      ];
+      for (const key of idbKeys) {
+        const idbBlob = await getImageFromIndexedDb(key);
+        if (idbBlob) {
+          const url = URL.createObjectURL(idbBlob);
+          imageLocalCache.set(matchedRelPath, url);
+          imageLocalCache.set(cleanFile, url);
+          return { src: url, detectedKind: "image" };
+        }
       }
     } catch {
       /* ignore */

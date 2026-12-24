@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import FloatingCalculator from "@/components/FloatingCalculator";
-import FloatingClock from "@/components/FloatingClock";
+import FloatingClock, { type FloatingClockExternalCommand } from "@/components/FloatingClock";
 import FloatingTranslator from "@/components/FloatingTranslator";
 import FloatingAudioRecorder from "@/components/FloatingAudioRecorder";
 
@@ -22,6 +22,8 @@ export function FloatingWidgetsHost({ rootDirHandle }: FloatingWidgetsHostProps)
   const [audioRecorderOpen, setAudioRecorderOpen] = useState(false);
 
   const [translatorInitialText, setTranslatorInitialText] = useState("");
+  const [clockExternalCommand, setClockExternalCommand] = useState<FloatingClockExternalCommand | null>(null);
+  const clockCommandCounterRef = useRef(0);
   const targetPaneIdRef = useRef<string | undefined>(undefined);
 
   // Maintain stacking order strictly inside floating z-index layer (40..49)
@@ -100,14 +102,36 @@ export function FloatingWidgetsHost({ rootDirHandle }: FloatingWidgetsHostProps)
       });
     };
 
+    const handleStartClockTimer = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{ mode?: "timer" | "pomodoro"; minutes?: number; autoStart?: boolean }>
+      ).detail;
+      const mode = detail?.mode === "pomodoro" ? "pomodoro" : "timer";
+      const minutes =
+        typeof detail?.minutes === "number" && Number.isFinite(detail.minutes)
+          ? Math.min(180, Math.max(1, Math.round(detail.minutes)))
+          : 25;
+      clockCommandCounterRef.current += 1;
+      setClockExternalCommand({
+        id: clockCommandCounterRef.current,
+        mode,
+        minutes,
+        autoStart: detail?.autoStart !== false,
+      });
+      setClockOpen(true);
+      bringToFront("clock");
+    };
+
     window.addEventListener("app:toggle-calculator", handleToggleCalc);
     window.addEventListener("app:toggle-clock", handleToggleClock);
+    window.addEventListener("app:start-clock-timer", handleStartClockTimer);
     window.addEventListener("app:toggle-translator", handleToggleTranslator);
     window.addEventListener("app:toggle-audio-recorder", handleToggleAudioRecorder);
 
     return () => {
       window.removeEventListener("app:toggle-calculator", handleToggleCalc);
       window.removeEventListener("app:toggle-clock", handleToggleClock);
+      window.removeEventListener("app:start-clock-timer", handleStartClockTimer);
       window.removeEventListener("app:toggle-translator", handleToggleTranslator);
       window.removeEventListener("app:toggle-audio-recorder", handleToggleAudioRecorder);
     };
@@ -147,6 +171,7 @@ export function FloatingWidgetsHost({ rootDirHandle }: FloatingWidgetsHostProps)
         onClose={() => setClockOpen(false)}
         zIndex={zIndexFor("clock")}
         onFocusWindow={() => bringToFront("clock")}
+        externalCommand={clockExternalCommand}
       />
 
       <FloatingTranslator

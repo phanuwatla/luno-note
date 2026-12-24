@@ -315,3 +315,92 @@ export function calculateWorkspaceStatus(
   // 3. Neither ID nor Name exists locally -> Cloud only
   return "cloud_only";
 }
+
+export const WORKSPACE_CLOSED_STORAGE_KEY = "luno_workspace_closed";
+export const ACTIVE_CLOUD_WORKSPACE_STORAGE_KEY = "luno_active_cloud_workspace";
+const LAST_WORKSPACE_NAME_STORAGE_KEY = "luno_last_workspace_name";
+
+function getDefaultStorage(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Records that the user explicitly closed the current workspace so reopening
+ * the app stays in the empty welcome state instead of falling back to Google Drive.
+ */
+export function markWorkspaceClosed(storage: Storage | null = getDefaultStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(WORKSPACE_CLOSED_STORAGE_KEY, "true");
+    storage.removeItem(ACTIVE_CLOUD_WORKSPACE_STORAGE_KEY);
+    storage.removeItem(LAST_WORKSPACE_NAME_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Clears the closed-workspace and active-cloud markers when a local workspace is opened.
+ */
+export function markLocalWorkspaceActive(storage: Storage | null = getDefaultStorage()): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(WORKSPACE_CLOSED_STORAGE_KEY);
+    storage.removeItem(ACTIVE_CLOUD_WORKSPACE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Records that a cloud-only Google Drive workspace is currently active so it
+ * can be restored on next startup unless explicitly closed.
+ */
+export function markCloudWorkspaceActive(
+  workspaceName: string,
+  storage: Storage | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  const trimmed = workspaceName.trim() || "Google Drive";
+  try {
+    storage.removeItem(WORKSPACE_CLOSED_STORAGE_KEY);
+    storage.setItem(ACTIVE_CLOUD_WORKSPACE_STORAGE_KEY, trimmed);
+    storage.setItem(LAST_WORKSPACE_NAME_STORAGE_KEY, trimmed);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Resolves the cloud workspace name to restore on startup, or `null` when no
+ * cloud workspace should be auto-opened (for example, after the user closed their workspace).
+ */
+export function resolveStartupCloudWorkspaceName(options: {
+  storageMode: "local" | "gdrive";
+  isGoogleDriveConnected: boolean;
+  storage?: Storage | null;
+}): string | null {
+  if (options.storageMode !== "gdrive" || !options.isGoogleDriveConnected) {
+    return null;
+  }
+  const storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+  if (!storage) return null;
+
+  try {
+    if (storage.getItem(WORKSPACE_CLOSED_STORAGE_KEY) === "true") {
+      return null;
+    }
+    const activeCloud = storage.getItem(ACTIVE_CLOUD_WORKSPACE_STORAGE_KEY)?.trim();
+    if (activeCloud) {
+      return activeCloud;
+    }
+    const legacyLastName = storage.getItem(LAST_WORKSPACE_NAME_STORAGE_KEY)?.trim();
+    return legacyLastName || null;
+  } catch {
+    return null;
+  }
+}

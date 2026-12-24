@@ -28,7 +28,9 @@ import { useAppSettings } from "@/hooks/useAppSettings";
 import { TrashedNote, formatByteSize } from "@/hooks/useTrash";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
 import { EmptyState } from "@/components/shared/EmptyState";
+import type { WorkspaceSharedState } from "@/lib/workspaceSharedItems";
 import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
 import { getTagColorClass } from "@/lib/tagColors";
 import { stripHtmlAndMarkdown } from "@/lib/snippetUtils";
@@ -41,6 +43,8 @@ interface TrashViewProps {
   onDeletePermanently: (ids: string[]) => void;
   onEmptyTrash: () => void;
   onOpenSettings?: () => void;
+  sharedState?: WorkspaceSharedState;
+  rootFolderName?: string | null;
 }
 
 export { EditorCheckbox } from "@/components/shared/EditorCheckbox";
@@ -62,6 +66,8 @@ export default function TrashView({
   onDeletePermanently,
   onEmptyTrash,
   onOpenSettings,
+  sharedState,
+  rootFolderName,
 }: TrashViewProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -744,6 +750,13 @@ export default function TrashView({
                               <span className="font-semibold text-foreground text-xs truncate">
                                 {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                               </span>
+                              <NoteSharedIndicator
+                                note={note}
+                                sharedState={sharedState}
+                                rootFolderName={rootFolderName}
+                                tooltipSide="top"
+                                className="h-3.5 w-3.5"
+                              />
                               {note.tags && note.tags.length > 0 && (
                                 note.tags.slice(0, 3).map((tag, idx) => (
                                   <span

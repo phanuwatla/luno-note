@@ -82,7 +82,7 @@ export function AppUpdateToastItem() {
           {isDownloaded && (
             <>
               <ToastTitle className="flex items-center gap-1.5 text-[13px] font-bold text-foreground leading-tight">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
                 <span>{t("settings.updateDownloaded")}</span>
               </ToastTitle>
               <ToastDescription className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-2 max-w-full">
@@ -124,7 +124,7 @@ export function AppUpdateToastItem() {
             onClick={() => {
               quitAndInstall();
             }}
-            className="bg-emerald-700 text-white hover:bg-emerald-800 hover:text-white border-transparent gap-1.5 shadow-sm font-medium cursor-pointer"
+            className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground border-transparent gap-1.5 shadow-sm font-medium cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>{t("settings.installAndRestart")}</span>

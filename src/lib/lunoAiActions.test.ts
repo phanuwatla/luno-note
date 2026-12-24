@@ -40,6 +40,7 @@ describe("lunoAiActions — 3-Tier Security Gatekeeper & Multi-Provider Integrat
               userName: "NewName",
               colorScheme: "dark",
               appearanceStyle: "Cyberpunk",
+              appearanceStyleTone: "Follow Accent",
               theme: "Sky Blue",
               fontFamily: "IBM Plex Sans Thai",
               editorFontSize: 99, // must clamp to 22
@@ -59,6 +60,7 @@ describe("lunoAiActions — 3-Tier Security Gatekeeper & Multi-Provider Integrat
       userName: "NewName",
       colorScheme: "dark",
       appearanceStyle: "cyberpunk",
+      appearanceStyleTone: "match-accent",
       theme: "sky",
       fontFamily: "ibmPlexThai",
       editorFontSize: 22,
@@ -337,5 +339,178 @@ describe("lunoAiActions — 3-Tier Security Gatekeeper & Multi-Provider Integrat
       payload: { colorScheme: "dark" },
     });
     expect(streamedTokens.every((t) => !t.includes("<<<LUNO_ACTION>>>"))).toBe(true);
+  });
+
+  it("omits Gemini tool schemas on pure writing/chat turns and scopes tools on settings/workspace prompts", async () => {
+    const { classifyGeminiToolScope, getGeminiLunoToolDeclarations } = await import("@/lib/lunoAiActions");
+
+    expect(classifyGeminiToolScope("สวัสดีครับ ช่วยแต่งกลอน 2 บรรทัด")).toBe("none");
+    expect(classifyGeminiToolScope("เปลี่ยนเป็นโหมดมืดและปรับโทนสีเป็น match accent")).toBe("settings");
+    expect(classifyGeminiToolScope("สรุปงานค้างทั้งหมดในโน้ตของฉัน")).toBe("workspace");
+    expect(classifyGeminiToolScope("เปลี่ยนธีมสีม่วงแล้วเปิดโน้ตงานประชุม")).toBe("all");
+    // Short follow-up inherits prior settings scope
+    expect(classifyGeminiToolScope("เอาสีฟ้าแทน", ["เปลี่ยนธีมเป็นสีม่วง"])).toBe("settings");
+
+    expect(getGeminiLunoToolDeclarations(true, "none")).toBeUndefined();
+    const settingsTools = getGeminiLunoToolDeclarations(true, "settings")?.[0]?.functionDeclarations as Array<{ name: string }>;
+    const allTools = getGeminiLunoToolDeclarations(true, "all")?.[0]?.functionDeclarations as Array<{ name: string }>;
+    expect(settingsTools.length).toBeLessThan(allTools.length);
+    expect(settingsTools.some((d) => d.name === "update_app_settings")).toBe(true);
+    expect(settingsTools.some((d) => d.name === "create_canvas_board")).toBe(false);
+
+    // Pure chat Gemini request must omit `tools` completely and use compact essential live state
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        capturedBodies.push(init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {});
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "สวัสดีครับ มีอะไรให้ช่วยไหม" }] } }],
+          }),
+        };
+      })
+    );
+
+    const liveContext = buildLunoAiLiveContext({
+      settings: makeSettings({ userName: "Mew", theme: "emerald" }),
+      notes: [],
+    });
+
+    await runGeminiChatHistory(
+      "test-api-key",
+      [],
+      "สวัสดีครับ ช่วยแนะนำหนังสืออ่านเล่นหน่อย",
+      undefined,
+      "smart",
+      "th",
+      "gemini-2.5-flash",
+      undefined,
+      { liveContext, actionsEnabled: true }
+    );
+
+    expect(capturedBodies).toHaveLength(1);
+    expect(capturedBodies[0].tools).toBeUndefined();
+    const systemText = JSON.stringify(capturedBodies[0].systemInstruction || {});
+    expect(systemText).toContain("<luno_live_state>");
+    expect(systemText).toContain("Mew");
+  });
+
+  it("exposes typed enum properties on update_app_settings and cross-routes swapped theme/style/Thai color inputs", async () => {
+    const { classifyGeminiToolScope, getGeminiLunoToolDeclarations } = await import("@/lib/lunoAiActions");
+
+    // Style names and Thai color phrases trigger settings scope even without the word "ธีม"
+    expect(classifyGeminiToolScope("เปลี่ยนเป็น mecha")).toBe("settings");
+    expect(classifyGeminiToolScope("ใช้สีม่วงหน่อย")).toBe("settings");
+
+    // Typed enum properties exist inside update_app_settings.parameters.properties.updates.properties
+    const settingsTools = getGeminiLunoToolDeclarations(true, "settings")?.[0]?.functionDeclarations as Array<{
+      name: string;
+      parameters?: {
+        properties?: {
+          updates?: {
+            properties?: Record<string, { enum?: string[] }>;
+          };
+        };
+      };
+    }>;
+    const updateTool = settingsTools.find((t) => t.name === "update_app_settings");
+    const updateProps = updateTool?.parameters?.properties?.updates?.properties;
+    expect(updateProps?.appearanceStyle?.enum).toContain("cyberpunk");
+    expect(updateProps?.appearanceStyleTone?.enum).toContain("match-accent");
+    expect(updateProps?.theme?.enum).toContain("violet");
+
+    // Cross-routing: visual style passed under `theme`, accent passed under `appearanceStyle`, Thai color, and synonyms
+    const actions = validateAndClassifyAiActions(
+      [
+        { type: "update_app_settings", payload: { updates: { theme: "cyberpunk" } } },
+        { type: "update_app_settings", payload: { updates: { appearanceStyle: "สีม่วง" } } },
+        { type: "update_app_settings", payload: { updates: { style: "Liquid Glass", tone: "match-accent" } } },
+        { type: "update_app_settings", payload: { updates: { theme: "dark" } } },
+      ],
+      { settings: makeSettings(), notes: [] }
+    );
+
+    expect(actions).toHaveLength(4);
+    expect(actions[0].payload.updates).toEqual({ appearanceStyle: "cyberpunk" });
+    expect(actions[1].payload.updates).toEqual({ theme: "violet" });
+    expect(actions[2].payload.updates).toEqual({ appearanceStyle: "glass", appearanceStyleTone: "match-accent" });
+    expect(actions[3].payload.updates).toEqual({ colorScheme: "dark" });
+  });
+
+  it("reports rejected invalid settings honestly to Gemini instead of faking success so it can self-correct", async () => {
+    let callCount = 0;
+    const capturedBodies: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        callCount += 1;
+        capturedBodies.push(init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {});
+        if (callCount === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [
+                      {
+                        functionCall: {
+                          name: "update_app_settings",
+                          args: { updates: { appearanceStyle: "nonexistent-fake-theme-999" } },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "ไม่พบธีมชื่อนี้ครับ ลองเลือกธีมที่มีในระบบแทนไหมครับ" }],
+                },
+              },
+            ],
+          }),
+        };
+      })
+    );
+
+    const liveContext = buildLunoAiLiveContext({ settings: makeSettings(), notes: [] });
+    const res = await runGeminiChatHistory(
+      "test-api-key",
+      [],
+      "เปลี่ยนธีมเป็น nonexistent-fake-theme-999",
+      undefined,
+      "smart",
+      "th",
+      "gemini-2.5-flash",
+      undefined,
+      {
+        liveContext,
+        actionsEnabled: true,
+        previewProposedActions: (p) =>
+          validateAndClassifyAiActions(p, { settings: makeSettings(), notes: [] }),
+      }
+    );
+
+    expect(callCount).toBe(2);
+    // Round 2 body must report received: false (NOT fake scheduled!) and keep tools enabled (no mode: NONE)
+    expect(JSON.stringify(capturedBodies[1])).toContain('"received":false');
+    expect(capturedBodies[1].toolConfig).toBeUndefined();
+    expect(res.proposedActions).toBeUndefined();
   });
 });

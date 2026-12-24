@@ -45,6 +45,7 @@ import {
   Minus,
   Table as TableIcon,
   Smile,
+  Sticker,
   Calculator,
   Languages,
   Clock,
@@ -88,10 +89,10 @@ import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { requestGoogleDriveAuth, disconnectGoogleDrive, isGoogleDriveConnected, saveStoredClientId, getStoredClientId, getStoredUserProfile, getValidAccessToken, fetchGoogleUserProfile } from "@/lib/googleDriveAuth";
 import { ensureWorkspacesRootOnly } from "@/lib/googleDriveApi";
 import { useGoogleDriveSync } from "@/hooks/useGoogleDriveSync";
-import { syncEngine } from "@/lib/googleDriveSync";
+import { syncEngine, type OnNotesUpdatedCallback } from "@/lib/googleDriveSync";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { SparklesIcon } from "@/components/icons/SparklesIcon";
+import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,6 +116,7 @@ import {
   getEditorBackgroundWorkspaceHandle,
 } from "@/lib/editorBackgroundStore";
 import { EditorBackgroundLayer } from "@/components/shared/EditorBackgroundLayer";
+import { AiModelIcon } from "@/components/shared/AiModelIcon";
 import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePickerDialog";
 import { ICON_PACK_OPTIONS, IconPackId, TOOLBAR_ICON_MAP, getToolbarIcon } from "@/lib/iconPacks";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -135,6 +137,7 @@ import { AboutUpdateCard } from "@/components/shared/AboutUpdateCard";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useCollectionSearchShortcut } from "@/components/shared/NoteCollectionPrimitives";
 import { getScrollBehavior } from "@/lib/motion";
+import { isSecretLikeMemory } from "@/lib/lunoAiActions";
 import {
   buildSettingsSearchCatalog,
   searchSettingsCatalog,
@@ -152,8 +155,10 @@ import {
 } from "@/lib/geminiApi";
 import {
   fetchOllamaModels,
+  sortOllamaModelsForDisplay,
   DEFAULT_OLLAMA_BASE_URL,
   RECOMMENDED_OLLAMA_MODELS,
+  groupRecommendedOllamaModels,
   checkOllamaSystemInstalled,
   installAndSetupOllama,
   pullOllamaModel,
@@ -161,6 +166,7 @@ import {
   deleteOllamaModel,
   getActiveOllamaPulls,
   type OllamaModelOption,
+  type RecommendedOllamaModel,
 } from "@/lib/ollamaApi";
 import { cn } from "@/lib/utils";
 import type { GlobalFixLanguageStatus, OllamaSetupProgressPayload } from "@/vite-env";
@@ -191,6 +197,7 @@ const TOOLBAR_TOOL_DEFS: Record<
   footnote: { labelKey: "editor.footnote", icon: FootnoteIcon, categoryKey: "settings.toolCategoryBlock" },
   table: { labelKey: "editor.insertTable", icon: TableIcon, categoryKey: "settings.toolCategoryBlock" },
   emoji: { labelKey: "editor.insertEmoji", icon: Smile, categoryKey: "settings.toolCategoryMedia" },
+  sticker: { labelKey: "sticker.insertSticker", icon: Sticker, categoryKey: "settings.toolCategoryMedia" },
   calculator: { labelKey: "editor.calculator", icon: Calculator, categoryKey: "settings.toolCategoryMedia" },
   translator: { labelKey: "editor.translator", icon: Languages, categoryKey: "settings.toolCategoryMedia" },
   clock: { labelKey: "editor.clock", icon: Clock, categoryKey: "settings.toolCategoryMedia" },
@@ -200,7 +207,7 @@ const TOOLBAR_TOOL_DEFS: Record<
   qrCode: { labelKey: "editor.qrCode", icon: QrCode, categoryKey: "settings.toolCategoryMedia" },
   audio: { labelKey: "editor.recordAudio", icon: Mic, categoryKey: "settings.toolCategoryMedia" },
   fixLanguage: { labelKey: "editor.fixLanguage", icon: Wrench, categoryKey: "settings.toolCategoryMedia" },
-  aiAssistant: { labelKey: "settings.aiAssistant", icon: SparklesIcon, categoryKey: "settings.toolCategoryAi" },
+  aiAssistant: { labelKey: "settings.aiAssistant", icon: LunoAIIcon, categoryKey: "settings.toolCategoryAi" },
 };
 
 const FONT_SIZE_OPTIONS = Array.from({ length: 10 }, (_, i) => 13 + i);
@@ -321,24 +328,6 @@ function SettingsPaginationBar({
   );
 }
 
-function TriColorDot({
-  colors,
-  sizeClass = "h-3.5 w-3.5",
-}: {
-  colors: readonly [string, string, string];
-  sizeClass?: string;
-}) {
-  return (
-    <span className={`${sizeClass} rounded-full overflow-hidden inline-flex shrink-0 border border-black/15 dark:border-white/20`}>
-      <span className="flex h-full w-full -rotate-45 scale-125 pointer-events-none">
-        <span style={{ width: "46%", backgroundColor: colors[0] }} />
-        <span style={{ width: "30%", backgroundColor: colors[1] }} />
-        <span style={{ width: "24%", backgroundColor: colors[2] }} />
-      </span>
-    </span>
-  );
-}
-
 interface ThemeCardTonePopoverProps {
   style: (typeof APPEARANCE_STYLE_OPTIONS)[number];
   themeName: string;
@@ -363,21 +352,24 @@ function ThemeCardTonePopover({
   t,
 }: ThemeCardTonePopoverProps) {
   const [open, setOpen] = useState(false);
+  const popoverContentRef = useRef<HTMLDivElement>(null);
 
   const modeKey = isEffectiveDark ? "dark" : "light";
   const triStyleId = isTriColorTheme(style.id) ? style.id : null;
   const triPalette = triStyleId ? TRICOLOR_THEME_PRESETS[triStyleId] : null;
   const recommendedColor =
     APP_THEMES.find((th) => th.id === style.recommendedTheme)?.color || style.accentPreview;
-  const accentSwatchColor =
-    accentTheme === "custom"
-      ? customAccentColor
-      : APP_THEMES.find((th) => th.id === accentTheme)?.color || "#26A295";
   const defaultTriColors = triPalette ? triPalette[style.recommendedTheme][modeKey] : null;
 
   const resolvedTone = isSelected
     ? resolveVisualThemeToneTarget(style.id, activeTone, accentTheme, customAccentColor)
     : { toneTheme: null };
+
+  const effectiveDisplayPreset: AppTheme | null = !isSelected
+    ? style.recommendedTheme
+    : resolvedTone.toneTheme === "custom"
+    ? null
+    : resolvedTone.toneTheme ?? style.recommendedTheme;
 
   const triggerTriColors = triStyleId
     ? resolvedTone.toneTheme
@@ -436,9 +428,15 @@ function ThemeCardTonePopover({
       </Tooltip>
 
       <PopoverContent
+        ref={popoverContentRef}
+        tabIndex={-1}
         align="end"
         side="bottom"
         sideOffset={6}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          popoverContentRef.current?.focus({ preventScroll: true });
+        }}
         onClick={(e) => e.stopPropagation()}
         className="w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
       >
@@ -467,48 +465,6 @@ function ThemeCardTonePopover({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-          <button
-            type="button"
-            data-testid={`theme-card-tone-default-${style.id}`}
-            aria-pressed={isSelected && activeTone === "default"}
-            onClick={() => onSelectTone(style.id, "default")}
-            className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] transition-all cursor-pointer min-w-0 ${
-              isSelected && activeTone === "default"
-                ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
-                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30"
-            }`}
-          >
-            {defaultTriColors ? (
-              <TriColorDot colors={defaultTriColors} sizeClass="h-2.5 w-2.5" />
-            ) : (
-              <span
-                className="h-2.5 w-2.5 rounded-full shrink-0 border border-black/15 dark:border-white/20"
-                style={{ backgroundColor: recommendedColor }}
-              />
-            )}
-            <span className="truncate">{t("settings.visualThemeToneDefault")}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid={`theme-card-tone-match-accent-${style.id}`}
-            aria-pressed={isSelected && activeTone === "match-accent"}
-            onClick={() => onSelectTone(style.id, "match-accent")}
-            className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] transition-all cursor-pointer min-w-0 ${
-              isSelected && activeTone === "match-accent"
-                ? "border-primary bg-primary/10 text-primary font-semibold shadow-sm"
-                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-foreground/30"
-            }`}
-          >
-            <span
-              className="h-2.5 w-2.5 rounded-full shrink-0 border border-black/15 dark:border-white/20"
-              style={{ backgroundColor: accentSwatchColor }}
-            />
-            <span className="truncate">{t("settings.visualThemeToneFollowAccent")}</span>
-          </button>
-        </div>
-
         <div className="grid grid-cols-7 gap-1.5">
           {APP_THEMES.map((th) => {
             const presetId = th.id as Exclude<typeof th.id, "custom">;
@@ -516,7 +472,7 @@ function ThemeCardTonePopover({
               `settings.theme${th.id.charAt(0).toUpperCase() + th.id.slice(1)}` as any
             );
             const triSet = triPalette ? triPalette[presetId]?.[modeKey] : null;
-            const isToneSelected = isSelected && activeTone === presetId;
+            const isToneSelected = effectiveDisplayPreset === presetId;
 
             return (
               <Tooltip key={th.id}>
@@ -559,9 +515,10 @@ interface SettingsTabViewProps {
   initialCategory?: SettingsCategory;
   onCategoryChange?: (category: SettingsCategory) => void;
   notes?: Note[];
-  onNotesUpdated?: (notes: Note[]) => void;
+  onNotesUpdated?: OnNotesUpdatedCallback;
   openedFolderName?: string | null;
   folderPaths?: string[];
+  onFoldersUpdated?: (folderPaths: string[]) => void;
   isCloudWorkspace?: boolean;
   onCloseWorkspace?: () => void;
   onOpenWebTab?: (url: string, initialTitle?: string) => void;
@@ -576,6 +533,7 @@ export default function SettingsTabView({
   onNotesUpdated,
   openedFolderName,
   folderPaths,
+  onFoldersUpdated,
   isCloudWorkspace = false,
   onCloseWorkspace,
   onOpenWebTab,
@@ -867,6 +825,10 @@ export default function SettingsTabView({
     [onCategoryChange]
   );
   const [showApiKey, setShowApiKey] = useState(false);
+  const [newAiMemoryInput, setNewAiMemoryInput] = useState("");
+  const [editingAiMemoryIndex, setEditingAiMemoryIndex] = useState<number | null>(null);
+  const [editingAiMemoryValue, setEditingAiMemoryValue] = useState("");
+  const [clearAiMemoryDialogOpen, setClearAiMemoryDialogOpen] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isConnectingDrive, setIsConnectingDrive] = useState(false);
   const [disconnectModalOpen, setDisconnectModalOpen] = useState(false);
@@ -1005,6 +967,8 @@ export default function SettingsTabView({
   const [isLoadingOllama, setIsLoadingOllama] = useState(false);
   const [activeOllamaPulls, setActiveOllamaPulls] = useState<Record<string, OllamaSetupProgressPayload>>({});
   const [uninstallingOllamaModels, setUninstallingOllamaModels] = useState<Record<string, boolean>>({});
+  const [expandedOllamaGroups, setExpandedOllamaGroups] = useState<Record<string, boolean>>({});
+  const recommendedOllamaGroups = useMemo(() => groupRecommendedOllamaModels(RECOMMENDED_OLLAMA_MODELS), []);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
 
   const loadAiModels = useCallback(async (manualRefresh = false) => {
@@ -1062,7 +1026,7 @@ export default function SettingsTabView({
       ]);
       if (!isMountedRef.current) return;
       setOllamaConnected(status.connected);
-      setOllamaModels(status.models);
+      setOllamaModels(sortOllamaModelsForDisplay(status.models));
       setOllamaInstalled(status.connected || installed);
     } catch {
       if (!isMountedRef.current) return;
@@ -1843,7 +1807,7 @@ export default function SettingsTabView({
                                     <div className="flex items-center gap-2 shrink-0">
                                       {match.item.valuePreview &&
                                         (match.item.isShortcut ? (
-                                          <kbd className="px-2 py-0.5 rounded-md bg-muted font-mono text-[11px] font-semibold text-foreground/90">
+                                          <kbd className="px-2 py-0.5 rounded-md bg-muted font-sans text-[11px] font-semibold text-foreground/90">
                                             {match.item.valuePreview}
                                           </kbd>
                                         ) : (
@@ -2603,7 +2567,7 @@ export default function SettingsTabView({
                                         <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#fb923c" }} />
                                         <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#a78bfa" }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/25" : "bg-slate-700/18"}`} />
+                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/25" : "bg-slate-700/[0.18]"}`} />
                                     </div>
                                   ) : style.id === "aurora" ? (
                                     <div
@@ -3652,7 +3616,7 @@ export default function SettingsTabView({
                               const FolderIcon = getToolbarIcon("folder", pack.id);
                               const FileIcon = getToolbarIcon("fileText", pack.id);
                               const BoldIcon = getToolbarIcon("bold", pack.id);
-                              const SparkleIcon = getToolbarIcon("aiAssistant", pack.id);
+                              const SparkleIcon = getToolbarIcon("sparkles", pack.id);
                               const SettingsIcon = getToolbarIcon("settings", pack.id);
 
                               return (
@@ -3686,7 +3650,7 @@ export default function SettingsTabView({
                                   </p>
                                   <div className="flex items-center justify-between text-[10px] text-muted-foreground/70 mt-2 pt-1.5 border-t border-border/20">
                                     <span>{pack.author}</span>
-                                    <span className="font-mono">{pack.count}</span>
+                                    <span className="tabular-nums">{pack.count}</span>
                                   </div>
                                 </button>
                               );
@@ -4913,12 +4877,24 @@ export default function SettingsTabView({
                         value={settings.aiProvider || "gemini"}
                         onValueChange={(val) => updateSetting("aiProvider", val as "gemini" | "ollama")}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
-                          <SelectValue />
+                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium gap-1.5">
+                          <div className="min-w-0 flex-1 [&>span]:flex [&>span]:items-center [&>span]:min-w-0 [&>span]:overflow-hidden">
+                            <SelectValue />
+                          </div>
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="gemini">{t("settings.aiProviderGemini")}</SelectItem>
-                          <SelectItem value="ollama">{t("settings.aiProviderOllama")}</SelectItem>
+                          <SelectItem value="gemini">
+                            <span className="inline-flex items-center gap-2 min-w-0 max-w-full">
+                              <AiModelIcon modelId="gemini" className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{t("settings.aiProviderGemini")}</span>
+                            </span>
+                          </SelectItem>
+                          <SelectItem value="ollama">
+                            <span className="inline-flex items-center gap-2 min-w-0 max-w-full">
+                              <AiModelIcon modelId="ollama" className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{t("settings.aiProviderOllama")}</span>
+                            </span>
+                          </SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -4997,6 +4973,292 @@ export default function SettingsTabView({
                         />
                       </div>
                     )}
+
+                    {settings.aiAppActionsEnabled && (
+                      <div
+                        data-setting-id="ai-agent-workspace-policy"
+                        className={`pt-3 border-t border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${getSettingHighlightClass("ai-agent-workspace-policy")}`}
+                      >
+                        <div>
+                          <label className="text-xs font-semibold text-foreground">
+                            {t("settings.aiAgentWorkspacePolicyLabel")}
+                          </label>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {t("settings.aiAgentWorkspacePolicyDesc")}
+                          </p>
+                        </div>
+                        <Select
+                          value={settings.aiAgentWorkspacePolicy || "split-only"}
+                          onValueChange={(val: "split-only" | "follow-active" | "minimal") =>
+                            updateSetting("aiAgentWorkspacePolicy", val)
+                          }
+                        >
+                          <SelectTrigger
+                            data-testid="ai-agent-workspace-policy-select"
+                            className="w-full sm:w-56 h-8 text-xs rounded-xl shrink-0"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="split-only" className="text-xs">
+                              {t("settings.aiAgentPolicySplitOnly")}
+                            </SelectItem>
+                            <SelectItem value="follow-active" className="text-xs">
+                              {t("settings.aiAgentPolicyFollowActive")}
+                            </SelectItem>
+                            <SelectItem value="minimal" className="text-xs">
+                              {t("settings.aiAgentPolicyMinimal")}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    {settings.aiAppActionsEnabled && settings.aiAgentWorkspacePolicy !== "minimal" && (
+                      <div
+                        data-setting-id="ai-agent-cursor"
+                        className={`pt-3 border-t border-border/50 flex items-center justify-between gap-3 ${getSettingHighlightClass("ai-agent-cursor")}`}
+                      >
+                        <div>
+                          <label className="text-xs font-semibold text-foreground">
+                            {t("settings.aiAgentCursorLabel")}
+                          </label>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {t("settings.aiAgentCursorDesc")}
+                          </p>
+                        </div>
+                        <Switch
+                          data-testid="ai-agent-cursor-switch"
+                          checked={settings.aiAgentCursorEnabled !== false}
+                          onCheckedChange={(val) => updateSetting("aiAgentCursorEnabled", val)}
+                          className="cursor-pointer shrink-0"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Opt-in Personal AI Preferences Memory Card (Local-Only) */}
+                  <div
+                    data-setting-id="ai-memory-notes"
+                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-memory-notes")}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                            {t("settings.aiMemoryGroup")}
+                          </h3>
+                          {(settings.aiMemoryNotes || []).length > 0 && (
+                            <span className="text-[11px] font-medium text-muted-foreground/80">
+                              {(settings.aiMemoryNotes || []).length}/20
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-1">{t("settings.aiMemoryDesc")}</p>
+                      </div>
+                      {(settings.aiMemoryNotes || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setClearAiMemoryDialogOpen(true)}
+                          className="text-xs font-medium text-muted-foreground hover:text-destructive transition-colors cursor-pointer shrink-0 pt-0.5"
+                        >
+                          {t("settings.aiMemoryClearAll")}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={newAiMemoryInput}
+                        maxLength={160}
+                        placeholder={t("settings.aiMemoryPlaceholder")}
+                        onChange={(e) => setNewAiMemoryInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const trimmed = newAiMemoryInput.trim();
+                            if (!trimmed) return;
+                            if (isSecretLikeMemory(trimmed)) {
+                              toast({
+                                title: t("settings.aiMemorySecretBlockedTitle"),
+                                description: t("settings.aiMemorySecretBlockedDesc"),
+                              });
+                              return;
+                            }
+                            const next = Array.from(
+                              new Set([...(settings.aiMemoryNotes || []), trimmed])
+                            ).slice(0, 20);
+                            updateSetting("aiMemoryNotes", next);
+                            setNewAiMemoryInput("");
+                          }
+                        }}
+                        className="h-9 flex-1 rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground/50 outline-none transition-colors focus:border-primary focus:ring-0 shadow-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!newAiMemoryInput.trim()}
+                        onClick={() => {
+                          const trimmed = newAiMemoryInput.trim();
+                          if (!trimmed) return;
+                          if (isSecretLikeMemory(trimmed)) {
+                            toast({
+                              title: t("settings.aiMemorySecretBlockedTitle"),
+                              description: t("settings.aiMemorySecretBlockedDesc"),
+                            });
+                            return;
+                          }
+                          const next = Array.from(
+                            new Set([...(settings.aiMemoryNotes || []), trimmed])
+                          ).slice(0, 20);
+                          updateSetting("aiMemoryNotes", next);
+                          setNewAiMemoryInput("");
+                        }}
+                        className="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed text-xs font-medium transition-colors cursor-pointer shrink-0"
+                      >
+                        {t("settings.aiMemoryAdd")}
+                      </button>
+                    </div>
+
+                    {(settings.aiMemoryNotes || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground/80 leading-relaxed">
+                        {t("settings.aiMemoryEmpty")}
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border/40 border-t border-border/40">
+                        {(settings.aiMemoryNotes || []).map((mem, idx) => {
+                          const isEditing = editingAiMemoryIndex === idx;
+                          const commitEdit = () => {
+                            const trimmed = editingAiMemoryValue.trim();
+                            if (!trimmed) {
+                              setEditingAiMemoryIndex(null);
+                              setEditingAiMemoryValue("");
+                              return;
+                            }
+                            if (isSecretLikeMemory(trimmed)) {
+                              toast({
+                                title: t("settings.aiMemorySecretBlockedTitle"),
+                                description: t("settings.aiMemorySecretBlockedDesc"),
+                              });
+                              return;
+                            }
+                            const current = [...(settings.aiMemoryNotes || [])];
+                            current[idx] = trimmed;
+                            const next = Array.from(new Set(current)).slice(0, 20);
+                            updateSetting("aiMemoryNotes", next);
+                            setEditingAiMemoryIndex(null);
+                            setEditingAiMemoryValue("");
+                          };
+
+                          return (
+                            <li
+                              key={`${idx}-${mem}`}
+                              className="group flex items-start justify-between gap-3 py-2.5 last:pb-0.5"
+                            >
+                              {isEditing ? (
+                                <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={editingAiMemoryValue}
+                                    maxLength={160}
+                                    onChange={(e) => setEditingAiMemoryValue(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        commitEdit();
+                                      } else if (e.key === "Escape") {
+                                        e.preventDefault();
+                                        setEditingAiMemoryIndex(null);
+                                        setEditingAiMemoryValue("");
+                                      }
+                                    }}
+                                    className="h-8 flex-1 min-w-0 rounded-xl border border-primary bg-background px-3 text-[13px] text-foreground outline-none shadow-none"
+                                  />
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <button
+                                        type="button"
+                                        aria-label={t("common.save")}
+                                        onClick={commitEdit}
+                                        className="h-7 w-7 rounded-lg text-primary hover:bg-primary/10 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                      >
+                                        <Check className="h-3.5 w-3.5" />
+                                      </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{t("common.save")}</TooltipContent>
+                                  </Tooltip>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <button
+                                        type="button"
+                                        aria-label={t("common.cancel")}
+                                        onClick={() => {
+                                          setEditingAiMemoryIndex(null);
+                                          setEditingAiMemoryValue("");
+                                        }}
+                                        className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{t("common.cancel")}</TooltipContent>
+                                  </Tooltip>
+                                </div>
+                              ) : (
+                                <>
+                                  <span className="min-w-0 flex-1 text-[13px] text-foreground break-words leading-relaxed">
+                                    {mem}
+                                  </span>
+                                  <div className="flex items-center gap-0.5 shrink-0 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <button
+                                          type="button"
+                                          aria-label={t("common.edit")}
+                                          onClick={() => {
+                                            setEditingAiMemoryIndex(idx);
+                                            setEditingAiMemoryValue(mem);
+                                          }}
+                                          className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>{t("common.edit")}</TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <button
+                                          type="button"
+                                          aria-label={t("common.delete")}
+                                          onClick={() => {
+                                            if (editingAiMemoryIndex === idx) {
+                                              setEditingAiMemoryIndex(null);
+                                              setEditingAiMemoryValue("");
+                                            } else if (editingAiMemoryIndex !== null && idx < editingAiMemoryIndex) {
+                                              setEditingAiMemoryIndex(editingAiMemoryIndex - 1);
+                                            }
+                                            updateSetting(
+                                              "aiMemoryNotes",
+                                              (settings.aiMemoryNotes || []).filter((_, i) => i !== idx)
+                                            );
+                                          }}
+                                          className="h-7 w-7 rounded-lg text-muted-foreground hover:text-destructive hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>{t("common.delete")}</TooltipContent>
+                                    </Tooltip>
+                                  </div>
+                                </>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
 
                   <div
@@ -5030,7 +5292,7 @@ export default function SettingsTabView({
                         placeholder="AIzaSy..."
                         value={settings.geminiApiKey}
                         onChange={(e) => updateSetting("geminiApiKey", e.target.value)}
-                        className="h-9 w-full rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] font-mono text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-9"
+                        className="h-9 w-full rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-9"
                       />
                       <button
                         type="button"
@@ -5214,113 +5476,206 @@ export default function SettingsTabView({
                     </div>
 
                     <div className="divide-y divide-border/40">
-                      {RECOMMENDED_OLLAMA_MODELS.map((rec) => {
-                        const isModelInstalled = ollamaModels.some((m) => m.id === rec.id);
-                        const activeProgress = activeOllamaPulls[rec.id];
-                        const isInstallingThis = Boolean(activeProgress);
-                        const isUninstallingThis = Boolean(uninstallingOllamaModels[rec.id]);
+                      {(() => {
                         const animationsEnabled = settings.enableAnimations !== false;
-                        return (
-                          <div
-                            key={rec.id}
-                            className="py-2.5 first:pt-0.5 last:pb-0.5 space-y-2"
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-xs font-semibold text-foreground truncate">{rec.name}</span>
-                                <span className="text-xs text-muted-foreground shrink-0">({rec.sizeLabel})</span>
-                              </div>
-
-                              {isInstallingThis ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCancelOllamaPull(rec.id)}
-                                  className={`text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-medium cursor-pointer shrink-0 ${
-                                    animationsEnabled ? "transition-colors duration-150" : "transition-none"
-                                  }`}
-                                >
-                                  <X className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{t("settings.ollamaCancelInstall")}</span>
-                                </button>
-                              ) : isModelInstalled ? (
-                                <div className="group/ollama-action grid items-center shrink-0">
-                                  {!isUninstallingThis && (
-                                    <span
-                                      className={`col-start-1 row-start-1 justify-self-end flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium ${
-                                        animationsEnabled
-                                          ? "transition-all duration-200 ease-out opacity-100 translate-y-0 scale-100 group-hover/ollama-action:opacity-0 group-hover/ollama-action:-translate-y-1 group-hover/ollama-action:scale-95 group-hover/ollama-action:pointer-events-none group-focus-within/ollama-action:opacity-0 group-focus-within/ollama-action:-translate-y-1 group-focus-within/ollama-action:scale-95 group-focus-within/ollama-action:pointer-events-none"
-                                          : "transition-none opacity-100 group-hover/ollama-action:opacity-0 group-hover/ollama-action:pointer-events-none group-focus-within/ollama-action:opacity-0 group-focus-within/ollama-action:pointer-events-none"
-                                      }`}
-                                    >
-                                      <Check className="h-3.5 w-3.5 shrink-0" />
-                                      <span>{t("settings.ollamaInstalledShort")}</span>
-                                    </span>
+                        const renderRecommendedOllamaModelRow = (
+                          rec: RecommendedOllamaModel,
+                          options?: { showIcon?: boolean; nested?: boolean }
+                        ) => {
+                          const showIcon = options?.showIcon !== false;
+                          const isNested = options?.nested === true;
+                          const isModelInstalled = ollamaModels.some((m) => m.id === rec.id);
+                          const activeProgress = activeOllamaPulls[rec.id];
+                          const isInstallingThis = Boolean(activeProgress);
+                          const isUninstallingThis = Boolean(uninstallingOllamaModels[rec.id]);
+                          return (
+                            <div
+                              key={rec.id}
+                              className={
+                                isNested
+                                  ? "py-2 first:pt-1.5 last:pb-0.5 space-y-2"
+                                  : "py-2.5 first:pt-0.5 last:pb-0.5 space-y-2"
+                              }
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {showIcon && (
+                                    <AiModelIcon modelId={rec.id} provider="ollama" className="h-4 w-4 shrink-0" />
                                   )}
+                                  <span
+                                    className={`text-xs ${
+                                      isNested ? "font-medium" : "font-semibold"
+                                    } text-foreground truncate`}
+                                  >
+                                    {rec.name}
+                                  </span>
+                                  <span className="text-xs text-muted-foreground shrink-0">({rec.sizeLabel})</span>
+                                </div>
+
+                                {isInstallingThis ? (
                                   <button
                                     type="button"
-                                    disabled={isUninstallingThis}
-                                    onClick={() => setOllamaModelToDelete(rec.id)}
-                                    className={`col-start-1 row-start-1 justify-self-end flex items-center gap-1 text-xs text-destructive hover:text-destructive/80 font-medium cursor-pointer disabled:opacity-50 ${
-                                      isUninstallingThis
-                                        ? "opacity-100 pointer-events-auto"
-                                        : animationsEnabled
-                                        ? "transition-all duration-200 ease-out opacity-0 translate-y-1 scale-95 pointer-events-none group-hover/ollama-action:opacity-100 group-hover/ollama-action:translate-y-0 group-hover/ollama-action:scale-100 group-hover/ollama-action:pointer-events-auto group-focus-within/ollama-action:opacity-100 group-focus-within/ollama-action:translate-y-0 group-focus-within/ollama-action:scale-100 group-focus-within/ollama-action:pointer-events-auto"
-                                        : "transition-none opacity-0 pointer-events-none group-hover/ollama-action:opacity-100 group-hover/ollama-action:pointer-events-auto group-focus-within/ollama-action:opacity-100 group-focus-within/ollama-action:pointer-events-auto"
+                                    onClick={() => void handleCancelOllamaPull(rec.id)}
+                                    className={`text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-medium cursor-pointer shrink-0 ${
+                                      animationsEnabled ? "transition-colors duration-150" : "transition-none"
                                     }`}
                                   >
-                                    {isUninstallingThis ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                                    ) : (
-                                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                                    )}
-                                    <span>{t("settings.ollamaUninstallModel")}</span>
+                                    <X className="h-3.5 w-3.5 shrink-0" />
+                                    <span>{t("settings.ollamaCancelInstall")}</span>
                                   </button>
+                                ) : isModelInstalled ? (
+                                  <div className="group/ollama-action grid items-center shrink-0">
+                                    {!isUninstallingThis && (
+                                      <span
+                                        className={`col-start-1 row-start-1 justify-self-end flex items-center gap-1 text-xs text-primary font-medium ${
+                                          animationsEnabled
+                                            ? "transition-all duration-200 ease-out opacity-100 translate-y-0 scale-100 group-hover/ollama-action:opacity-0 group-hover/ollama-action:-translate-y-1 group-hover/ollama-action:scale-95 group-hover/ollama-action:pointer-events-none group-focus-within/ollama-action:opacity-0 group-focus-within/ollama-action:-translate-y-1 group-focus-within/ollama-action:scale-95 group-focus-within/ollama-action:pointer-events-none"
+                                            : "transition-none opacity-100 group-hover/ollama-action:opacity-0 group-hover/ollama-action:pointer-events-none group-focus-within/ollama-action:opacity-0 group-focus-within/ollama-action:pointer-events-none"
+                                        }`}
+                                      >
+                                        <Check className="h-3.5 w-3.5 shrink-0" />
+                                        <span>{t("settings.ollamaInstalledShort")}</span>
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={isUninstallingThis}
+                                      onClick={() => setOllamaModelToDelete(rec.id)}
+                                      className={`col-start-1 row-start-1 justify-self-end flex items-center gap-1 text-xs text-destructive hover:text-destructive/80 font-medium cursor-pointer disabled:opacity-50 ${
+                                        isUninstallingThis
+                                          ? "opacity-100 pointer-events-auto"
+                                          : animationsEnabled
+                                          ? "transition-all duration-200 ease-out opacity-0 translate-y-1 scale-95 pointer-events-none group-hover/ollama-action:opacity-100 group-hover/ollama-action:translate-y-0 group-hover/ollama-action:scale-100 group-hover/ollama-action:pointer-events-auto group-focus-within/ollama-action:opacity-100 group-focus-within/ollama-action:translate-y-0 group-focus-within/ollama-action:scale-100 group-focus-within/ollama-action:pointer-events-auto"
+                                          : "transition-none opacity-0 pointer-events-none group-hover/ollama-action:opacity-100 group-hover/ollama-action:pointer-events-auto group-focus-within/ollama-action:opacity-100 group-focus-within/ollama-action:pointer-events-auto"
+                                      }`}
+                                    >
+                                      {isUninstallingThis ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                      ) : (
+                                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                      )}
+                                      <span>{t("settings.ollamaUninstallModel")}</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOneClickOllamaSetup(rec.id)}
+                                    className={`text-xs text-primary hover:text-primary/80 flex items-center gap-1 font-medium cursor-pointer shrink-0 ${
+                                      animationsEnabled ? "transition-colors duration-150" : "transition-none"
+                                    }`}
+                                  >
+                                    <Download className="h-3.5 w-3.5 shrink-0" />
+                                    <span>{t("settings.ollamaInstallShort")}</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              {isInstallingThis && (
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                    <span>
+                                      {activeProgress?.stage === "downloading"
+                                        ? t("settings.ollamaProgressDownloading", {
+                                            percent: activeProgress.percent ?? 0,
+                                          })
+                                        : activeProgress?.stage === "installing"
+                                        ? t("settings.ollamaProgressInstalling")
+                                        : activeProgress?.stage === "starting"
+                                        ? t("settings.ollamaProgressStarting")
+                                        : t("settings.ollamaProgressPulling", {
+                                            model: rec.name,
+                                            percent: activeProgress?.percent ?? 0,
+                                          })}
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                                    <div
+                                      className={`h-full bg-primary rounded-full ${
+                                        animationsEnabled ? "transition-all duration-300 ease-out" : "transition-none"
+                                      }`}
+                                      style={{ width: `${Math.max(0, Math.min(100, activeProgress?.percent ?? 0))}%` }}
+                                    />
+                                  </div>
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleOneClickOllamaSetup(rec.id)}
-                                  className={`text-xs text-primary hover:text-primary/80 flex items-center gap-1 font-medium cursor-pointer shrink-0 ${
-                                    animationsEnabled ? "transition-colors duration-150" : "transition-none"
-                                  }`}
-                                >
-                                  <Download className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{t("settings.ollamaInstallShort")}</span>
-                                </button>
                               )}
                             </div>
+                          );
+                        };
 
-                            {isInstallingThis && (
-                              <div className="space-y-1">
-                                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                  <span>
-                                    {activeProgress?.stage === "downloading"
-                                      ? t("settings.ollamaProgressDownloading", {
-                                          percent: activeProgress.percent ?? 0,
-                                        })
-                                      : activeProgress?.stage === "installing"
-                                      ? t("settings.ollamaProgressInstalling")
-                                      : activeProgress?.stage === "starting"
-                                      ? t("settings.ollamaProgressStarting")
-                                      : t("settings.ollamaProgressPulling", {
-                                          model: rec.name,
-                                          percent: activeProgress?.percent ?? 0,
-                                        })}
+                        return recommendedOllamaGroups.map((group) => {
+                          if (group.models.length === 1) {
+                            return renderRecommendedOllamaModelRow(group.models[0]);
+                          }
+
+                          const installedCount = group.models.filter((rec) =>
+                            ollamaModels.some((m) => m.id === rec.id)
+                          ).length;
+                          const hasActiveOperation = group.models.some(
+                            (rec) => Boolean(activeOllamaPulls[rec.id]) || Boolean(uninstallingOllamaModels[rec.id])
+                          );
+                          const isExpanded = Boolean(expandedOllamaGroups[group.id]) || hasActiveOperation;
+
+                          return (
+                            <div key={group.id} className="py-2.5 first:pt-0.5 last:pb-0.5">
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                onClick={() =>
+                                  setExpandedOllamaGroups((prev) => ({
+                                    ...prev,
+                                    [group.id]: !prev[group.id],
+                                  }))
+                                }
+                                className="w-full flex items-center justify-between gap-3 text-left cursor-pointer group/ollama-group rounded-lg py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <AiModelIcon
+                                    modelId={group.iconModelId}
+                                    provider="ollama"
+                                    className="h-4 w-4 shrink-0"
+                                  />
+                                  <span className="text-xs font-semibold text-foreground truncate">
+                                    {group.name}
                                   </span>
                                 </div>
-                                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                                  <div
-                                    className={`h-full bg-primary rounded-full ${
-                                      animationsEnabled ? "transition-all duration-300 ease-out" : "transition-none"
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={`text-xs ${
+                                      installedCount > 0
+                                        ? "font-medium text-primary"
+                                        : "text-muted-foreground"
                                     }`}
-                                    style={{ width: `${Math.max(0, Math.min(100, activeProgress?.percent ?? 0))}%` }}
+                                  >
+                                    {installedCount > 0
+                                      ? t("settings.ollamaModelGroupInstalled", {
+                                          installed: installedCount,
+                                          total: group.models.length,
+                                        })
+                                      : t("settings.ollamaModelGroupCount", {
+                                          count: group.models.length,
+                                        })}
+                                  </span>
+                                  <ChevronDown
+                                    className={`h-3.5 w-3.5 text-muted-foreground group-hover/ollama-group:text-foreground shrink-0 ${
+                                      animationsEnabled ? "transition-transform duration-200" : "transition-none"
+                                    } ${isExpanded ? "rotate-180" : ""}`}
                                   />
                                 </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                              </button>
+
+                              {isExpanded && (
+                                <div className="mt-1.5 ml-2 pl-4 border-l border-border/50 divide-y divide-border/30">
+                                  {group.models.map((rec) =>
+                                    renderRecommendedOllamaModelRow(rec, { showIcon: false, nested: true })
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -5360,8 +5715,8 @@ export default function SettingsTabView({
                           isLocalOk = false;
                         }
                         return isLocalOk ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold shrink-0">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold shrink-0">
+                            <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
                             {t("settings.connected")}
                           </span>
                         ) : (
@@ -5394,8 +5749,8 @@ export default function SettingsTabView({
                       </div>
 
                       {isGoogleDriveConnected() ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold shrink-0">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold shrink-0">
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
                           {t("settings.connected")}
                         </span>
                       ) : (
@@ -5409,7 +5764,10 @@ export default function SettingsTabView({
                               updateSetting("storageMode", "gdrive");
                               syncEngine.setUserProfile(authResult.profile);
                               await syncEngine.initializeSync();
-                              triggerSync(notes, onNotesUpdated, folderPaths);
+                              triggerSync(notes, onNotesUpdated, folderPaths, {
+                                pullRemote: true,
+                                onFoldersUpdated,
+                              });
                               toast({
                                 title: t("settings.gdriveConnectedTitle"),
                                 description: t("settings.gdriveConnectedDesc"),
@@ -5525,7 +5883,12 @@ export default function SettingsTabView({
                             onCheckedChange={(v) => {
                               const mode = v ? "gdrive" : "local";
                               updateSetting("storageMode", mode);
-                              if (v) triggerSync(notes, onNotesUpdated, folderPaths);
+                              if (v) {
+                                triggerSync(notes, onNotesUpdated, folderPaths, {
+                                  pullRemote: true,
+                                  onFoldersUpdated,
+                                });
+                              }
                             }}
                             className="cursor-pointer"
                           />
@@ -5566,7 +5929,10 @@ export default function SettingsTabView({
                                 description: t("settings.syncStartedDesc"),
                               });
 
-                              const result = await triggerSync(notes, onNotesUpdated, folderPaths);
+                              const result = await triggerSync(notes, onNotesUpdated, folderPaths, {
+                                pullRemote: true,
+                                onFoldersUpdated,
+                              });
                               if (result.status === "synced") {
                                 toast({
                                   title: t("settings.syncSuccessTitle"),
@@ -5846,6 +6212,36 @@ export default function SettingsTabView({
               className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {t("settings.deleteFont")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Clear All AI Preferences Memory Confirmation Dialog */}
+      <AlertDialog open={clearAiMemoryDialogOpen} onOpenChange={setClearAiMemoryDialogOpen}>
+        <AlertDialogContent className="sm:max-w-md rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("settings.aiMemoryClearAllConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.aiMemoryClearAllConfirmDesc", {
+                count: String((settings.aiMemoryNotes || []).length),
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl">
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                updateSetting("aiMemoryNotes", []);
+                setEditingAiMemoryIndex(null);
+                setEditingAiMemoryValue("");
+                setClearAiMemoryDialogOpen(false);
+              }}
+              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {t("settings.aiMemoryClearAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

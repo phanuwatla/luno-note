@@ -286,7 +286,7 @@ export function ShortcutKeyRecorder({
               onErrorChange?.(null);
               setRecording(!recording);
             }}
-            className={`h-8 min-w-[84px] inline-flex items-center justify-center px-3 rounded-xl border bg-background font-mono text-[11px] font-semibold transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-none focus-visible:border-primary ${
+            className={`h-8 min-w-[84px] inline-flex items-center justify-center px-3 rounded-xl border bg-background font-sans text-[11px] font-semibold transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-none focus-visible:border-primary ${
               recording
                 ? "border-primary text-primary"
                 : "border-input text-foreground hover:border-primary/60"
@@ -502,7 +502,7 @@ export function ShortcutsSection({
                         }}
                       />
                     ) : (
-                      <kbd className="px-2 py-0.5 rounded-md bg-muted font-mono text-[11px] font-semibold shrink-0">
+                      <kbd className="font-sans text-[11px] font-semibold text-foreground shrink-0">
                         {activeDisplay}
                       </kbd>
                     )}

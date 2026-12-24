@@ -8,6 +8,7 @@ import {
   IconoirIcons,
 } from "./iconRegistries";
 import { FootnoteIcon } from "@/components/icons/FootnoteIcon";
+import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 
 import {
   VALID_ICON_PACK_IDS,
@@ -400,6 +401,14 @@ export const TOOLBAR_ICON_MAP: Record<string, Record<IconPackId, any>> = {
     remix: RemixIcons.RiEmotionLine,
     iconoir: IconoirIcons.Emoji,
   },
+  sticker: {
+    lucide: LucideIcons.Sticker,
+    tabler: TablerIcons.IconSticker2,
+    phosphor: PhosphorIcons.Sticker,
+    "phosphor-duotone": PhosphorDuotoneIcons.Sticker,
+    remix: RemixIcons.RiSparklingLine,
+    iconoir: IconoirIcons.BubbleStar,
+  },
   audio: {
     lucide: LucideIcons.Mic,
     tabler: TablerIcons.IconMicrophone,
@@ -441,12 +450,12 @@ export const TOOLBAR_ICON_MAP: Record<string, Record<IconPackId, any>> = {
     iconoir: IconoirIcons.MagicWand,
   },
   aiAssistant: {
-    lucide: LucideIcons.Sparkles,
-    tabler: TablerIcons.IconSparkles,
-    phosphor: PhosphorIcons.Sparkle,
-    "phosphor-duotone": PhosphorDuotoneIcons.Sparkle,
-    remix: RemixIcons.RiSparklingLine,
-    iconoir: IconoirIcons.Sparks,
+    lucide: LunoAIIcon,
+    tabler: LunoAIIcon,
+    phosphor: LunoAIIcon,
+    "phosphor-duotone": LunoAIIcon,
+    remix: LunoAIIcon,
+    iconoir: LunoAIIcon,
   },
   home: {
     lucide: LucideIcons.Home,
@@ -593,12 +602,12 @@ export const TOOLBAR_ICON_MAP: Record<string, Record<IconPackId, any>> = {
     iconoir: IconoirIcons.OpenNewWindow,
   },
   ai: {
-    lucide: LucideIcons.Sparkles,
-    tabler: TablerIcons.IconSparkles,
-    phosphor: PhosphorIcons.Sparkle,
-    "phosphor-duotone": PhosphorDuotoneIcons.Sparkle,
-    remix: RemixIcons.RiSparklingLine,
-    iconoir: IconoirIcons.Sparks,
+    lucide: LunoAIIcon,
+    tabler: LunoAIIcon,
+    phosphor: LunoAIIcon,
+    "phosphor-duotone": LunoAIIcon,
+    remix: LunoAIIcon,
+    iconoir: LunoAIIcon,
   },
   sparkles: {
     lucide: LucideIcons.Sparkles,
@@ -1319,6 +1328,46 @@ export const TOOLBAR_ICON_MAP: Record<string, Record<IconPackId, any>> = {
     "phosphor-duotone": PhosphorDuotoneIcons.Printer,
     remix: RemixIcons.RiPrinterLine,
     iconoir: IconoirIcons.Printer,
+  },
+  textTransform: {
+    lucide: LucideIcons.CaseSensitive,
+    tabler: TablerIcons.IconLetterCase,
+    phosphor: PhosphorIcons.TextAa,
+    "phosphor-duotone": PhosphorDuotoneIcons.TextAa,
+    remix: RemixIcons.RiFontSize,
+    iconoir: IconoirIcons.TextSize,
+  },
+  plainInsert: {
+    lucide: LucideIcons.Plus,
+    tabler: TablerIcons.IconPlus,
+    phosphor: PhosphorIcons.Plus,
+    "phosphor-duotone": PhosphorDuotoneIcons.Plus,
+    remix: RemixIcons.RiAddLine,
+    iconoir: IconoirIcons.Plus,
+  },
+  lineNumbers: {
+    lucide: LucideIcons.ListOrdered,
+    tabler: TablerIcons.IconListNumbers,
+    phosphor: PhosphorIcons.ListNumbers,
+    "phosphor-duotone": PhosphorDuotoneIcons.ListNumbers,
+    remix: RemixIcons.RiListOrdered,
+    iconoir: IconoirIcons.NumberedListLeft,
+  },
+  monospace: {
+    lucide: LucideIcons.Terminal,
+    tabler: TablerIcons.IconTerminal2,
+    phosphor: PhosphorIcons.Terminal,
+    "phosphor-duotone": PhosphorDuotoneIcons.Terminal,
+    remix: RemixIcons.RiTerminalLine,
+    iconoir: IconoirIcons.Terminal,
+  },
+  convertMarkdown: {
+    lucide: LucideIcons.FileCode,
+    tabler: TablerIcons.IconMarkdown,
+    phosphor: PhosphorIcons.FileCode,
+    "phosphor-duotone": PhosphorDuotoneIcons.FileCode,
+    remix: RemixIcons.RiMarkdownLine,
+    iconoir: IconoirIcons.CodeBrackets,
   },
 };
 

@@ -10,7 +10,10 @@ import {
   findPrevEditorSearchMatch,
   getEditorSearchState,
   getSelectedEditorSearchText,
+  replaceAllEditorSearchMatches,
+  replaceCurrentEditorSearchMatch,
   scrollEditorSearchMatchIntoView,
+  setEditorSearchOptions,
   setEditorSearchQuery,
   unfoldHeadingsContainingPos,
 } from "./editorSearch";
@@ -174,6 +177,52 @@ describe("EditorSearch ProseMirror extension", () => {
 
     const matches = findDocumentSearchMatches(editor.state.doc, "a", 5);
     expect(matches).toHaveLength(5);
+
+    editor.destroy();
+  });
+
+  it("supports Match Case and Whole Word options", () => {
+    const editor = createTestEditor("<p>Cat cat catalog CAT</p>");
+
+    setEditorSearchQuery(editor, "cat");
+    expect(getEditorSearchState(editor)?.matches).toHaveLength(4);
+
+    setEditorSearchOptions(editor, { matchCase: true });
+    expect(getEditorSearchState(editor)?.matches).toHaveLength(2);
+
+    setEditorSearchOptions(editor, { matchCase: true, wholeWord: true });
+    expect(getEditorSearchState(editor)?.matches).toHaveLength(1);
+
+    setEditorSearchOptions(editor, { matchCase: false, wholeWord: true });
+    expect(getEditorSearchState(editor)?.matches).toHaveLength(3);
+
+    editor.destroy();
+  });
+
+  it("replaces current match and replaces all matches in a single undoable step", () => {
+    const editor = createTestEditor("<p>apple pie and apple juice and apple</p>");
+    editor.commands.setTextSelection(1);
+
+    setEditorSearchQuery(editor, "apple");
+    expect(getEditorSearchState(editor)?.matches).toHaveLength(3);
+
+    const single = replaceCurrentEditorSearchMatch(editor, "mango");
+    expect(single.replaced).toBe(true);
+    expect(editor.getText()).toBe("mango pie and apple juice and apple");
+    expect(single.stats.total).toBe(2);
+
+    const all = replaceAllEditorSearchMatches(editor, "pear");
+    expect(all.replacedCount).toBe(2);
+    expect(editor.getText()).toBe("mango pie and pear juice and pear");
+    expect(all.stats.total).toBe(0);
+
+    // Single undo reverts the entire Replace All batch
+    editor.commands.undo();
+    expect(editor.getText()).toBe("mango pie and apple juice and apple");
+
+    // Second undo reverts the single Replace
+    editor.commands.undo();
+    expect(editor.getText()).toBe("apple pie and apple juice and apple");
 
     editor.destroy();
   });

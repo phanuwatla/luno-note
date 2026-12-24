@@ -394,17 +394,22 @@ describe("Visual Theme Accent Harmonization", () => {
     expect(mechaTrigger.querySelectorAll("span > span")).toHaveLength(3);
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
 
-    // Open mecha card's tone popover
+    // Open mecha card's tone popover — should NOT auto-focus the first swatch ("emerald") or pop its tooltip unhovered
     fireEvent.click(mechaTrigger);
+    expect(document.activeElement).not.toBe(screen.getByTestId("theme-card-tone-mecha-emerald"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
 
-    const defaultBtn = screen.getByTestId("theme-card-tone-default-mecha");
-    const followBtn = screen.getByTestId("theme-card-tone-match-accent-mecha");
+    // The 2 mode buttons and custom tone button are omitted; effective default swatch ("blue") is highlighted
+    expect(screen.queryByTestId("theme-card-tone-default-mecha")).toBeNull();
+    expect(screen.queryByTestId("theme-card-tone-match-accent-mecha")).toBeNull();
+    expect(screen.queryByTestId("theme-card-tone-mecha-custom")).toBeNull();
+
+    const blueToneBtn = screen.getByTestId("theme-card-tone-mecha-blue");
     const violetToneBtn = screen.getByTestId("theme-card-tone-mecha-violet");
 
-    expect(defaultBtn).toHaveAttribute("aria-pressed", "true");
+    expect(blueToneBtn).toHaveAttribute("aria-pressed", "true");
     expect(violetToneBtn).toHaveAttribute("data-tone-preview", "tricolor");
     expect(violetToneBtn.querySelectorAll("span > span")).toHaveLength(3);
-    expect(screen.queryByTestId("theme-card-tone-mecha-custom")).toBeNull();
 
     // Clicking violet sub-tone applies EVA violet tri-color armor while keeping accent color = "rose"
     fireEvent.click(violetToneBtn);
@@ -412,19 +417,16 @@ describe("Visual Theme Accent Harmonization", () => {
     expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("violet");
     expect(document.documentElement.getAttribute("data-app-theme")).toBe("rose");
 
-    // Clicking "Follow accent color" switches theme surface to follow active "rose" accent
-    fireEvent.click(followBtn);
-    expect(followBtn).toHaveAttribute("aria-pressed", "true");
-    expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("rose");
-
-    // Clicking reset restores original Mecha palette ("default") while accent remains "rose"
+    // Clicking reset restores original Mecha palette ("default" / blue) while accent remains "rose"
     fireEvent.click(screen.getByTestId("theme-card-tone-reset-mecha"));
-    expect(defaultBtn).toHaveAttribute("aria-pressed", "true");
+    expect(blueToneBtn).toHaveAttribute("aria-pressed", "true");
     expect(document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID)).toBeNull();
     expect(document.documentElement.getAttribute("data-app-theme")).toBe("rose");
 
-    // Picking a sub-tone directly on an unselected sibling card (`pixel` on same page) switches style + tone without overwriting accent color
+    // Picking a sub-tone directly on an unselected sibling card (`pixel` on same page)
+    // First confirm its default tone (`indigo`) is already highlighted even before selecting the card
     fireEvent.click(screen.getByTestId("theme-card-tone-trigger-pixel"));
+    expect(screen.getByTestId("theme-card-tone-pixel-indigo")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByTestId("theme-card-tone-pixel-emerald"));
     expect(document.documentElement.getAttribute("data-app-style")).toBe("pixel");
     expect(document.documentElement.getAttribute("data-theme-harmony")).toBe("emerald");
@@ -488,17 +490,11 @@ describe("Visual Theme Accent Harmonization", () => {
     const filetabsViolet = buildVisualThemeHarmonyCss("filetabs", "violet");
     expect(filetabsViolet).toContain("border-top: 5px solid transparent !important;");
 
-    // Active tab bottom-seam transparency on glass, catppuccin, and neumorphism
-    for (const [styleId, altTheme] of [
-      ["glass", "rose"],
-      ["catppuccin", "emerald"],
-      ["neumorphism", "amber"],
-    ] as const) {
-      const css = buildVisualThemeHarmonyCss(styleId, altTheme);
-      expect(css, `Expected transparent active tab seam on ${styleId}`).toContain(
-        "border-bottom-color: transparent !important;"
-      );
-    }
+    // Active tab bottom-seam transparency on neumorphism (glass & catppuccin now use borderless curved tabs)
+    const neumorphismAmber = buildVisualThemeHarmonyCss("neumorphism", "amber");
+    expect(neumorphismAmber, "Expected transparent active tab seam on neumorphism").toContain(
+      "border-bottom-color: transparent !important;"
+    );
   });
 
   it("applies curated tri-color sets for every preset accent on mecha, filetabs, and tape (Light + Dark) with WCAG badge contrast", () => {

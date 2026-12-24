@@ -18,7 +18,8 @@ import type { Note } from "@/hooks/useNotes";
 import { buildNoteGraph, wrapNodeText, getNodeBaseRadius, type GraphNode, type GraphEdge } from "@/lib/graphUtils";
 import { formatDisplayFileName } from "@/lib/fileIconUtils";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useAppSettings, APP_THEMES, hexToHsl } from "@/hooks/useAppSettings";
+import { useAppSettings, FONT_FAMILY_CSS, type AppTheme } from "@/hooks/useAppSettings";
+import { resolveAccentHsl } from "@/lib/visualThemeHarmony";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
@@ -33,30 +34,156 @@ interface RelationsViewProps {
   isMobile?: boolean;
 }
 
+const DEFAULT_INTERFACE_FONT_FAMILY =
+  `'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+function resolveInterfaceFontFamily(
+  computed: CSSStyleDeclaration,
+  fontFamilyOption?: string
+): string {
+  const hasBuiltInFont = Boolean(
+    fontFamilyOption &&
+      Object.prototype.hasOwnProperty.call(FONT_FAMILY_CSS, fontFamilyOption)
+  );
+  const cssVarFont = computed.getPropertyValue("--app-font-family").trim().replace(/;$/, "");
+  const activeDomFont =
+    typeof document !== "undefined"
+      ? document.documentElement.getAttribute("data-app-font")
+      : null;
+
+  if (cssVarFont && (!hasBuiltInFont || !fontFamilyOption || activeDomFont === fontFamilyOption)) {
+    return cssVarFont;
+  }
+  if (hasBuiltInFont && fontFamilyOption) {
+    return FONT_FAMILY_CSS[fontFamilyOption];
+  }
+  if (cssVarFont) {
+    return cssVarFont;
+  }
+  const rootFont = computed.fontFamily?.trim().replace(/;$/, "");
+  if (rootFont) {
+    return rootFont;
+  }
+  return DEFAULT_INTERFACE_FONT_FAMILY;
+}
+
+interface ParsedHsl {
+  h: number;
+  s: number;
+  l: number;
+  raw: string;
+}
+
+interface HarmonizedNodePalette {
+  noteNodeColor: string;
+  dimmedNodeColor: string;
+  imageNodeColor: string;
+  videoNodeColor: string;
+  audioNodeColor: string;
+  fileNodeColor: string;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function wrapHue(hue: number): number {
+  return ((Math.round(hue) % 360) + 360) % 360;
+}
+
+function parsePrimaryHslTriplet(raw: string): ParsedHsl | null {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%$/);
+  if (!match) return null;
+  return {
+    h: wrapHue(parseFloat(match[1])),
+    s: clampNumber(parseFloat(match[2]), 0, 100),
+    l: clampNumber(parseFloat(match[3]), 0, 100),
+    raw: trimmed,
+  };
+}
+
+function resolvePrimaryColor(
+  computed: CSSStyleDeclaration,
+  theme: AppTheme | undefined,
+  customAccentColor: string | undefined,
+  isDark: boolean
+): ParsedHsl {
+  const domTheme =
+    typeof document !== "undefined"
+      ? document.documentElement.getAttribute("data-app-theme")
+      : null;
+  const domCustomAccent =
+    typeof document !== "undefined"
+      ? document.documentElement.getAttribute("data-custom-accent-color")
+      : null;
+  const cssPrimary = parsePrimaryHslTriplet(computed.getPropertyValue("--primary"));
+
+  const domMatchesSetting =
+    !theme ||
+    (domTheme === theme &&
+      (theme !== "custom" || !customAccentColor || domCustomAccent === customAccentColor));
+
+  if (cssPrimary && domMatchesSetting) {
+    return cssPrimary;
+  }
+
+  const resolved = resolveAccentHsl(
+    theme || "emerald",
+    customAccentColor,
+    isDark ? "dark" : "light"
+  );
+  const effS =
+    theme === "custom" && isDark ? Math.min(Math.round(resolved.s) + 5, 100) : Math.round(resolved.s);
+  const effL =
+    theme === "custom" && isDark
+      ? clampNumber(Math.round(resolved.l), 55, 70)
+      : Math.round(resolved.l);
+  const h = wrapHue(resolved.h);
+  return { h, s: effS, l: effL, raw: `${h} ${effS}% ${effL}%` };
+}
+
 /**
- * Resolves an authentic system palette color for media nodes from APP_THEMES.
- * Gracefully adapts lightness for high contrast against dark or light canvas backgrounds.
+ * Derives a cohesive, primary-harmonized node palette for Relations graph nodes.
+ * Keeps notes and media types visually distinguishable while harmonizing every node color
+ * with the active primary/accent color in both light and dark modes.
  */
-function getSystemThemeColor(themeId: string, isDark: boolean): string {
-  const theme = APP_THEMES.find((t) => t.id === themeId);
-  if (!theme) return isDark ? "hsl(215 12% 55%)" : "hsl(215 14% 46%)";
+function deriveHarmonizedNodeColors(primary: ParsedHsl, isDark: boolean): HarmonizedNodePalette {
+  const { h, s, l } = primary;
+  const isNeutral = s < 12;
+  const baseHue = wrapHue(h);
 
-  if (theme.color.startsWith("#")) {
-    const { h, s, l } = hexToHsl(theme.color);
-    const targetL = isDark ? Math.min(l + 10, 65) : l;
-    return `hsl(${h} ${s}% ${targetL}%)`;
-  }
+  // Resting Note node: subtle primary-tinted neutral so hovered/selected primary accent pops clearly
+  const noteSat = isNeutral ? Math.round(s * 0.5) : clampNumber(Math.round(s * 0.26), 10, 24);
+  const noteLight = isDark ? 58 : 50;
 
-  const match = theme.color.match(/hsl\(\s*(\d+)\s+(\d+)%\s+(\d+)%\s*\)/);
-  if (match) {
-    const h = parseInt(match[1], 10);
-    const s = parseInt(match[2], 10);
-    const l = parseInt(match[3], 10);
-    const targetL = isDark ? Math.min(l + 8, 66) : Math.max(l - 3, 38);
-    return `hsl(${h} ${s}% ${targetL}%)`;
-  }
+  // Image node: primary hue anchor (slightly softer than full-chroma hover accent)
+  const imgSat = isNeutral ? Math.round(s) : clampNumber(Math.round(s * 0.78), 18, 76);
+  const imgLight = isDark ? clampNumber(Math.round(l + 6), 54, 68) : clampNumber(Math.round(l + 6), 44, 58);
 
-  return theme.color;
+  // File node: analogous +26deg neighbor
+  const fileHue = isNeutral ? baseHue : wrapHue(h + 26);
+  const fileSat = isNeutral ? Math.round(s * 0.85) : clampNumber(Math.round(s * 0.72), 16, 72);
+  const fileLight = isDark ? clampNumber(Math.round(l + 10), 58, 72) : clampNumber(Math.round(l + 2), 42, 55);
+
+  // Video node: analogous -32deg companion
+  const videoHue = isNeutral ? baseHue : wrapHue(h - 32);
+  const videoSat = isNeutral ? Math.round(s * 0.9) : clampNumber(Math.round(s * 0.76), 16, 74);
+  const videoLight = isDark ? clampNumber(Math.round(l + 2), 50, 64) : clampNumber(Math.round(l - 4), 36, 50);
+
+  // Audio node: soft harmonic +56deg companion
+  const audioHue = isNeutral ? baseHue : wrapHue(h + 56);
+  const audioSat = isNeutral ? Math.round(s * 0.7) : clampNumber(Math.round(s * 0.66), 14, 66);
+  const audioLight = isDark ? clampNumber(Math.round(l + 14), 62, 76) : clampNumber(Math.round(l + 10), 48, 60);
+
+  return {
+    noteNodeColor: `hsl(${baseHue} ${noteSat}% ${noteLight}%)`,
+    dimmedNodeColor: `hsla(${baseHue} ${noteSat}% ${noteLight}% / 0.22)`,
+    imageNodeColor: `hsl(${baseHue} ${imgSat}% ${imgLight}%)`,
+    videoNodeColor: `hsl(${videoHue} ${videoSat}% ${videoLight}%)`,
+    audioNodeColor: `hsl(${audioHue} ${audioSat}% ${audioLight}%)`,
+    fileNodeColor: `hsl(${fileHue} ${fileSat}% ${fileLight}%)`,
+  };
 }
 
 /**
@@ -672,11 +799,14 @@ export function RelationsView({
     const readThemePalette = () => {
       const isDark = document.documentElement.classList.contains("dark") || settings?.colorScheme === "dark";
       const computed = getComputedStyle(document.documentElement);
-      const rawPrimary = computed.getPropertyValue("--primary").trim() || "174 62% 39%";
+      const primaryColor = resolvePrimaryColor(computed, settings?.theme, settings?.customAccentColor, isDark);
+      const rawPrimary = primaryColor.raw;
       const rawBg = computed.getPropertyValue("--background").trim();
       const rawMutedFg = computed.getPropertyValue("--muted-foreground").trim() || (isDark ? "215 12% 55%" : "215 14% 46%");
       const rawFg = computed.getPropertyValue("--foreground").trim() || (isDark ? "220 13% 92%" : "220 26% 14%");
       const rawBorder = computed.getPropertyValue("--border").trim() || (isDark ? "222 14% 18%" : "220 13% 91%");
+      const interfaceFontFamily = resolveInterfaceFontFamily(computed, settings?.fontFamily);
+      const nodeColors = deriveHarmonizedNodeColors(primaryColor, isDark);
       return {
         isDark,
         accentHsl: `hsl(${rawPrimary})`,
@@ -685,12 +815,13 @@ export function RelationsView({
         rawMutedFg,
         rawFg,
         rawBorder,
-        imageNodeColor: getSystemThemeColor("emerald", isDark),
-        videoNodeColor: getSystemThemeColor("violet", isDark),
-        audioNodeColor: getSystemThemeColor("amber", isDark),
-        fileNodeColor: getSystemThemeColor("sky", isDark),
-        noteNodeColor: `hsl(${rawMutedFg})`,
-        dimmedNodeColor: `hsla(${rawMutedFg} / 0.2)`,
+        interfaceFontFamily,
+        imageNodeColor: nodeColors.imageNodeColor,
+        videoNodeColor: nodeColors.videoNodeColor,
+        audioNodeColor: nodeColors.audioNodeColor,
+        fileNodeColor: nodeColors.fileNodeColor,
+        noteNodeColor: nodeColors.noteNodeColor,
+        dimmedNodeColor: nodeColors.dimmedNodeColor,
       };
     };
 
@@ -704,7 +835,15 @@ export function RelationsView({
         : null;
     themeObserver?.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style", "data-app-style", "data-app-theme"],
+      attributeFilter: [
+        "class",
+        "style",
+        "data-app-style",
+        "data-app-style-tone",
+        "data-app-theme",
+        "data-custom-accent-color",
+        "data-app-font",
+      ],
     });
 
     const scheduleFrame = () => {
@@ -723,6 +862,16 @@ export function RelationsView({
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    const handleFontChange = () => {
+      if (!isRunning) return;
+      cachedPalette = readThemePalette();
+      scheduleFrame();
+    };
+    window.addEventListener("luno:custom-fonts-changed", handleFontChange);
+    const fontSet = typeof document !== "undefined" ? document.fonts : undefined;
+    fontSet?.addEventListener?.("loadingdone", handleFontChange);
+    fontSet?.ready?.then(handleFontChange).catch(() => {});
 
     const render = () => {
       isFrameScheduled = false;
@@ -809,6 +958,7 @@ export function RelationsView({
         rawMutedFg,
         rawFg,
         rawBorder,
+        interfaceFontFamily,
         imageNodeColor,
         videoNodeColor,
         audioNodeColor,
@@ -928,15 +1078,15 @@ export function RelationsView({
         } else if (isHighlighted || isSelected) {
           ctx.fillStyle = accentHsl; // Dynamic Accent color from active system theme
         } else if (node.nodeType === "image") {
-          ctx.fillStyle = imageNodeColor; // System Emerald theme
+          ctx.fillStyle = imageNodeColor; // Primary-harmonized image node
         } else if (node.nodeType === "video") {
-          ctx.fillStyle = videoNodeColor; // System Violet theme
+          ctx.fillStyle = videoNodeColor; // Primary-harmonized video node
         } else if (node.nodeType === "audio") {
-          ctx.fillStyle = audioNodeColor; // System Amber theme
+          ctx.fillStyle = audioNodeColor; // Primary-harmonized audio node
         } else if (node.nodeType === "file") {
-          ctx.fillStyle = fileNodeColor; // System Sky theme
+          ctx.fillStyle = fileNodeColor; // Primary-harmonized file node
         } else {
-          ctx.fillStyle = noteNodeColor; // System muted foreground theme
+          ctx.fillStyle = noteNodeColor; // Primary-harmonized note node
         }
         ctx.fill();
 
@@ -950,7 +1100,7 @@ export function RelationsView({
         if (shouldShowLabel) {
           const screenFontSize = Math.min(26.0, Math.max(11.0, 11.0 + Math.log2(Math.max(1, currentZoomRatio)) * 2.6));
           const worldFontSize = screenFontSize / k;
-          ctx.font = `400 ${worldFontSize}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          ctx.font = `400 ${worldFontSize}px ${interfaceFontFamily}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
 
@@ -995,11 +1145,13 @@ export function RelationsView({
       isFrameScheduled = false;
       themeObserver?.disconnect();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("luno:custom-fonts-changed", handleFontChange);
+      fontSet?.removeEventListener?.("loadingdone", handleFontChange);
       if (simAnimFrameRef.current) {
         cancelAnimationFrame(simAnimFrameRef.current);
       }
     };
-  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.appearanceStyle, settings?.theme, settings?.customAccentColor, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
+  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.appearanceStyle, settings?.appearanceStyleTone, settings?.theme, settings?.customAccentColor, settings?.fontFamily, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
 
   // Mouse / Pointer Event Handlers
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
@@ -1210,7 +1362,7 @@ export function RelationsView({
       {/* Top Breadcrumb Toolbar (Matching Editor Breadcrumb Style) */}
       <div
         data-relations-header="true"
-        className="flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0"
+        className="flex items-center justify-between bg-transparent px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40 shrink-0"
       >
         {/* Left: Breadcrumb Title */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden py-0.5">
@@ -1438,7 +1590,7 @@ export function RelationsView({
         {/* Canvas Workspace Area */}
         <div
           ref={containerRef}
-          className="relative flex-1 w-full h-full min-h-0 min-w-0 bg-background overflow-hidden"
+          className="relative flex-1 w-full h-full min-h-0 min-w-0 bg-transparent overflow-hidden"
         >
           {/* Empty State when no notes */}
           {rawGraph.nodes.length === 0 && (

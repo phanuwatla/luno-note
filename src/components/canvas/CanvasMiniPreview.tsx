@@ -1,9 +1,12 @@
 import React, { useMemo } from "react";
 import { parseCanvasDocument } from "@/lib/canvas/canvasSchema";
 import {
+  buildPressureStrokeOutline,
+  buildPressureStrokeSvgPath,
   computeContentBounds,
   computeEdgeGeometry,
   getNodeAnchorPoint,
+  hasStrokePressureData,
   resolveAutoEdgeSides,
   resolveCanvasColorToken,
 } from "@/lib/canvas/canvasGeometry";
@@ -200,6 +203,21 @@ export const CanvasMiniPreview: React.FC<CanvasMiniPreviewProps> = ({ content, i
                 transform={transform}
               />
             );
+          }
+          if (hasStrokePressureData(st)) {
+            const outline = buildPressureStrokeOutline(st.points, Math.max(2, st.width));
+            const outlinePath = buildPressureStrokeSvgPath(outline);
+            if (outlinePath) {
+              return (
+                <path
+                  key={st.id}
+                  d={outlinePath}
+                  fill={strokeCol}
+                  fillOpacity={st.opacity ?? 0.85}
+                  stroke="none"
+                />
+              );
+            }
           }
           const d = st.points
             .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)

@@ -819,6 +819,273 @@ function pointToSegmentDistSq(pt: CanvasPoint, a: CanvasPoint, b: CanvasPoint): 
   return dx * dx + dy * dy;
 }
 
+export const STROKE_PRESSURE_MIN_SCALE = 0.3;
+export const STROKE_PRESSURE_RANGE = 1.4;
+
+/**
+ * Maps stylus pressure `p` in [0.05, 1] to a stroke width multiplier matching
+ * PDF Editor's pressure curve (`0.3 + p * 1.4`, where neutral `0.5` yields `1.0`).
+ */
+export function getPressureWidthScale(pressure?: number): number {
+  if (pressure === undefined || !Number.isFinite(pressure)) return 1;
+  const clamped = Math.max(0.05, Math.min(1, pressure));
+  return STROKE_PRESSURE_MIN_SCALE + clamped * STROKE_PRESSURE_RANGE;
+}
+
+/**
+ * Returns true when a pen stroke carries genuine variable or non-neutral stylus pressure data.
+ * Legacy mouse strokes recorded constant `p = 0.5` and stay on the fast uniform-width path.
+ */
+export function hasStrokePressureData(stroke: CanvasStroke): boolean {
+  if (stroke.tool !== "pen" || stroke.points.length === 0) return false;
+  let hasDefined = false;
+  let minP = Infinity;
+  let maxP = -Infinity;
+  for (let i = 0; i < stroke.points.length; i++) {
+    const p = stroke.points[i].p;
+    if (p === undefined || !Number.isFinite(p)) continue;
+    hasDefined = true;
+    if (p < minP) minP = p;
+    if (p > maxP) maxP = p;
+  }
+  if (!hasDefined) return false;
+  return maxP - minP > 0.015 || Math.abs(minP - 0.5) > 0.02;
+}
+
+interface PressureSample {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * Generates a smooth, closed variable-width outline polygon for a pressure-sensitive pen stroke.
+ * Shared across live Canvas 2D rendering, SVG/PNG exports, and Mini Previews (LN-REUSE-01).
+ */
+export function buildPressureStrokeOutline(
+  points: CanvasPoint[],
+  baseWidth: number
+): CanvasPoint[] {
+  if (points.length === 0) return [];
+
+  const getRadius = (p?: number) =>
+    Math.max(0.45, (Math.max(0.5, baseWidth) * getPressureWidthScale(p)) / 2);
+
+  const buildCirclePolygon = (cx: number, cy: number, r: number, segs = 12): CanvasPoint[] => {
+    const circle: CanvasPoint[] = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      circle.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+    return circle;
+  };
+
+  if (points.length === 1) {
+    return buildCirclePolygon(points[0].x, points[0].y, getRadius(points[0].p));
+  }
+
+  // 1. Subdivide along the exact same midpoint quadratic Bézier curve as uniform strokes
+  const rawSamples: PressureSample[] = [];
+  const pushSample = (x: number, y: number, r: number) => {
+    const prev = rawSamples[rawSamples.length - 1];
+    if (prev && (x - prev.x) ** 2 + (y - prev.y) ** 2 < 0.0025) {
+      if (r > prev.r) prev.r = r;
+      return;
+    }
+    rawSamples.push({ x, y, r });
+  };
+
+  const n = points.length;
+  const radii = points.map((pt) => getRadius(pt.p));
+
+  if (n === 2) {
+    const segLen = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+    const steps = Math.max(2, Math.min(8, Math.ceil(segLen / Math.max(1.5, baseWidth * 0.6))));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      pushSample(
+        points[0].x + (points[1].x - points[0].x) * t,
+        points[0].y + (points[1].y - points[0].y) * t,
+        radii[0] + (radii[1] - radii[0]) * t
+      );
+    }
+  } else {
+    pushSample(points[0].x, points[0].y, radii[0]);
+    let prevMidX = (points[0].x + points[1].x) / 2;
+    let prevMidY = (points[0].y + points[1].y) / 2;
+    let prevMidR = (radii[0] + radii[1]) / 2;
+
+    const firstLen = Math.hypot(prevMidX - points[0].x, prevMidY - points[0].y);
+    if (firstLen > Math.max(2, baseWidth)) {
+      pushSample(
+        (points[0].x + prevMidX) / 2,
+        (points[0].y + prevMidY) / 2,
+        (radii[0] + prevMidR) / 2
+      );
+    }
+    pushSample(prevMidX, prevMidY, prevMidR);
+
+    for (let i = 1; i < n - 1; i++) {
+      const ctrl = points[i];
+      const ctrlR = radii[i];
+      const nextMidX = (ctrl.x + points[i + 1].x) / 2;
+      const nextMidY = (ctrl.y + points[i + 1].y) / 2;
+      const nextMidR = (ctrlR + radii[i + 1]) / 2;
+
+      const chord =
+        Math.hypot(ctrl.x - prevMidX, ctrl.y - prevMidY) +
+        Math.hypot(nextMidX - ctrl.x, nextMidY - ctrl.y);
+      const steps = Math.max(2, Math.min(8, Math.ceil(chord / Math.max(1.5, baseWidth * 0.6))));
+
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const mt = 1 - t;
+        const x = mt * mt * prevMidX + 2 * mt * t * ctrl.x + t * t * nextMidX;
+        const y = mt * mt * prevMidY + 2 * mt * t * ctrl.y + t * t * nextMidY;
+        const r = mt * mt * prevMidR + 2 * mt * t * ctrlR + t * t * nextMidR;
+        pushSample(x, y, r);
+      }
+
+      prevMidX = nextMidX;
+      prevMidY = nextMidY;
+      prevMidR = nextMidR;
+    }
+
+    const lastPt = points[n - 1];
+    const lastR = radii[n - 1];
+    const tailLen = Math.hypot(lastPt.x - prevMidX, lastPt.y - prevMidY);
+    if (tailLen > Math.max(2, baseWidth)) {
+      pushSample((prevMidX + lastPt.x) / 2, (prevMidY + lastPt.y) / 2, (prevMidR + lastR) / 2);
+    }
+    pushSample(lastPt.x, lastPt.y, lastR);
+  }
+
+  const m = rawSamples.length;
+  if (m < 2) {
+    const only = rawSamples[0] || { x: points[0].x, y: points[0].y, r: radii[0] };
+    return buildCirclePolygon(only.x, only.y, only.r);
+  }
+
+  // 2. Compute unit segment tangents and smoothed per-vertex left/right offset rails
+  const segDirs: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < m - 1; i++) {
+    const dx = rawSamples[i + 1].x - rawSamples[i].x;
+    const dy = rawSamples[i + 1].y - rawSamples[i].y;
+    const len = Math.hypot(dx, dy) || 1;
+    segDirs.push({ x: dx / len, y: dy / len });
+  }
+
+  const left: CanvasPoint[] = new Array(m);
+  const right: CanvasPoint[] = new Array(m);
+
+  for (let i = 0; i < m; i++) {
+    let tx: number;
+    let ty: number;
+    if (i === 0) {
+      tx = segDirs[0].x;
+      ty = segDirs[0].y;
+    } else if (i === m - 1) {
+      tx = segDirs[m - 2].x;
+      ty = segDirs[m - 2].y;
+    } else {
+      const ax = segDirs[i - 1].x + segDirs[i].x;
+      const ay = segDirs[i - 1].y + segDirs[i].y;
+      const len = Math.hypot(ax, ay);
+      if (len < 1e-4) {
+        tx = segDirs[i].x;
+        ty = segDirs[i].y;
+      } else {
+        tx = ax / len;
+        ty = ay / len;
+      }
+    }
+    const nx = -ty;
+    const ny = tx;
+    const s = rawSamples[i];
+    left[i] = { x: s.x + nx * s.r, y: s.y + ny * s.r };
+    right[i] = { x: s.x - nx * s.r, y: s.y - ny * s.r };
+  }
+
+  // 3. Assemble closed ribbon with rounded start & end semicircles
+  const outline: CanvasPoint[] = [];
+  for (let i = 0; i < m; i++) {
+    outline.push(left[i]);
+  }
+
+  const CAP_STEPS = 5;
+  const endSample = rawSamples[m - 1];
+  const endLeftAngle = Math.atan2(left[m - 1].y - endSample.y, left[m - 1].x - endSample.x);
+  for (let k = 1; k < CAP_STEPS; k++) {
+    const angle = endLeftAngle - (k / CAP_STEPS) * Math.PI;
+    outline.push({
+      x: endSample.x + Math.cos(angle) * endSample.r,
+      y: endSample.y + Math.sin(angle) * endSample.r,
+    });
+  }
+
+  for (let i = m - 1; i >= 0; i--) {
+    outline.push(right[i]);
+  }
+
+  const startSample = rawSamples[0];
+  const startRightAngle = Math.atan2(right[0].y - startSample.y, right[0].x - startSample.x);
+  for (let k = 1; k < CAP_STEPS; k++) {
+    const angle = startRightAngle - (k / CAP_STEPS) * Math.PI;
+    outline.push({
+      x: startSample.x + Math.cos(angle) * startSample.r,
+      y: startSample.y + Math.sin(angle) * startSample.r,
+    });
+  }
+
+  return outline;
+}
+
+const PRESSURE_OUTLINE_CACHE = new WeakMap<CanvasStroke, CanvasPoint[]>();
+
+/**
+ * Returns a cached closed variable-width outline for immutable committed strokes (LN-PERF-02).
+ */
+export function getCachedPressureStrokeOutline(
+  stroke: CanvasStroke,
+  bypassCache = false
+): CanvasPoint[] {
+  if (bypassCache) {
+    return buildPressureStrokeOutline(stroke.points, stroke.width);
+  }
+  const cached = PRESSURE_OUTLINE_CACHE.get(stroke);
+  if (cached) return cached;
+  const built = buildPressureStrokeOutline(stroke.points, stroke.width);
+  PRESSURE_OUTLINE_CACHE.set(stroke, built);
+  return built;
+}
+
+/**
+ * Formats a closed pressure stroke outline polygon into a smooth SVG path `d` attribute.
+ */
+export function buildPressureStrokeSvgPath(outline: CanvasPoint[]): string {
+  const len = outline.length;
+  if (len === 0) return "";
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  if (len < 3) {
+    return (
+      outline
+        .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${round2(pt.x)} ${round2(pt.y)}`)
+        .join(" ") + " Z"
+    );
+  }
+  const startMidX = round2((outline[len - 1].x + outline[0].x) / 2);
+  const startMidY = round2((outline[len - 1].y + outline[0].y) / 2);
+  let d = `M ${startMidX} ${startMidY}`;
+  for (let i = 0; i < len; i++) {
+    const curr = outline[i];
+    const next = outline[(i + 1) % len];
+    const midX = round2((curr.x + next.x) / 2);
+    const midY = round2((curr.y + next.y) / 2);
+    d += ` Q ${round2(curr.x)} ${round2(curr.y)} ${midX} ${midY}`;
+  }
+  return `${d} Z`;
+}
+
 /**
  * Computes the unrotated local bounding box of a freehand stroke or vector shape.
  */
@@ -836,14 +1103,23 @@ export function getStrokeLocalBounds(stroke: CanvasStroke): CanvasRect | null {
   let maxX = pts[0].x;
   let minY = pts[0].y;
   let maxY = pts[0].y;
+  let maxPressureScale = 1;
+  const checkPressure = hasStrokePressureData(stroke);
+  if (checkPressure) {
+    maxPressureScale = getPressureWidthScale(pts[0].p);
+  }
   for (let i = 1; i < pts.length; i++) {
     const pt = pts[i];
     if (pt.x < minX) minX = pt.x;
     if (pt.x > maxX) maxX = pt.x;
     if (pt.y < minY) minY = pt.y;
     if (pt.y > maxY) maxY = pt.y;
+    if (checkPressure) {
+      const s = getPressureWidthScale(pt.p);
+      if (s > maxPressureScale) maxPressureScale = s;
+    }
   }
-  const pad = Math.max(3, stroke.width / 2);
+  const pad = Math.max(3, (stroke.width * maxPressureScale) / 2);
   return {
     x: minX - pad,
     y: minY - pad,

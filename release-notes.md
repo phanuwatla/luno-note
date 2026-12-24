@@ -1,3 +1,36 @@
+## Release Notes - Luno Note v1.6.3
+
+### Overview
+Luno Note version 1.6.3 debuts a **new 3D isometric app icon & theme-adaptive logo identity**, introduces **Luno AI Agent Mode** with Split View isolation, Ghost Cursor, built-in browser automation, and Workspace Power Tools (RAG Citations, AI Canvas Generator, Diff-Preview editing, `.luno-ai.md` rules, and local-only Personal AI Memory), launches the **Hybrid Sticker System** for Markdown and Infinite Canvas alongside bundled **Noto Color Emoji** fonts, adds a full **Plain Text (`.txt`) Studio Toolbar**, **In-Note Find & Replace (`Ctrl+H`)**, **Go to Line (`Ctrl+G`)**, and **Global Text Context Menu**, enables **Google Drive File & Folder Sharing** with shared indicators, and adds **Per-Theme Color Tone** customization plus faster async workspace scanning.
+
+### Key Improvements & New Features
+
+#### 1. New App Icon, Theme-Adaptive Logo & Sidebar Brand Menu
+- **Refreshed Brand Icon**: Updated the Luno Note icon across the Windows desktop app, NSIS installer/uninstaller, taskbar, and web favicons (`icon.ico`, `icon.svg`, `luno-logo-square.png`).
+- **Theme-Adaptive SVG Logos & Brand Popover**: Dynamic isometric logos (`LunoLogoIcon`, `LunoAiLogoIcon`, `LunoAIIcon`) adapt seamlessly to every accent theme and custom hex color, paired with a clickable Sidebar Brand Menu for instant version info, What's New, and one-click update checks.
+
+#### 2. Luno AI Agent Mode, Built-in Browser Automation & Workspace Power Tools
+- **Non-Intrusive Agent Mode**: Switch between Chat and Agent Mode with configurable Workspace Policy (`Split View Only`, `Allow Active Workspace`, `Background Indicator Only`), an auto-yielding **Agent Ghost Cursor**, instant `Esc` stop, and safe built-in browser automation (search, read, click, scroll, and type with password-field blocking and confirmation before sensitive submits).
+- **RAG Citations, Canvas Generator & Personal Memory**: Added Hybrid BM25 + Thai word-segmented workspace search with clickable **Citation Chips**, AI Infinite Canvas board creation, targeted red/green **Diff-Preview** note edits with automatic pre-save snapshots, `.luno-ai.md` folder rules, local-only **Personal AI Preferences Memory** (with secret-blocking and 1-click suggestions), **Contextual Follow-up Chips**, and brand-matched model icons.
+
+#### 3. Hybrid Sticker System (Markdown & Canvas) + Local Noto Color Emoji
+- **Borderless Page & Canvas Stickers**: Freely drag, resize, and rotate stickers (`Shift` 15° snap, double-click reset) over Markdown pages and Canvas boards without breaking text flow.
+- **Curated Packs & Custom Imports**: Includes Microsoft Fluent Emoji 3D, Iconify SVG packs (`Stickies`, `Plump Color`, `Freehand`), OpenMoji, and custom `PNG`/`WebP`/`SVG`/`GIF` imports (up to 5 MB) with offline caching and export support, plus bundled local **Noto Color Emoji** fonts.
+
+#### 4. Plain Text (`.txt`) Studio, Find & Replace & Global Text Context Menu
+- **Plain-Text Toolbar**: Added letter-case transforms (`UPPERCASE`, `lowercase`, `Title Case`, `Sentence case`), line sorting/deduplication/trimming, Quick Insert lists/date/time/divider, persistent **Line Numbers** and **Monospace Font** toggles, Copy All, and 1-click **Convert to Markdown (`.md`)**.
+- **Search, Navigation & Context Menu**: Added full **Find & Replace (`Ctrl+H`)** with Match Case & Whole Word, **Go to Line (`Ctrl+G`)**, and a unified **Global Text Context Menu** across inputs, textareas, and editable fields (Cut, Copy, Paste, Select All, Translate Selection, Fix Language).
+
+#### 5. Google Drive File/Folder Sharing, Theme Color Tone & Large-Vault Speed
+- **Drive Sharing & Badges**: Share individual files or entire folders via Google Drive directly from the sidebar or editor with Drive-style shared people indicators across Sidebar, Home, Favorites, Tags, Trash, and Breadcrumb, plus automatic share status recovery from Trash.
+- **Per-Theme Color Tone & Architecture Polish**: Added independent **Theme Color Tone** selection per visual style (`Theme Default`, `Follow Accent`, or 19 preset/tri-color tones), unified Workspace Folder Tree pickers, sticky sidebar folders, Recent Files tracking, and async non-blocking workspace tree scanning.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.3.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via the sidebar Luno logo menu or **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.6.2
 
 ### Overview

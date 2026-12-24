@@ -2,11 +2,18 @@ import {
   APP_THEMES,
   APPEARANCE_STYLE_OPTIONS,
   FONT_OPTIONS,
+  TOOLBAR_PRESETS,
+  VALID_APPEARANCE_STYLE_TONES,
   type AppSettings,
   type AppearanceStyle,
+  type AppearanceStyleTone,
   type AppTheme,
   type ColorScheme,
 } from "@/hooks/useAppSettings";
+import { ICON_PACK_OPTIONS } from "@/lib/iconPacks";
+import { NOTE_TEMPLATE_METADATA } from "@/lib/templates";
+import { supportsVisualThemeTone } from "@/lib/visualThemeHarmony";
+import { SYSTEM_TAB_IDS } from "@/lib/systemTabs";
 import type { Note } from "@/hooks/useNotes";
 import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
 import { isEncryptedNote } from "@/lib/noteCrypto";
@@ -39,7 +46,10 @@ export function sanitizeAiContextText(value: unknown, maxLength: number = 120): 
     return code <= 31 || code === 127 ? " " : ch;
   })
     .join("")
-    .replace(/<\/?(?:luno_live_state|untrusted_attached_file|luno_actions|system|assistant|user)[^>]*>/gi, "")
+    .replace(
+      /<\/?(?:luno_live_state|luno_active_document|luno_project_context|untrusted_attached_file|luno_actions|system|assistant|user)[^>]*>/gi,
+      ""
+    )
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
@@ -115,8 +125,12 @@ export interface LunoAiLiveContextSnapshot {
     colorScheme: ColorScheme;
     resolvedColorScheme: "light" | "dark";
     appearanceStyle: AppearanceStyle;
+    appearanceStyleTone: AppearanceStyleTone;
+    supportsAppearanceStyleTone: boolean;
     theme: AppTheme;
     customAccentColor?: string;
+    customInterfaceTextColor?: string;
+    customEditorTextColor?: string;
     fontFamily: string;
     editorFontFamily: string;
     editorFontSize: number;
@@ -126,11 +140,16 @@ export interface LunoAiLiveContextSnapshot {
     editorWidth: "compact" | "standard" | "full";
     lineHeight: "1.4" | "1.6" | "1.8";
     sidebarDensity: "compact" | "comfortable";
+    sidebarWidth: number;
     showGuideLines: boolean;
     tagColorStyle: "multicolor" | "accent";
     accentHeadings: boolean;
     enableAnimations: boolean;
     editorBackgroundEnabled: boolean;
+    editorBackgroundOpacity: number;
+    editorBackgroundBlur: number;
+    editorBackgroundFit: "cover" | "contain" | "tile";
+    editorBackgroundPosition: "center" | "top" | "bottom";
     customFontNames: string[];
   };
   editor: {
@@ -140,6 +159,8 @@ export interface LunoAiLiveContextSnapshot {
     showCodeLineNumbers: boolean;
     showCodeIndentGuides: boolean;
     highlightInlineCode: boolean;
+    plainTextLineNumbers: boolean;
+    plainTextMonospace: boolean;
     spellCheck: boolean;
     wrongLanguageSuggestion: boolean;
     globalFixLanguage: boolean;
@@ -178,6 +199,9 @@ export interface LunoAiLiveContextSnapshot {
     isGoogleDriveConnected: boolean;
     appActionsEnabled: boolean;
     confirmAllActions: boolean;
+    agentWorkspacePolicy: "split-only" | "follow-active" | "minimal";
+    agentCursorEnabled: boolean;
+    userMemories: string[];
   };
   customShortcuts: Array<{ id: string; binding: string }>;
   workspace: {
@@ -391,9 +415,17 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       colorScheme: settings.colorScheme,
       resolvedColorScheme: resolveCurrentColorScheme(settings.colorScheme),
       appearanceStyle: settings.appearanceStyle,
+      appearanceStyleTone: settings.appearanceStyleTone || "default",
+      supportsAppearanceStyleTone: supportsVisualThemeTone(settings.appearanceStyle),
       theme: settings.theme,
       ...(settings.theme === "custom" && settings.customAccentColor
         ? { customAccentColor: sanitizeAiContextText(settings.customAccentColor, 20) }
+        : {}),
+      ...(settings.customInterfaceTextColor
+        ? { customInterfaceTextColor: sanitizeAiContextText(settings.customInterfaceTextColor, 20) }
+        : {}),
+      ...(settings.customEditorTextColor
+        ? { customEditorTextColor: sanitizeAiContextText(settings.customEditorTextColor, 20) }
         : {}),
       fontFamily: sanitizeAiContextText(settings.fontFamily, 60),
       editorFontFamily: sanitizeAiContextText(settings.editorFontFamily, 60),
@@ -404,11 +436,16 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       editorWidth: settings.editorWidth,
       lineHeight: settings.lineHeight,
       sidebarDensity: settings.sidebarDensity,
+      sidebarWidth: settings.sidebarWidth,
       showGuideLines: settings.showGuideLines,
       tagColorStyle: settings.tagColorStyle,
       accentHeadings: settings.accentHeadings,
       enableAnimations: settings.enableAnimations,
       editorBackgroundEnabled: Boolean(settings.editorBackgroundEnabled),
+      editorBackgroundOpacity: settings.editorBackgroundOpacity,
+      editorBackgroundBlur: settings.editorBackgroundBlur,
+      editorBackgroundFit: settings.editorBackgroundFit,
+      editorBackgroundPosition: settings.editorBackgroundPosition,
       customFontNames,
     },
     editor: {
@@ -418,6 +455,8 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       showCodeLineNumbers: settings.showCodeLineNumbers,
       showCodeIndentGuides: settings.showCodeIndentGuides,
       highlightInlineCode: settings.highlightInlineCode,
+      plainTextLineNumbers: settings.plainTextLineNumbers,
+      plainTextMonospace: settings.plainTextMonospace,
       spellCheck: settings.spellCheck,
       wrongLanguageSuggestion: settings.wrongLanguageSuggestion,
       globalFixLanguage: settings.globalFixLanguage,
@@ -456,6 +495,12 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       isGoogleDriveConnected: Boolean(input.isGoogleDriveConnected),
       appActionsEnabled: settings.aiAppActionsEnabled !== false,
       confirmAllActions: settings.aiConfirmAllActions === true,
+      agentWorkspacePolicy: settings.aiAgentWorkspacePolicy || "split-only",
+      agentCursorEnabled: settings.aiAgentCursorEnabled !== false,
+      userMemories: (settings.aiMemoryNotes || [])
+        .map((m) => sanitizeAiContextText(m, 160))
+        .filter(Boolean)
+        .slice(0, 20),
     },
     customShortcuts,
     workspace: {
@@ -480,11 +525,13 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
 }
 
 /**
- * Formats a safe live snapshot into prompt text for Gemini ("full") or Ollama ("compact").
+ * Formats a safe live snapshot into prompt text for Gemini ("full"), Ollama ("compact"),
+ * or ultra-lean pure-chat turns ("essential" — preserves real-time user/theme/active-note/memory
+ * in ~250 chars for minimal prefill latency).
  */
 export function formatLunoAiLiveContextForPrompt(
   snapshot: LunoAiLiveContextSnapshot | null | undefined,
-  mode: "full" | "compact" = "full"
+  mode: "full" | "compact" | "essential" = "full"
 ): string {
   if (!snapshot) return "";
 
@@ -496,13 +543,33 @@ export function formatLunoAiLiveContextForPrompt(
       ? `custom (${appearance.customAccentColor})`
       : appearance.theme;
 
+  if (mode === "essential") {
+    const lines = [
+      "<luno_live_state>",
+      `User: "${userNameLabel}" (${user.language}) | UI: ${appearance.resolvedColorScheme}/${appearance.appearanceStyle}, tone=${appearance.appearanceStyleTone}, accent=${themeLabel}`,
+      `Workspace: "${workspace.name || "(none)"}" (${workspace.stats.totalNotes} notes, locked=${workspace.stats.lockedNotesCount})`,
+    ];
+    if (workspace.activeNote) {
+      const an = workspace.activeNote;
+      lines.push(
+        `ActiveNote: "${an.fileName}" (${an.format}${an.isLocked ? ", PIN-LOCKED" : `, ${an.wordCount ?? 0}w`})`
+      );
+    }
+    if (aiAndSync.userMemories.length > 0) {
+      lines.push(`UserMemory: ${aiAndSync.userMemories.join(" | ")}`);
+    }
+    // Keep volatile clock timestamp at the end so the leading system+settings prefix stays cache-stable
+    lines.push(`Now: ${capturedAt.date} ${capturedAt.time} (${capturedAt.dayOfWeek})`);
+    lines.push("</luno_live_state>");
+    return lines.join("\n");
+  }
+
   if (mode === "compact") {
     const lines = [
       "<luno_live_state>",
-      `Time: ${capturedAt.date} ${capturedAt.time} (${capturedAt.dayOfWeek}, ${capturedAt.timeZone})`,
       `User: displayName="${userNameLabel}", language=${user.language}`,
-      `Appearance: colorScheme=${appearance.colorScheme} (active=${appearance.resolvedColorScheme}), style=${appearance.appearanceStyle}, accentTheme=${themeLabel}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily} (${appearance.editorFontSize}px), scale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, layout=${appearance.appLayout}, animations=${appearance.enableAnimations}`,
-      `Editor/Files: autoSave=${filesAndWorkflow.autoSave}, spellCheck=${editor.spellCheck}, slashCmd=${editor.enableSlashCommand}, readingPreview=${editor.readingModeLivePreview}, toolbar=${editor.showToolbar}, defaultExt=.${filesAndWorkflow.defaultExtension}`,
+      `Appearance: colorScheme=${appearance.colorScheme} (active=${appearance.resolvedColorScheme}), style=${appearance.appearanceStyle}, themeColorTone=${appearance.appearanceStyleTone}${appearance.supportsAppearanceStyleTone ? "" : " (n/a for current style)"}, accentTheme=${themeLabel}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily} (${appearance.editorFontSize}px), scale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, layout=${appearance.appLayout}, animations=${appearance.enableAnimations}`,
+      `Editor/Files: autoSave=${filesAndWorkflow.autoSave}, spellCheck=${editor.spellCheck}, slashCmd=${editor.enableSlashCommand}, readingPreview=${editor.readingModeLivePreview}, toolbar=${editor.showToolbar}, txtView=(lines:${editor.plainTextLineNumbers},mono:${editor.plainTextMonospace}), defaultExt=.${filesAndWorkflow.defaultExtension}`,
       `AI/Sync: provider=${aiAndSync.aiProvider}, storage=${aiAndSync.storageMode}, gdriveConnected=${aiAndSync.isGoogleDriveConnected}`,
       `Workspace: name="${workspace.name || "(none)"}", notes=${workspace.stats.totalNotes} (locked=${workspace.stats.lockedNotesCount}), favorites=${workspace.stats.favoriteCount}, trash=${workspace.stats.trashCount}, splitView=${workspace.splitViewActive}`,
     ];
@@ -513,16 +580,20 @@ export function formatLunoAiLiveContextForPrompt(
       );
     }
     if (workspace.folders.length > 0) {
-      lines.push(`Folders: ${workspace.folders.slice(0, 12).join(", ")}`);
+      lines.push(`Folders: ${workspace.folders.slice(0, 8).join(", ")}`);
     }
     if (workspace.recentNotes.length > 0) {
       lines.push(
         `RecentNotes: ${workspace.recentNotes
-          .slice(0, 10)
+          .slice(0, 6)
           .map((n) => `${n.fileName}${n.isLocked ? "[locked]" : ""}`)
           .join(", ")}`
       );
     }
+    if (aiAndSync.userMemories.length > 0) {
+      lines.push(`UserPreferencesMemory: ${aiAndSync.userMemories.join(" | ")}`);
+    }
+    lines.push(`Time: ${capturedAt.date} ${capturedAt.time} (${capturedAt.dayOfWeek}, ${capturedAt.timeZone})`);
     lines.push("</luno_live_state>");
     return lines.join("\n");
   }
@@ -530,13 +601,12 @@ export function formatLunoAiLiveContextForPrompt(
   const lines = [
     "<luno_live_state>",
     "Real-Time Luno Note State (always up-to-date as of this exact turn; strictly privacy-safe, zero secrets, zero locked-note contents):",
-    `- Local Date/Time: ${capturedAt.date} ${capturedAt.time} (${capturedAt.dayOfWeek}, ${capturedAt.timeZone})`,
     `- User Profile: displayName="${userNameLabel}", appLanguage=${user.language}, dateFormat=${user.dateFormat}, timeFormat=${user.timeFormat}, startWeekOn=${user.startWeekOn}`,
-    `- Appearance: colorScheme=${appearance.colorScheme} (currently rendering: ${appearance.resolvedColorScheme}), appearanceStyle=${appearance.appearanceStyle}, accentTheme=${themeLabel}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily}, editorFontSize=${appearance.editorFontSize}px, interfaceScale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, appLayout=${appearance.appLayout}, editorWidth=${appearance.editorWidth}, lineHeight=${appearance.lineHeight}, sidebarDensity=${appearance.sidebarDensity}, guideLines=${appearance.showGuideLines}, tagColorStyle=${appearance.tagColorStyle}, accentHeadings=${appearance.accentHeadings}, animations=${appearance.enableAnimations}, editorWallpaper=${appearance.editorBackgroundEnabled}`,
+    `- Appearance: colorScheme=${appearance.colorScheme} (currently rendering: ${appearance.resolvedColorScheme}), appearanceStyle=${appearance.appearanceStyle}, appearanceStyleTone=${appearance.appearanceStyleTone} (toneSupported=${appearance.supportsAppearanceStyleTone}), accentTheme=${themeLabel}${appearance.customInterfaceTextColor ? `, customInterfaceTextColor=${appearance.customInterfaceTextColor}` : ""}${appearance.customEditorTextColor ? `, customEditorTextColor=${appearance.customEditorTextColor}` : ""}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily}, editorFontSize=${appearance.editorFontSize}px, interfaceScale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, appLayout=${appearance.appLayout}, editorWidth=${appearance.editorWidth}, lineHeight=${appearance.lineHeight}, sidebarDensity=${appearance.sidebarDensity}, sidebarWidth=${appearance.sidebarWidth}px, guideLines=${appearance.showGuideLines}, tagColorStyle=${appearance.tagColorStyle}, accentHeadings=${appearance.accentHeadings}, animations=${appearance.enableAnimations}, editorWallpaper=${appearance.editorBackgroundEnabled}${appearance.editorBackgroundEnabled ? ` (opacity=${appearance.editorBackgroundOpacity}%, blur=${appearance.editorBackgroundBlur}px, fit=${appearance.editorBackgroundFit}, pos=${appearance.editorBackgroundPosition})` : ""}`,
     ...(appearance.customFontNames.length > 0
       ? [`- Installed Custom Fonts: ${appearance.customFontNames.join(", ")}`]
       : []),
-    `- Editor Preferences: showToolbar=${editor.showToolbar}, showWordCount=${editor.showWordCount}, autoPairBrackets=${editor.autoPairBrackets}, codeLineNumbers=${editor.showCodeLineNumbers}, codeIndentGuides=${editor.showCodeIndentGuides}, highlightInlineCode=${editor.highlightInlineCode}, spellCheck=${editor.spellCheck}, wrongLanguageSuggestion=${editor.wrongLanguageSuggestion}, globalFixLanguage=${editor.globalFixLanguage}, fixLanguageSwitchKeyboard=${editor.fixLanguageSwitchKeyboard}, smartTypography=${editor.smartTypography}, slashCommand=${editor.enableSlashCommand}, toggleHeading=${editor.toggleHeading}, readingModeLivePreview=${editor.readingModeLivePreview}`,
+    `- Editor Preferences: showToolbar=${editor.showToolbar}, showWordCount=${editor.showWordCount}, autoPairBrackets=${editor.autoPairBrackets}, codeLineNumbers=${editor.showCodeLineNumbers}, codeIndentGuides=${editor.showCodeIndentGuides}, highlightInlineCode=${editor.highlightInlineCode}, plainTextLineNumbers=${editor.plainTextLineNumbers}, plainTextMonospace=${editor.plainTextMonospace}, spellCheck=${editor.spellCheck}, wrongLanguageSuggestion=${editor.wrongLanguageSuggestion}, globalFixLanguage=${editor.globalFixLanguage}, fixLanguageSwitchKeyboard=${editor.fixLanguageSwitchKeyboard}, smartTypography=${editor.smartTypography}, slashCommand=${editor.enableSlashCommand}, toggleHeading=${editor.toggleHeading}, readingModeLivePreview=${editor.readingModeLivePreview}`,
     `- Files & Workflow: autoSave=${filesAndWorkflow.autoSave}, reopenTabs=${filesAndWorkflow.reopenTabs}, onStartup=${filesAndWorkflow.onStartup}, defaultExtension=.${filesAndWorkflow.defaultExtension}, newFilePattern=${filesAndWorkflow.newFilePattern}, defaultTemplates=(md:${filesAndWorkflow.defaultTemplateMd}, txt:${filesAndWorkflow.defaultTemplateTxt}, html:${filesAndWorkflow.defaultTemplateHtml}, canvas:${filesAndWorkflow.defaultTemplateCanvas}), showFileIcons=${filesAndWorkflow.showFileIcons}, showFileExtensions=${filesAndWorkflow.showFileExtensions}, showFileTypeBadges=${filesAndWorkflow.showFileTypeBadges}, autoFolderIcons=${filesAndWorkflow.autoFolderIcons}, confirmBeforeDelete=${filesAndWorkflow.confirmBeforeDelete}, confirmBeforeExit=${filesAndWorkflow.confirmBeforeExit}, trashRetentionDays=${filesAndWorkflow.trashRetentionDays}, autoEmptyTrash=${filesAndWorkflow.autoEmptyTrash}`,
     `- AI & Sync: provider=${aiAndSync.aiProvider}, geminiModel=${aiAndSync.aiModel}, ollamaModel=${aiAndSync.ollamaModel}, autoFallbackToOllama=${aiAndSync.autoFallbackToOllama}, geminiConfigured=${aiAndSync.isGeminiConfigured}, storageMode=${aiAndSync.storageMode}, googleDriveConnected=${aiAndSync.isGoogleDriveConnected}`,
     ...(customShortcuts.length > 0
@@ -563,18 +633,22 @@ export function formatLunoAiLiveContextForPrompt(
   }
 
   if (workspace.folders.length > 0) {
-    lines.push(`- Folders (${workspace.folders.length}): ${workspace.folders.join(", ")}`);
+    lines.push(`- Folders (${workspace.folders.length}): ${workspace.folders.slice(0, 20).join(", ")}`);
   }
 
   if (workspace.topTags.length > 0) {
     lines.push(
-      `- Top Tags (unlocked notes): ${workspace.topTags.map((t) => `#${t.tag}(${t.count})`).join(", ")}`
+      `- Top Tags (unlocked notes): ${workspace.topTags
+        .slice(0, 15)
+        .map((t) => `#${t.tag}(${t.count})`)
+        .join(", ")}`
     );
   }
 
   if (workspace.recentNotes.length > 0) {
     lines.push(
       `- Recent Notes: ${workspace.recentNotes
+        .slice(0, 15)
         .map(
           (n) =>
             `${n.folderPath ? `${n.folderPath}/` : ""}${n.fileName} [id=${n.id}, ${n.format}${n.isFavorite ? ", fav" : ""}${n.isLocked ? ", PIN-LOCKED" : ""}]`
@@ -583,6 +657,15 @@ export function formatLunoAiLiveContextForPrompt(
     );
   }
 
+  if (aiAndSync.userMemories.length > 0) {
+    lines.push(
+      `- Saved User Preferences Memory (opt-in local instructions to follow): ${aiAndSync.userMemories
+        .map((m, idx) => `${idx + 1}. ${m}`)
+        .join(" | ")}`
+    );
+  }
+
+  lines.push(`- Local Date/Time: ${capturedAt.date} ${capturedAt.time} (${capturedAt.dayOfWeek}, ${capturedAt.timeZone})`);
   lines.push("</luno_live_state>");
   return lines.join("\n");
 }
@@ -598,9 +681,177 @@ export interface UnlockedNoteSearchHit {
   snippet?: string;
 }
 
+const hybridIntlSegmenter =
+  typeof Intl !== "undefined" &&
+  typeof (Intl as typeof Intl & { Segmenter?: unknown }).Segmenter === "function"
+    ? new (
+        Intl as typeof Intl & {
+          Segmenter: new (
+            locale?: string,
+            options?: { granularity?: string }
+          ) => { segment: (input: string) => Iterable<{ segment: string; isWordLike?: boolean }> };
+        }
+      ).Segmenter("th", { granularity: "word" })
+    : null;
+
+const HYBRID_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "that",
+  "this",
+  "with",
+  "from",
+  "are",
+  "was",
+  "were",
+  "have",
+  "has",
+  "had",
+  "not",
+  "but",
+  "you",
+  "your",
+  "in",
+  "on",
+  "at",
+  "to",
+  "of",
+  "is",
+  "it",
+  "ของ",
+  "ที่",
+  "และ",
+  "ใน",
+  "เป็น",
+  "มี",
+  "ได้",
+  "ให้",
+  "กับ",
+  "จาก",
+  "ว่า",
+  "จะ",
+  "ไป",
+  "มา",
+  "ก็",
+  "อยู่",
+  "คือ",
+  "หรือ",
+  "แต่",
+  "แบบ",
+  "นี้",
+  "นั้น",
+  "หน่อย",
+  "ด้วย",
+]);
+
 /**
- * Safely searches unlocked workspace notes by metadata and (optional) unlocked text snippet.
- * Strictly skips all PIN-locked notes so their contents and tags can never leak.
+ * Segments Thai and English/Unicode text into normalized search tokens using
+ * `Intl.Segmenter("th", { granularity: "word" })` with a safe regex fallback.
+ */
+export function tokenizeHybridSearchText(text: string): string[] {
+  if (!text || typeof text !== "string") return [];
+  const lower = text.toLowerCase();
+  const rawTokens: string[] = [];
+
+  if (hybridIntlSegmenter) {
+    for (const part of hybridIntlSegmenter.segment(lower)) {
+      if (part.isWordLike === false) continue;
+      const tok = part.segment.trim();
+      if (!tok) continue;
+      rawTokens.push(tok);
+    }
+  } else {
+    const matches = lower.match(/[\p{L}\p{N}_-]+/gu) || [];
+    for (const m of matches) {
+      rawTokens.push(m);
+    }
+  }
+
+  const filtered: string[] = [];
+  for (const tok of rawTokens) {
+    const cleaned = tok.replace(/^[^a-z0-9\u0E00-\u0E7F]+|[^a-z0-9\u0E00-\u0E7F]+$/g, "");
+    if (!cleaned) continue;
+    // Drop 1-char ASCII noise unless numeric; keep 2+ char Thai/Latin tokens
+    if (/^[a-z]$/.test(cleaned)) continue;
+    if (cleaned.length < 2 && !/^\d+$/.test(cleaned)) continue;
+    if (HYBRID_STOP_WORDS.has(cleaned)) continue;
+    filtered.push(cleaned);
+  }
+  return filtered;
+}
+
+function extractMarkdownHeadingsText(rawContent: string): string {
+  if (!rawContent) return "";
+  const headings: string[] = [];
+  for (const line of rawContent.split(/\r?\n/)) {
+    const m = line.match(/^\s{0,3}#{1,3}\s+(.+)$/);
+    if (m && m[1]) {
+      headings.push(m[1].trim());
+      if (headings.length >= 30) break;
+    }
+  }
+  return headings.join(" ");
+}
+
+function extractWikilinksText(rawContent: string): string {
+  if (!rawContent || !rawContent.includes("[[")) return "";
+  const links: string[] = [];
+  for (const m of rawContent.matchAll(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g)) {
+    if (m[1]) links.push(m[1].trim());
+    if (m[2]) links.push(m[2].trim());
+    if (links.length >= 30) break;
+  }
+  return links.join(" ");
+}
+
+function extractBestSearchSnippet(
+  rawContent: string,
+  cleanQuery: string,
+  queryTokens: string[]
+): string | undefined {
+  if (!rawContent) return undefined;
+  const lowerContent = rawContent.toLowerCase();
+
+  // 1. Exact phrase match gets highest priority snippet
+  const exactIdx = cleanQuery ? lowerContent.indexOf(cleanQuery) : -1;
+  if (exactIdx !== -1) {
+    const start = Math.max(0, exactIdx - 48);
+    const end = Math.min(rawContent.length, exactIdx + cleanQuery.length + 120);
+    return sanitizeAiContextText(rawContent.slice(start, end), 180);
+  }
+
+  // 2. Best matching line by distinct query token hits
+  if (queryTokens.length === 0) return undefined;
+  const lines = rawContent.split(/\r?\n/);
+  let bestLineIdx = -1;
+  let bestLineScore = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const lineLower = lines[i].toLowerCase();
+    if (!lineLower.trim()) continue;
+    let hits = 0;
+    for (const tok of queryTokens) {
+      if (lineLower.includes(tok)) hits += 1;
+    }
+    if (hits > bestLineScore) {
+      bestLineScore = hits;
+      bestLineIdx = i;
+      if (hits === queryTokens.length) break;
+    }
+  }
+
+  if (bestLineIdx !== -1) {
+    const windowText = lines.slice(bestLineIdx, Math.min(lines.length, bestLineIdx + 2)).join(" ");
+    return sanitizeAiContextText(windowText, 180);
+  }
+
+  return undefined;
+}
+
+/**
+ * Safely searches unlocked workspace notes using Hybrid BM25 + Thai/English word segmentation
+ * (`Intl.Segmenter`) with field weighting for title/filename, Markdown headings, `#tags`,
+ * `[[wikilinks]]`, and folder paths. Strictly skips all PIN-locked notes.
  */
 export function searchUnlockedNotesForAi(
   notes: Note[],
@@ -612,7 +863,29 @@ export function searchUnlockedNotesForAi(
   const tagFilter = (options?.tag || "").replace(/^#/, "").trim().toLowerCase();
   const limit = Math.min(Math.max(1, options?.limit ?? 15), 25);
 
-  const hits: Array<{ score: number; hit: UnlockedNoteSearchHit }> = [];
+  interface CandidateDoc {
+    note: Note;
+    title: string;
+    fileName: string;
+    relFolder: string;
+    cleanTags: string[];
+    rawContent: string;
+    lowerTitle: string;
+    lowerFile: string;
+    lowerFolder: string;
+    lowerTags: string[];
+    lowerHeadings: string;
+    lowerWikilinks: string;
+    lowerContent: string;
+    bodyTokenCounts: Map<string, number>;
+    bodyLength: number;
+    titleTokens: Set<string>;
+    headingTokens: Set<string>;
+    tagAndLinkTokens: Set<string>;
+    folderTokens: Set<string>;
+  }
+
+  const candidates: CandidateDoc[] = [];
 
   for (const note of notes || []) {
     if (!isRealWorkspaceNote(note)) continue;
@@ -628,41 +901,183 @@ export function searchUnlockedNotesForAi(
 
     const title = sanitizeAiContextText(note.title || note.fileName || "Untitled", 80);
     const fileName = sanitizeAiContextText(note.fileName || note.title || "Untitled", 80);
-    const lowerTitle = title.toLowerCase();
-    const lowerFile = fileName.toLowerCase();
-    const lowerFolder = relFolder.toLowerCase();
-    const lowerTags = cleanTags.map((t) => t.toLowerCase());
     const rawContent = typeof note.content === "string" ? note.content : "";
 
-    let score = 0;
-    let snippet: string | undefined;
-
     if (!cleanQuery) {
-      score = 1;
-    } else {
-      if (lowerTitle.includes(cleanQuery) || lowerFile.includes(cleanQuery)) score += 10;
-      if (lowerFolder.includes(cleanQuery)) score += 5;
-      if (lowerTags.some((t) => t.includes(cleanQuery))) score += 6;
-      const contentIdx = rawContent.toLowerCase().indexOf(cleanQuery);
-      if (contentIdx !== -1) {
-        score += 4;
-        const start = Math.max(0, contentIdx - 40);
-        const end = Math.min(rawContent.length, contentIdx + cleanQuery.length + 100);
-        snippet = sanitizeAiContextText(rawContent.slice(start, end), 160);
+      candidates.push({
+        note,
+        title,
+        fileName,
+        relFolder,
+        cleanTags,
+        rawContent,
+        lowerTitle: title.toLowerCase(),
+        lowerFile: fileName.toLowerCase(),
+        lowerFolder: relFolder.toLowerCase(),
+        lowerTags: cleanTags.map((t) => t.toLowerCase()),
+        lowerHeadings: "",
+        lowerWikilinks: "",
+        lowerContent: "",
+        bodyTokenCounts: new Map(),
+        bodyLength: 0,
+        titleTokens: new Set(),
+        headingTokens: new Set(),
+        tagAndLinkTokens: new Set(),
+        folderTokens: new Set(),
+      });
+      continue;
+    }
+
+    const headingsText = extractMarkdownHeadingsText(rawContent);
+    const wikilinksText = extractWikilinksText(rawContent);
+    const boundedBody = rawContent.length > 16000 ? rawContent.slice(0, 16000) : rawContent;
+    const bodyTokens = tokenizeHybridSearchText(boundedBody);
+    const bodyTokenCounts = new Map<string, number>();
+    for (const tok of bodyTokens) {
+      bodyTokenCounts.set(tok, (bodyTokenCounts.get(tok) || 0) + 1);
+    }
+
+    candidates.push({
+      note,
+      title,
+      fileName,
+      relFolder,
+      cleanTags,
+      rawContent,
+      lowerTitle: title.toLowerCase(),
+      lowerFile: fileName.toLowerCase(),
+      lowerFolder: relFolder.toLowerCase(),
+      lowerTags: cleanTags.map((t) => t.toLowerCase()),
+      lowerHeadings: headingsText.toLowerCase(),
+      lowerWikilinks: wikilinksText.toLowerCase(),
+      lowerContent: rawContent.toLowerCase(),
+      bodyTokenCounts,
+      bodyLength: Math.max(1, bodyTokens.length),
+      titleTokens: new Set(tokenizeHybridSearchText(`${title} ${fileName}`)),
+      headingTokens: new Set(tokenizeHybridSearchText(headingsText)),
+      tagAndLinkTokens: new Set(tokenizeHybridSearchText(`${cleanTags.join(" ")} ${wikilinksText}`)),
+      folderTokens: new Set(tokenizeHybridSearchText(relFolder)),
+    });
+  }
+
+  if (!cleanQuery) {
+    return candidates
+      .sort((a, b) => a.fileName.localeCompare(b.fileName))
+      .slice(0, limit)
+      .map((doc) => ({
+        id: doc.note.id,
+        title: doc.title,
+        fileName: doc.fileName,
+        folderPath: doc.relFolder,
+        format: resolveNoteFormatLabel(doc.note),
+        isFavorite: Boolean(doc.note.isFavorite),
+        tags: doc.cleanTags.slice(0, 10),
+      }));
+  }
+
+  const queryTokens = Array.from(new Set(tokenizeHybridSearchText(cleanQuery)));
+  const N = Math.max(1, candidates.length);
+  const avgdl =
+    candidates.reduce((acc, doc) => acc + doc.bodyLength, 0) / Math.max(1, candidates.length);
+  const BM25_K1 = 1.5;
+  const BM25_B = 0.75;
+
+  // Document frequency across candidate unlocked notes (title + headings + tags/links + body)
+  const docFreq = new Map<string, number>();
+  for (const tok of queryTokens) {
+    let df = 0;
+    for (const doc of candidates) {
+      if (
+        doc.bodyTokenCounts.has(tok) ||
+        doc.titleTokens.has(tok) ||
+        doc.headingTokens.has(tok) ||
+        doc.tagAndLinkTokens.has(tok) ||
+        doc.folderTokens.has(tok)
+      ) {
+        df += 1;
+      }
+    }
+    docFreq.set(tok, df);
+  }
+
+  const hits: Array<{ score: number; hit: UnlockedNoteSearchHit }> = [];
+
+  for (const doc of candidates) {
+    let score = 0;
+
+    // Exact phrase boosts across high-signal fields
+    if (doc.lowerTitle.includes(cleanQuery) || doc.lowerFile.includes(cleanQuery)) score += 18;
+    if (doc.lowerHeadings.includes(cleanQuery)) score += 12;
+    if (
+      doc.lowerTags.some((t) => t.includes(cleanQuery)) ||
+      doc.lowerWikilinks.includes(cleanQuery)
+    ) {
+      score += 10;
+    }
+    if (doc.lowerFolder.includes(cleanQuery)) score += 5;
+    if (doc.lowerContent.includes(cleanQuery)) score += 6;
+
+    // Hybrid BM25 + field-weighted token scoring
+    let matchedDistinctTokens = 0;
+    for (const tok of queryTokens) {
+      const df = docFreq.get(tok) || 0;
+      const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+      let tokenMatched = false;
+
+      if (doc.titleTokens.has(tok) || doc.lowerTitle.includes(tok) || doc.lowerFile.includes(tok)) {
+        score += 7 * Math.max(0.6, idf);
+        tokenMatched = true;
+      }
+      if (doc.headingTokens.has(tok) || doc.lowerHeadings.includes(tok)) {
+        score += 5 * Math.max(0.6, idf);
+        tokenMatched = true;
+      }
+      if (
+        doc.tagAndLinkTokens.has(tok) ||
+        doc.lowerTags.some((t) => t.includes(tok)) ||
+        doc.lowerWikilinks.includes(tok)
+      ) {
+        score += 5 * Math.max(0.6, idf);
+        tokenMatched = true;
+      }
+      if (doc.folderTokens.has(tok) || doc.lowerFolder.includes(tok)) {
+        score += 3;
+        tokenMatched = true;
+      }
+
+      const tf = doc.bodyTokenCounts.get(tok) || 0;
+      if (tf > 0) {
+        const denom = tf + BM25_K1 * (1 - BM25_B + BM25_B * (doc.bodyLength / Math.max(1, avgdl)));
+        const bm25Term = idf * ((tf * (BM25_K1 + 1)) / Math.max(0.01, denom));
+        score += bm25Term * 4;
+        tokenMatched = true;
+      } else if (doc.lowerContent.includes(tok)) {
+        // Substring fallback for compound Thai or code identifiers not split identically
+        score += 1.8;
+        tokenMatched = true;
+      }
+
+      if (tokenMatched) {
+        matchedDistinctTokens += 1;
       }
     }
 
+    if (queryTokens.length > 1 && matchedDistinctTokens > 0) {
+      score += (matchedDistinctTokens / queryTokens.length) * 4;
+    }
+
     if (score > 0) {
+      const snippet = extractBestSearchSnippet(doc.rawContent, cleanQuery, queryTokens);
       hits.push({
         score,
         hit: {
-          id: note.id,
-          title,
-          fileName,
-          folderPath: relFolder,
-          format: resolveNoteFormatLabel(note),
-          isFavorite: Boolean(note.isFavorite),
-          tags: cleanTags.slice(0, 10),
+          id: doc.note.id,
+          title: doc.title,
+          fileName: doc.fileName,
+          folderPath: doc.relFolder,
+          format: resolveNoteFormatLabel(doc.note),
+          isFavorite: Boolean(doc.note.isFavorite),
+          tags: doc.cleanTags.slice(0, 10),
           ...(snippet ? { snippet } : {}),
         },
       });
@@ -674,17 +1089,20 @@ export function searchUnlockedNotesForAi(
 }
 
 /**
- * Returns live, authoritative catalog of customization options directly from Luno Note's source-of-truth constants.
+ * Returns live, authoritative catalog of customization options directly from Luno Note's
+ * source-of-truth constants so Luno AI automatically adapts whenever new options are added (LN-AI-01).
  */
 export function getAvailableAppOptionsCatalog() {
   return {
     themes: APP_THEMES.map((t) => t.id),
     appearanceStyles: APPEARANCE_STYLE_OPTIONS.map((s) => s.id),
+    appearanceStyleTones: [...VALID_APPEARANCE_STYLE_TONES],
     colorSchemes: ["light", "dark", "system"] as const,
     fonts: FONT_OPTIONS.map((f) => f.id),
-    iconPacks: ["lucide", "tabler", "phosphor", "phosphor-duotone", "remix", "iconoir"] as const,
-    toolbarPresets: ["standard", "minimal", "tasks", "academic", "technical", "all"] as const,
-    systemTabs: ["home", "templates", "relations", "favorites", "tags", "trash", "help", "whats-new", "settings"] as const,
+    iconPacks: ICON_PACK_OPTIONS.map((p) => p.id),
+    toolbarPresets: TOOLBAR_PRESETS.map((p) => p.id),
+    templates: Object.keys(NOTE_TEMPLATE_METADATA),
+    systemTabs: SYSTEM_TAB_IDS.filter((id) => id !== "luno-ai"),
     floatingTools: ["calculator", "clock", "translator", "audio-recorder"] as const,
   };
 }

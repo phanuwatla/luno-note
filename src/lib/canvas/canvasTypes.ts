@@ -57,6 +57,8 @@ export interface CanvasBaseNode {
   fillColor?: CanvasColor;
   /** Optional interior fill opacity (10..100) for shape cards. */
   fillOpacity?: number;
+  /** Optional rotation angle in degrees around node center (e.g., for Canvas stickers). */
+  rotation?: number;
 }
 
 export interface CanvasTextNode extends CanvasBaseNode {

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="416" height="456" viewBox="91 87 416 456" role="img" aria-label="Luno App mark"><defs>
+  <linearGradient id="mint-top" x1="159" y1="127" x2="455" y2="326" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#A5F5BD"/><stop offset=".52" stop-color="#71E3BC"/><stop offset="1" stop-color="#4CCAB3"/>
+  </linearGradient>
+  <linearGradient id="lid" x1="111" y1="250" x2="486" y2="379" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#43CDB0"/><stop offset=".65" stop-color="#299F93"/><stop offset="1" stop-color="#1B837F"/>
+  </linearGradient>
+  <linearGradient id="base" x1="111" y1="327" x2="484" y2="480" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#42BDA4"/><stop offset=".58" stop-color="#269B90"/><stop offset="1" stop-color="#147674"/>
+  </linearGradient>
+  <linearGradient id="tile" x1="66" y1="5" x2="544" y2="600" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#F1FFF4"/><stop offset=".6" stop-color="#D7F9E8"/><stop offset="1" stop-color="#B8EEE0"/>
+  </linearGradient>
+  <radialGradient id="halo"><stop stop-color="#FFFFFF" stop-opacity=".68"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+  <radialGradient id="ground"><stop stop-color="#227565" stop-opacity=".22"/><stop offset="1" stop-color="#227565" stop-opacity="0"/></radialGradient>
+</defs>
+<g id="book">
+  <path fill="url(#base)" d="M108 288c0-12 14-19 24-13l157 91c12 7 27 7 39 0l141-78c11-6 21 0 21 11v103c0 19-9 35-26 45l-131 75c-16 9-36 9-52 0l-148-86c-16-9-25-23-25-42z"/>
+  <path fill="#125D59" fill-opacity=".44" d="M109 289C109 308 118 323 133 332L281 418C297 427 317 427 334 418L476 337C485 332 489 324 489 315C489 327 486 334 477 340L335 421C317 431 296 431 280 421L132 335C117 326 109 311 109 293Z"/>
+  <path fill="url(#lid)" d="M108 239C108 257 116 272 133 282L280 368C297 378 318 378 335 368L480 286C486 283 490 277 490 272V312C490 322 485 331 475 336L333 417C317 426 297 426 281 417L133 331C117 322 108 307 108 289Z"/>
+  <path fill="#126862" d="M349 419l68-39-4 13c-2 6-5 10-11 13l-43 25c-4 2-7 1-9-2l-4-5c-1-2 0-4 3-5z" transform="translate(0 -10)"/>
+  <path fill="url(#mint-top)" d="M125 197l147-96c11-7 24 0 24 13v66c0 12 8 22 19 26l161 50c16 5 18 22 4 30l-145 82c-17 10-38 10-55 0l-147-86c-33-19-35-66-8-85z"/>
+</g>
+
+</svg>

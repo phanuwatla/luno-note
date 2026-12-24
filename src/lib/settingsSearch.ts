@@ -1124,6 +1124,19 @@ export function buildSettingsSearchCatalog({
 
   items.push(
     makeItem({
+      id: "ai-memory-notes",
+      category: "ai",
+      group: { key: "settings.aiMemoryGroup" },
+      title: { key: "settings.aiMemoryLabel" },
+      description: { key: "settings.aiMemoryDesc" },
+      valuePreview: `${(settings.aiMemoryNotes || []).length}`,
+      keywordKeys: ["settings.searchKwAi"],
+      keywordLiterals: ["memory", "instructions", "preferences", "ความจำ", "สไตล์ส่วนตัว"],
+    })
+  );
+
+  items.push(
+    makeItem({
       id: "ai-gemini-api-key",
       category: "ai",
       group: { literal: "Gemini API Key" },

@@ -72,9 +72,121 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
-    version: "1.6.2",
+    version: "1.6.3",
     releaseDate: "2026",
     isLatest: true,
+    tagline: {
+      en: "New Theme-Adaptive App Icon & Brand Menu, Luno AI Agent Mode & Browser Automation, Hybrid Stickers (Editor & Canvas), Plain Text Studio & Find/Replace, Google Drive Sharing & Per-Theme Color Tone",
+      th: "ไอคอนโปรแกรมโฉมใหม่ปรับสีตามธีมและเมนูลัดโลโก้, โหมด Luno AI Agent และเบราว์เซอร์อัตโนมัติ, ระบบสติกเกอร์ไฮบริด, เอดิเตอร์ข้อความธรรมดาพร้อมค้นหาและแทนที่, แชร์ไฟล์/โฟลเดอร์ Google Drive และโทนสีเฉพาะธีม",
+    },
+    highlights: [
+      {
+        title: {
+          en: "New 3D App Icon, Theme-Adaptive Logo & Sidebar Brand Menu",
+          th: "ไอคอนโปรแกรมโฉมใหม่แบบ 3 มิติปรับสีตามธีม พร้อมเมนูลัดบนโลโก้",
+        },
+        description: {
+          en: "Refreshed Luno Note's visual identity with a new isometric notebook app icon across Windows desktop, installer, taskbar, and web, paired with theme-adaptive SVG logos that harmonize with every accent color and a clickable Sidebar Brand Menu for instant version info, updates, and What's New.",
+          th: "เปิดตัวไอคอนโปรแกรม Luno Note โฉมใหม่ทั่วทั้ง Windows ตัวติดตั้ง แถบงาน และเว็บ พร้อมโลโก้เวกเตอร์ในแอปที่ปรับเฉดสีกลมกลืนตามสีเน้นทุกโทนโดยอัตโนมัติ และเมนูลัดเมื่อคลิกโลโก้ในแถบข้างเพื่อดูเวอร์ชัน ตรวจหาอัปเดต และเปิดหน้ามีอะไรใหม่ได้ทันที",
+        },
+        icon: Sparkles,
+        badge: { en: "New Icon", th: "ไอคอนใหม่", variant: "default" },
+      },
+      {
+        title: {
+          en: "Luno AI Agent Mode, Built-in Browser Automation, Memory & Power Tools",
+          th: "โหมด Luno AI Agent, สั่งงานเบราว์เซอร์ในตัว, ความจำส่วนตัว และเครื่องมือขั้นสูง",
+        },
+        description: {
+          en: "Switch to Agent Mode for multi-step workspace workflows and safe built-in browser searches/reads in Split View with a non-intrusive Ghost Cursor and instant Esc stop, plus clickable RAG Citation Chips, AI Canvas board generation, targeted Diff-Preview edits, folder-scoped .luno-ai.md rules, and local-only Personal AI Memory.",
+          th: "สลับใช้โหมด Agent เพื่อทำงานหลายขั้นตอนใน Split View และค้นหาหรืออ่านเว็บในเบราว์เซอร์ในตัวอย่างปลอดภัยพร้อมเคอร์เซอร์เสมือนและปุ่มหยุด Esc รวมถึงป้ายอ้างอิงโน้ตต้นทาง การสร้างกระดาน Canvas ด้วย AI พรีวิว Diff ก่อนแก้โน้ต กฎโปรเจกต์ .luno-ai.md และความจำส่วนตัวของ AI แบบเก็บเฉพาะในเครื่อง",
+        },
+        icon: Zap,
+        badge: { en: "AI Agent", th: "AI Agent", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Hybrid Sticker System (Markdown & Canvas) + Local Noto Color Emoji",
+          th: "ระบบสติกเกอร์ไฮบริด (โน้ตและแคนวาส) พร้อมฟอนต์ Noto Color Emoji ในเครื่อง",
+        },
+        description: {
+          en: "Place borderless, draggable, resizable, and rotatable stickers freely over Markdown notes and Canvas boards from curated 3D Emoji, Stickies, Plump Color, Freehand, OpenMoji, or custom PNG/WebP/SVG/GIF imports with automatic offline caching and crisp local Noto Color Emoji rendering.",
+          th: "ติดสติกเกอร์ลอยตัวไร้กรอบบนหน้าโน้ต Markdown และกระดาน Canvas พร้อมลากย้าย ย่อขยาย และหมุนองศาได้อิสระ เลือกได้ทั้ง 3D Emoji, ชุดสติกเกอร์ SVG, OpenMoji หรือนำเข้าภาพของคุณเอง (PNG, WebP, SVG, GIF) พร้อมแคชออฟไลน์และฟอนต์ Noto Color Emoji ในตัว",
+        },
+        icon: Image,
+        badge: { en: "Stickers", th: "สติกเกอร์", variant: "default" },
+      },
+      {
+        title: {
+          en: "Plain Text (.txt) Studio Toolbar, Find & Replace & Global Text Menu",
+          th: "แถบเครื่องมือไฟล์ข้อความธรรมดา, ค้นหาและแทนที่ และเมนูคลิกขวาข้อความทั่วแอป",
+        },
+        description: {
+          en: "Upgraded Plain Text notes with case transforms, line sorting/deduplication, Quick Insert snippets, Line Numbers, Monospace toggle, Go to Line (Ctrl+G), and 1-click Convert to Markdown, alongside full Find & Replace (Ctrl+H) and a unified right-click text menu (Cut, Copy, Paste, Translate Selection, Fix Language) across all inputs.",
+          th: "ยกระดับไฟล์ .txt ด้วยเครื่องมือแปลงตัวพิมพ์ เรียงและลบบรรทัดซ้ำ แทรกรายการและวันเวลา เลขบรรทัด ฟอนต์ Monospace ข้ามบรรทัดด้วย Ctrl+G และแปลงเป็น .md ในคลิกเดียว พร้อมค้นหาและแทนที่ (Ctrl+H) และเมนูคลิกขวาข้อความมาตรฐานเดียวทั่วทั้งแอป",
+        },
+        icon: FileText,
+        badge: { en: "Editor Studio", th: "เอดิเตอร์", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Google Drive File/Folder Sharing, Per-Theme Color Tone & Large-Vault Speed",
+          th: "แชร์ไฟล์และโฟลเดอร์ Google Drive, ปรับโทนสีเฉพาะธีม และสแกน Workspace เร็วขึ้น",
+        },
+        description: {
+          en: "Share individual files or entire folders via Google Drive with Drive-style shared badges across all views and automatic share recovery from Trash, customize independent Theme Color Tones per visual style (including tri-color themes), and enjoy unified workspace folder tree pickers plus faster async workspace scanning.",
+          th: "แชร์ไฟล์เดี่ยวหรือทั้งโฟลเดอร์ผ่าน Google Drive พร้อมไอคอนแสดงสถานะการแชร์ทั่วทุกมุมมองและกู้คืนสิทธิ์แชร์เมื่อนำกลับจากถังขยะ ปรับโทนสีพื้นหลังเฉพาะธีมแยกจากสีเน้นได้อย่างอิสระ รวมถึงตัวเลือกไฟล์แบบโครงสร้างโฟลเดอร์เดียวทั้งแอปและระบบสแกนไฟล์ขนาดใหญ่แบบไม่บล็อกหน้าจอ",
+        },
+        icon: Cloud,
+        badge: { en: "Sync & UX", th: "ซิงก์ & UX", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "New Brand Identity & Appearance", th: "อัตลักษณ์ไอคอนใหม่และการแสดงผล" },
+        items: [
+          {
+            en: "Replaced app icon across Windows desktop, NSIS installer, taskbar, and web favicons with the new 3D isometric Luno notebook icon and theme-adaptive SVG logos.",
+            th: "เปลี่ยนไอคอนโปรแกรมโฉมใหม่ทั่วทั้งแอปเดสก์ท็อป ตัวติดตั้ง แถบงาน และเว็บ พร้อมโลโก้ SVG ที่ปรับสีกลมกลืนตามสีเน้นอัตโนมัติ",
+          },
+          {
+            en: "Added clickable Sidebar Brand Menu popover for version info, What's New, and one-click update checks, plus per-card Theme Color Tone selection (Theme Default, Follow Accent, or 19 preset/tri-color tones).",
+            th: "เพิ่มเมนูลัดบนโลโก้แถบข้างสำหรับดูเวอร์ชัน เปิดหน้ามีอะไรใหม่ และตรวจหาอัปเดต พร้อมตัวเลือกโทนสีเฉพาะธีมแยกจากสีเน้นได้อย่างอิสระ",
+          },
+        ],
+      },
+      {
+        category: { en: "Luno AI Agent Mode & Workspace Power Tools", th: "Luno AI โหมด Agent และเครื่องมือจัดการ Workspace" },
+        items: [
+          {
+            en: "Added Chat / Agent mode switch with Split View Workspace Policy, auto-yielding Agent Ghost Cursor, instant Esc stop, and safe built-in browser automation (blocking password inputs and confirming sensitive submits).",
+            th: "เพิ่มสลับโหมด Chat / Agent พร้อมนโยบายการทำงานใน Split View เคอร์เซอร์เสมือนที่หลบอัตโนมัติเมื่อผู้ใช้ขยับเมาส์หรือพิมพ์ หยุดทันทีด้วย Esc และการควบคุมเบราว์เซอร์ในตัวอย่างปลอดภัย",
+          },
+          {
+            en: "Added Hybrid BM25 + Thai word-segmented workspace search with clickable Citation Chips, AI Canvas board generation, targeted Diff-Preview edits, .luno-ai.md project rules, local Personal AI Preferences Memory, Contextual Follow-up Chips, and brand-matched AI model icons.",
+            th: "เพิ่มการค้นหาโน้ตแบบผสานคำไทยพร้อมป้ายอ้างอิงคลิกเปิดต้นทาง สร้างกระดาน Canvas ด้วย AI พรีวิว Diff ก่อนแก้ไข กฎโปรเจกต์ .luno-ai.md ความจำส่วนตัวของ AI ปุ่มถามต่อยอดอัตโนมัติ และไอคอนตามตระกูลโมเดล AI",
+          },
+        ],
+      },
+      {
+        category: { en: "Stickers, Plain Text Studio, Sharing & Performance", th: "สติกเกอร์, ข้อความธรรมดา, การแชร์ และประสิทธิภาพ" },
+        items: [
+          {
+            en: "Added Hybrid Sticker Picker & Side Panel across Markdown and Canvas (Fluent 3D Emoji, Stickies, Plump Color, Freehand, OpenMoji, and custom PNG/WebP/SVG/GIF imports with offline cache) plus bundled local Noto Color Emoji fonts.",
+            th: "เพิ่มระบบสติกเกอร์ไฮบริดสำหรับ Markdown และ Canvas พร้อมแคชออฟไลน์ นำเข้าสติกเกอร์ส่วนตัวได้ และฝังฟอนต์ Noto Color Emoji ในเครื่อง",
+          },
+          {
+            en: "Added Plain Text (.txt) Studio Toolbar, In-Note Find & Replace (Ctrl+H), Go to Line (Ctrl+G), Global Text Context Menu, Google Drive file/folder sharing with shared badges, unified Workspace Folder Tree pickers, sticky sidebar folders, Recent Files tracking, and async workspace scanning.",
+            th: "เพิ่มแถบเครื่องมือไฟล์ .txt, ค้นหาและแทนที่ (Ctrl+H), ข้ามบรรทัด (Ctrl+G), เมนูคลิกขวาข้อความทั่วแอป, แชร์ไฟล์และโฟลเดอร์ผ่าน Google Drive, ตัวเลือกไฟล์แบบโครงสร้างโฟลเดอร์เดียวกันทั้งแอป และระบบสแกน Workspace แบบไม่บล็อกการทำงาน",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    version: "1.6.2",
+    releaseDate: "2026",
+    isLatest: false,
     tagline: {
       en: "Luno AI App Awareness & Safe In-App Control, 48 Visual Styles with Harmonized Text Colors, Customizable Keyboard Shortcuts, In-Note Search, Table Grid Picker & Full PIN Locking Parity",
       th: "Luno AI รับรู้และสั่งงานภายในแอปอย่างปลอดภัย, 48 สไตล์ธีมพร้อมปรับสีตัวอักษร, ปรับแต่งคีย์ลัดได้เอง, ค้นหาในโน้ต, ตัวเลือกตารางกริด และล็อก PIN ครบทุกไฟล์ที่สร้างได้",

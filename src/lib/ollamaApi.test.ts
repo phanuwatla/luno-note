@@ -15,6 +15,8 @@ import {
   installAndSetupOllama,
   getActiveOllamaPulls,
   RECOMMENDED_OLLAMA_MODELS,
+  groupRecommendedOllamaModels,
+  sortOllamaModelsForDisplay,
 } from "@/lib/ollamaApi";
 import {
   isAiProviderConfigured,
@@ -633,5 +635,101 @@ describe("ollamaApi and aiProvider", () => {
       ["University Horror Story"]
     );
     expect(dedupTitle).toBe("University Horror Story (2)");
+  });
+
+  it("disables thinking on Ollama reasoning models in fast mode and retries without think on HTTP 400", async () => {
+    const { isOllamaThinkingModel } = await import("@/lib/ollamaApi");
+    expect(isOllamaThinkingModel("qwen3:4b")).toBe(true);
+    expect(isOllamaThinkingModel("deepseek-r1:8b")).toBe(true);
+    expect(isOllamaThinkingModel("qwen2.5:3b")).toBe(false);
+
+    const capturedPayloads: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/__luno_ollama/")) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      capturedPayloads.push(parsed);
+      if (capturedPayloads.length === 1) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ error: "model does not support think parameter" }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ message: { role: "assistant", content: "Fast instant reply" } }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await runOllamaChatHistory(
+      "http://localhost:11434",
+      [],
+      "Hello",
+      undefined,
+      "fast",
+      "en",
+      "qwen3:4b"
+    );
+
+    expect(res.result).toBe("Fast instant reply");
+    expect(capturedPayloads).toHaveLength(2);
+    expect(capturedPayloads[0].think).toBe(false);
+    expect(capturedPayloads[1].think).toBeUndefined();
+  });
+
+  it("sorts installed Ollama models for dropdown display consistently with RECOMMENDED_OLLAMA_MODELS", () => {
+    const sorted = sortOllamaModelsForDisplay([
+      { id: "nomic-embed-text:latest", name: "nomic-embed-text:latest" },
+      { id: "qwen2.5:7b", name: "qwen2.5:7b (7.6B)", parameterSize: "7.6B" },
+      { id: "llama3.2:3b", name: "llama3.2:3b (3.2B)", parameterSize: "3.2B" },
+      { id: "mistral:7b", name: "mistral:7b (7.2B)", parameterSize: "7.2B" },
+      { id: "gemma3:4b", name: "gemma3:4b (3.9B)", parameterSize: "3.9B" },
+      { id: "qwen2.5:3b", name: "qwen2.5:3b (3.1B)", parameterSize: "3.1B" },
+      { id: "deepseek-r1:8b", name: "deepseek-r1:8b (8B)", parameterSize: "8B" },
+      { id: "qwen2.5:1.5b", name: "qwen2.5:1.5b (1.5B)", parameterSize: "1.5B" },
+      { id: "gemma3:1b", name: "gemma3:1b (999.89M)", parameterSize: "999.89M" },
+    ]);
+
+    expect(sorted.map((m) => m.id)).toEqual([
+      "qwen2.5:1.5b",
+      "qwen2.5:3b",
+      "qwen2.5:7b",
+      "gemma3:1b",
+      "gemma3:4b",
+      "llama3.2:3b",
+      "deepseek-r1:8b",
+      "mistral:7b",
+      "nomic-embed-text:latest",
+    ]);
+  });
+
+  it("exposes valid, unique, explicitly-tagged entries across all RECOMMENDED_OLLAMA_MODELS", () => {
+    const safeModelRe = /^[a-zA-Z0-9._/-]+:[a-zA-Z0-9._-]+$/;
+    const ids = RECOMMENDED_OLLAMA_MODELS.map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const model of RECOMMENDED_OLLAMA_MODELS) {
+      expect(model.id).toMatch(safeModelRe);
+      expect(model.name.trim().length).toBeGreaterThan(0);
+      expect(model.sizeLabel.trim().length).toBeGreaterThan(0);
+    }
+    expect(ids).toContain("qwen3:8b");
+    expect(ids).toContain("gemma3:12b");
+    expect(ids).toContain("deepseek-r1:8b");
+    expect(ids).toContain("phi4-mini:3.8b");
+    expect(ids).toContain("qwen2.5-coder:7b");
+    expect(ids).toContain("scb10x/typhoon2.1-gemma3-4b:latest");
+  });
+
+  it("groups recommended Ollama models by family for collapsible Settings categories", () => {
+    const groups = groupRecommendedOllamaModels();
+    expect(groups.map((g) => g.id)).toEqual(["qwen", "gemma", "typhoon", "llama", "deepseek", "phi"]);
+    expect(groups.find((g) => g.id === "qwen")?.models.length).toBe(6);
+    expect(groups.find((g) => g.id === "gemma")?.models.length).toBe(3);
+    expect(groups.find((g) => g.id === "typhoon")?.models.length).toBe(2);
+    expect(groups.find((g) => g.id === "llama")?.models.length).toBe(1);
   });
 });

@@ -61,6 +61,7 @@ export function sanitizeHtml(rawHtml: string): string {
           "data-qr-color",
           "data-qr-bg",
           "data-qr-level",
+          "data-sticker",
           "class",
           "style",
           "width",

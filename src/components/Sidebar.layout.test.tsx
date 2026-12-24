@@ -294,11 +294,12 @@ describe("Sidebar Layout Modes", () => {
     // Initial state is WORKSPACE
     expect(screen.getByText("WORKSPACE")).toBeDefined();
 
-    // Click Luno AI on nav rail (Sparkles icon / lucide-sparkles)
-    const aiBtn = Array.from(container.querySelectorAll("button")).find(btn =>
-      btn.querySelector("svg")?.classList.contains("lucide-sparkles")
+    // Click Luno AI on nav rail (LunoAIIcon)
+    const aiBtn = Array.from(container.querySelectorAll("button")).find(
+      btn => btn.getAttribute("aria-label") === "Luno AI"
     );
     expect(aiBtn).toBeDefined();
+    expect(aiBtn?.querySelectorAll("svg path").length).toBe(3);
     if (aiBtn) {
       fireEvent.click(aiBtn);
       // Luno AI panel should be rendered
@@ -529,5 +530,39 @@ describe("Sidebar Layout Modes", () => {
     // Collapsed sidebar should not render the resize separator
     rerender(<SidebarWithLayoutConfig layout="compact" sidebarOpen={false} />);
     expect(screen.queryByRole("separator", { name: /Resize sidebar/i })).toBeNull();
+  });
+
+  it("renders accent-aware SVG logo matching public/luno_icon.svg across expanded, collapsed, and compact sidebar states", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const publicSvg = fs.readFileSync(path.resolve(process.cwd(), "public/luno_icon.svg"), "utf-8");
+    const publicPaths = Array.from(publicSvg.matchAll(/<path[^>]*\bd="([^"]+)"/g), (match) => match[1]);
+    expect(publicPaths.length).toBeGreaterThan(0);
+
+    const { container, rerender } = render(
+      <SidebarWithLayoutConfig layout="default" sidebarOpen={true} />
+    );
+
+    const assertAccentSvgLogo = () => {
+      const svg = container.querySelector('svg[data-sidebar-app-logo="true"]');
+      expect(svg).not.toBeNull();
+      expect(svg?.getAttribute("viewBox")).toBe("91 87 416 456");
+      expect(svg?.getAttribute("class")).not.toContain("luno-app-logo");
+      const renderedPaths = Array.from(svg?.querySelectorAll("path") ?? []).map((el) => el.getAttribute("d"));
+      expect(renderedPaths).toEqual(publicPaths);
+      expect(svg?.querySelectorAll("linearGradient").length).toBe(3);
+      expect(container.querySelector("img.luno-app-logo")).toBeNull();
+    };
+
+    // Default expanded
+    assertAccentSvgLogo();
+
+    // Default collapsed
+    rerender(<SidebarWithLayoutConfig layout="default" sidebarOpen={false} />);
+    assertAccentSvgLogo();
+
+    // Compact layout
+    rerender(<SidebarWithLayoutConfig layout="compact" sidebarOpen={true} />);
+    assertAccentSvgLogo();
   });
 });

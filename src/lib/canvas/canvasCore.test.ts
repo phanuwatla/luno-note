@@ -13,6 +13,8 @@ import {
 } from "./canvasSchema";
 import {
   arrangeGroupChildren,
+  buildPressureStrokeOutline,
+  buildPressureStrokeSvgPath,
   computeEdgeGeometry,
   computeFitViewport,
   computeSnapPosition,
@@ -20,8 +22,10 @@ import {
   eraseStrokeByCapsule,
   findNodesInsideGroup,
   getNodeAnchorPoint,
+  getPressureWidthScale,
   getStrokeBounds,
   getStrokeSelectionFrame,
+  hasStrokePressureData,
   hitTestStroke,
   hitTestStrokeHandle,
   isRectInViewport,
@@ -603,5 +607,65 @@ describe("Canvas History & Exporter", () => {
     expect(rotatedFrame.rotation).toBe(90);
     // Hit testing works accurately on the 90°-rotated stroke
     expect(hitTestStroke(rotated, { x: frame.center.x, y: frame.center.y + 40 }, 10)).toBe(true);
+  });
+
+  it("computes variable-width pressure ink outlines and exports filled SVG paths for stylus strokes", () => {
+    // Neutral pressure 0.5 matches PDF Editor's 1.0x nominal width; light < 1.0x < heavy
+    expect(getPressureWidthScale(0.5)).toBeCloseTo(1.0, 4);
+    expect(getPressureWidthScale(0.1)).toBeLessThan(0.5);
+    expect(getPressureWidthScale(1.0)).toBeCloseTo(1.7, 4);
+
+    // Legacy mouse strokes with uniform 0.5 pressure stay on the fast uniform path
+    const uniformMouseStroke = {
+      id: "mouse-1",
+      tool: "pen" as const,
+      color: "#111111",
+      width: 4,
+      points: [
+        { x: 0, y: 0, p: 0.5 },
+        { x: 60, y: 0, p: 0.5 },
+      ],
+    };
+    expect(hasStrokePressureData(uniformMouseStroke)).toBe(false);
+
+    // Stylus stroke with varying pressure activates variable-width outline rendering
+    const stylusStroke = {
+      id: "pen-press-1",
+      tool: "pen" as const,
+      color: "#0ea5e9",
+      width: 6,
+      points: [
+        { x: 0, y: 0, p: 0.15 },
+        { x: 40, y: 0, p: 0.5 },
+        { x: 80, y: 0, p: 0.95 },
+      ],
+    };
+    expect(hasStrokePressureData(stylusStroke)).toBe(true);
+
+    const outline = buildPressureStrokeOutline(stylusStroke.points, stylusStroke.width);
+    expect(outline.length).toBeGreaterThan(12);
+
+    // Heavy end (x ≈ 80) must be wider vertically than light start (x ≈ 0)
+    const startYs = outline.filter((pt) => Math.abs(pt.x - 0) < 6).map((pt) => pt.y);
+    const endYs = outline.filter((pt) => Math.abs(pt.x - 80) < 6).map((pt) => pt.y);
+    const startThickness = Math.max(...startYs) - Math.min(...startYs);
+    const endThickness = Math.max(...endYs) - Math.min(...endYs);
+    expect(endThickness).toBeGreaterThan(startThickness * 2);
+
+    // Bounds expand to cover max-pressure thickness so heavy strokes never clip
+    const bounds = getStrokeBounds(stylusStroke)!;
+    expect(bounds.height).toBeGreaterThan(stylusStroke.width * 1.5);
+
+    const pathD = buildPressureStrokeSvgPath(outline);
+    expect(pathD.startsWith("M ")).toBe(true);
+    expect(pathD.endsWith(" Z")).toBe(true);
+
+    const svg = generateCanvasSvg({
+      nodes: [],
+      edges: [],
+      luno: { version: 1, strokes: [stylusStroke] },
+    });
+    expect(svg).toContain('fill="rgb(14, 165, 233)"');
+    expect(svg).toContain('stroke="none"');
   });
 });

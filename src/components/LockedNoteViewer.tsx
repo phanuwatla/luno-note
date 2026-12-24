@@ -227,7 +227,7 @@ export const LockedNoteViewer: React.FC<LockedNoteViewerProps> = ({ note, onUnlo
                 onChange={(e) => handleDigitChange(i, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 disabled={loading || lockoutSeconds > 0}
-                className="w-9 h-10 text-center text-base font-mono font-medium rounded-xl border border-border bg-background focus:outline-none focus:border-primary focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 transition-all cursor-text disabled:opacity-50"
+                className="w-9 h-10 text-center text-base tabular-nums font-medium rounded-xl border border-border bg-background focus:outline-none focus:border-primary focus-visible:outline-none focus-visible:border-primary focus-visible:ring-0 transition-all cursor-text disabled:opacity-50"
                 autoComplete="off"
               />
             ))}

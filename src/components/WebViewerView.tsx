@@ -20,6 +20,7 @@ import {
 import { AnimatePresence } from "framer-motion";
 import BrowserRightPanel from "@/components/BrowserRightPanel";
 import { addBrowserHistory } from "@/lib/browserStorage";
+import { registerBrowserView } from "@/lib/lunoBrowserBridge";
 import { resolveFaviconUrl, getFaviconCandidates } from "@/lib/faviconUtils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -468,6 +469,23 @@ export default function WebViewerView({
   pageTitleRef.current = pageTitle;
   const displayUrlRef = useRef(displayUrl);
   displayUrlRef.current = displayUrl;
+  const navigateRef = useRef(handleNavigate);
+  navigateRef.current = handleNavigate;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = tabId || `web-mounted-${initialSrcRef.current}`;
+    return registerBrowserView({
+      tabId: id,
+      scope: isSplit ? "split" : "main",
+      isElectron,
+      getWebview: () => webviewRef.current,
+      getContainer: () => containerRef.current,
+      getUrl: () => currentUrlRef.current,
+      getTitle: () => pageTitleRef.current || titleRef.current || "",
+      navigate: (targetUrl: string) => navigateRef.current(targetUrl),
+    });
+  }, [tabId, isSplit, isElectron]);
 
   // Electron <webview> event binding
   useEffect(() => {
@@ -695,13 +713,14 @@ export default function WebViewerView({
 
   return (
     <div
+      ref={containerRef}
       data-web-viewer="true"
       className="flex flex-col h-full w-full bg-background select-none overflow-hidden"
     >
       {/* Browser Top Navigation Bar */}
       <div
         data-web-viewer-nav="true"
-        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-sidebar/50 border-b border-border/40 shrink-0"
+        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-background border-b border-border/40 shrink-0"
       >
         {/* Navigation controls */}
         <div className="flex items-center gap-0.5 shrink-0">
@@ -782,7 +801,7 @@ export default function WebViewerView({
                   {isLocalPreview ? (
                     <FileCode className="h-3.5 w-3.5 text-blue-500" />
                   ) : isHttps ? (
-                    <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <Lock className="h-3.5 w-3.5 text-primary" />
                   ) : (
                     <OctagonX className="h-3.5 w-3.5 text-destructive" />
                   )}
@@ -843,7 +862,7 @@ export default function WebViewerView({
                           aria-label={t("webViewer.insertToNote")}
                         >
                           {hasInserted ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
+                            <Check className="h-3.5 w-3.5 text-primary animate-in fade-in zoom-in-75 duration-150" />
                           ) : (
                             <FilePlus2 className="h-3.5 w-3.5" />
                           )}
@@ -885,7 +904,7 @@ export default function WebViewerView({
                       aria-label={t("webViewer.insertToNote")}
                     >
                       {hasInserted ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
+                        <Check className="h-3.5 w-3.5 text-primary animate-in fade-in zoom-in-75 duration-150" />
                       ) : (
                         <FilePlus2 className="h-3.5 w-3.5" />
                       )}
@@ -905,7 +924,7 @@ export default function WebViewerView({
                   aria-label={t("webViewer.copyUrl")}
                 >
                   {hasCopied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 animate-in fade-in zoom-in-75 duration-150" />
+                    <Check className="h-3.5 w-3.5 text-primary animate-in fade-in zoom-in-75 duration-150" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -1017,7 +1036,7 @@ export default function WebViewerView({
                   </div>
 
                   {/* Error code badge */}
-                  <div className="text-[11px] font-mono text-muted-foreground/60 uppercase tracking-wide pt-0.5">
+                  <div className="text-[11px] text-muted-foreground/60 uppercase tracking-wide pt-0.5">
                     {loadError}
                   </div>
 

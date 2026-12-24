@@ -7,10 +7,25 @@ export interface LunoAiMarkdownOptions {
   accentHeadings?: boolean;
   copyButtonText?: string;
   canInsertToNote?: boolean;
+  /** Skip reading/writing the LRU cache for transient streaming frames. */
+  skipCache?: boolean;
 }
 
 const markdownRenderCache = new Map<string, string>();
-const MAX_CACHE_SIZE = 100;
+const MAX_CACHE_SIZE = 150;
+const markedInstanceCache = new Map<string, Marked>();
+
+function getCachedLunoAiMarked(options?: LunoAiMarkdownOptions): Marked {
+  const key = `${Boolean(options?.showCodeLineNumbers)}:${options?.copyButtonText || "Copy"}`;
+  const existing = markedInstanceCache.get(key);
+  if (existing) return existing;
+  const created = createLunoAiMarked(options);
+  if (markedInstanceCache.size >= 16) {
+    markedInstanceCache.clear();
+  }
+  markedInstanceCache.set(key, created);
+  return created;
+}
 
 function createLunoAiMarked(options?: LunoAiMarkdownOptions): Marked {
   const marked = new Marked({
@@ -154,16 +169,20 @@ export function renderLunoAiMarkdown(
 ): string {
   if (!markdownText) return "";
 
-  const cacheKey = `${Boolean(options?.showCodeLineNumbers)}:${Boolean(options?.canInsertToNote)}:${markdownText.length}:${markdownText}`;
-  const cached = markdownRenderCache.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
+  const cacheKey = options?.skipCache
+    ? ""
+    : `${Boolean(options?.showCodeLineNumbers)}:${Boolean(options?.canInsertToNote)}:${options?.copyButtonText || "Copy"}:${markdownText.length}:${markdownText}`;
+  if (cacheKey) {
+    const cached = markdownRenderCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
   }
 
   // Normalize standalone [ ] or [x] lines to - [ ] if needed
   const normalizedText = markdownText.replace(/^([ \t]*)\[([ xX])\]\s*(.*)$/gm, "$1- [$2] $3");
 
-  const markedInstance = createLunoAiMarked(options);
+  const markedInstance = getCachedLunoAiMarked(options);
   let rawHtml = "";
   try {
     const parsed = markedInstance.parse(normalizedText);
@@ -190,11 +209,13 @@ export function renderLunoAiMarkdown(
     finalHtml = sanitizeHtml(rawHtml);
   }
 
-  if (markdownRenderCache.size >= MAX_CACHE_SIZE) {
-    const oldestKey = markdownRenderCache.keys().next().value;
-    if (oldestKey) markdownRenderCache.delete(oldestKey);
+  if (cacheKey) {
+    if (markdownRenderCache.size >= MAX_CACHE_SIZE) {
+      const oldestKey = markdownRenderCache.keys().next().value;
+      if (oldestKey) markdownRenderCache.delete(oldestKey);
+    }
+    markdownRenderCache.set(cacheKey, finalHtml);
   }
-  markdownRenderCache.set(cacheKey, finalHtml);
 
   return finalHtml;
 }

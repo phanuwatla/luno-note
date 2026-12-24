@@ -10,9 +10,12 @@ import type {
 } from "@/lib/canvas/canvasTypes";
 import {
   computeArrowHeadPoints,
+  getCachedPressureStrokeOutline,
+  getPressureWidthScale,
   getStrokeBounds,
   getStrokeLocalBounds,
   getStrokeSelectionFrame,
+  hasStrokePressureData,
   resolveCanvasColorToken,
 } from "@/lib/canvas/canvasGeometry";
 import { buildCanvasShapeSvgSpec, isVectorCanvasShape } from "@/lib/canvas/canvasShapes";
@@ -35,6 +38,7 @@ interface CanvasBackgroundLayerProps {
   gridStyle: CanvasGridStyle;
   strokes: CanvasStroke[];
   activeStroke: CanvasStroke | null;
+  liveActiveStrokeRef?: React.MutableRefObject<CanvasStroke | null>;
   selectedStrokeId?: string | null;
   draftTextRect?: CanvasRect | null;
   draftShape?: CanvasDraftShapePreview | null;
@@ -215,11 +219,36 @@ function drawSmoothStroke(
   }
 
   if (pts.length === 1) {
+    const dotRadius =
+      stroke.tool === "pen" && hasStrokePressureData(stroke)
+        ? Math.max(0.75, (stroke.width * getPressureWidthScale(pts[0].p)) / 2)
+        : Math.max(1, stroke.width / 2);
     ctx.beginPath();
-    ctx.arc(pts[0].x, pts[0].y, Math.max(1, stroke.width / 2), 0, Math.PI * 2);
+    ctx.arc(pts[0].x, pts[0].y, dotRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     return;
+  }
+
+  if (hasStrokePressureData(stroke)) {
+    const outline = getCachedPressureStrokeOutline(stroke, isPreview);
+    if (outline.length >= 3) {
+      ctx.beginPath();
+      const len = outline.length;
+      ctx.moveTo(
+        (outline[len - 1].x + outline[0].x) / 2,
+        (outline[len - 1].y + outline[0].y) / 2
+      );
+      for (let i = 0; i < len; i++) {
+        const curr = outline[i];
+        const next = outline[(i + 1) % len];
+        ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
   }
 
   ctx.beginPath();
@@ -247,6 +276,7 @@ export const CanvasBackgroundLayer = React.memo(function CanvasBackgroundLayer({
   gridStyle,
   strokes,
   activeStroke,
+  liveActiveStrokeRef,
   selectedStrokeId = null,
   draftTextRect = null,
   draftShape = null,
@@ -350,7 +380,7 @@ export const CanvasBackgroundLayer = React.memo(function CanvasBackgroundLayer({
           }
           const bounds = getStrokeBounds(stroke);
           if (!bounds) continue;
-          const pad = stroke.width;
+          const pad = stroke.width * 2;
           if (
             bounds.x + bounds.width + pad < viewMinX ||
             bounds.x - pad > viewMaxX ||
@@ -361,8 +391,9 @@ export const CanvasBackgroundLayer = React.memo(function CanvasBackgroundLayer({
           }
           drawSmoothStroke(ctx, stroke, palette, isDark, false);
         }
-        if (activeStroke) {
-          drawSmoothStroke(ctx, activeStroke, palette, isDark, true);
+        const liveActive = liveActiveStrokeRef?.current ?? activeStroke;
+        if (liveActive) {
+          drawSmoothStroke(ctx, liveActive, palette, isDark, true);
         }
 
         if (selectedStrokeObj) {

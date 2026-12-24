@@ -483,7 +483,7 @@ export function QrCodeDialog({
                     <Palette className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>{t("editor.qrFgColor")}</span>
                   </Label>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded border border-border/60 text-foreground uppercase">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] tabular-nums px-1.5 py-0.5 rounded border border-border/60 text-foreground uppercase">
                     <span
                       className="w-2.5 h-2.5 rounded-full border border-border/60 shrink-0"
                       style={{ backgroundColor: selectedColor || "#000000" }}
@@ -731,7 +731,7 @@ export function QrCodeDialog({
                         aria-label={t("editor.qrCopyImage")}
                       >
                         {copied ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <Check className="h-3.5 w-3.5 text-primary" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}

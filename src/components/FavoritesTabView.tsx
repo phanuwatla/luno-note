@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
   type NoteCollectionSortBy,
@@ -54,12 +55,15 @@ import {
   usePersistedCollectionViewMode,
 } from "@/components/shared/NoteCollectionPrimitives";
 import type { Note } from "@/hooks/useNotes";
+import type { WorkspaceSharedState } from "@/lib/workspaceSharedItems";
 
 interface FavoritesTabViewProps {
   notes: Note[];
   onOpenNote: (noteId: string) => void;
   onToggleFavorite: (noteId: string) => void;
   onCreateBlankNote?: () => void;
+  sharedState?: WorkspaceSharedState;
+  rootFolderName?: string | null;
 }
 
 export type FavoritesSortBy = NoteCollectionSortBy;
@@ -73,6 +77,8 @@ export default function FavoritesTabView({
   onOpenNote,
   onToggleFavorite,
   onCreateBlankNote,
+  sharedState,
+  rootFolderName,
 }: FavoritesTabViewProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -600,6 +606,13 @@ export default function FavoritesTabView({
                                 <span className="font-semibold text-foreground text-xs truncate group-hover:text-primary transition-colors">
                                   {getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                                 </span>
+                                <NoteSharedIndicator
+                                  note={note}
+                                  sharedState={sharedState}
+                                  rootFolderName={rootFolderName}
+                                  tooltipSide="top"
+                                  className="h-3.5 w-3.5"
+                                />
                                 {displayTags && displayTags.length > 0 &&
                                   displayTags.slice(0, 3).map((tag, idx) => (
                                     <span
@@ -734,6 +747,13 @@ export default function FavoritesTabView({
                                 </div>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
+                                  <NoteSharedIndicator
+                                    note={note}
+                                    sharedState={sharedState}
+                                    rootFolderName={rootFolderName}
+                                    tooltipSide="top"
+                                    className="h-3.5 w-3.5"
+                                  />
                                   <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md border border-border/40 bg-sidebar-accent/60 text-muted-foreground uppercase">
                                     .{formatExt.toLowerCase()}
                                   </span>

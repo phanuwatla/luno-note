@@ -44,6 +44,11 @@ import {
   AlignVerticalSpaceAround,
   StretchHorizontal,
   StretchVertical,
+  Image as ImageLucide,
+  ImagePlus,
+  Images,
+  Sticker,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -113,6 +118,11 @@ interface CanvasToolbarProps {
   onSelectTool: (tool: CanvasTool) => void;
   onSelectInsertShape: (shape: CanvasNodeShape) => void;
   onOpenFilePicker: () => void;
+  onOpenImageUrlDialog?: () => void;
+  onOpenWorkspaceImagePicker?: () => void;
+  onTriggerUploadImage?: () => void;
+  isStickerPanelOpen?: boolean;
+  onToggleStickerPanel?: () => void;
   onOpenLinkDialog: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -182,6 +192,11 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   onSelectTool,
   onSelectInsertShape,
   onOpenFilePicker,
+  onOpenImageUrlDialog,
+  onOpenWorkspaceImagePicker,
+  onTriggerUploadImage,
+  isStickerPanelOpen = false,
+  onToggleStickerPanel,
   onOpenLinkDialog,
   canUndo,
   canRedo,
@@ -248,6 +263,8 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
 
   const SelectIcon = getToolbarIcon("select", pack, MousePointer2);
   const TextIcon = getToolbarIcon("textBox", pack, Type);
+  const ImageIcon = getToolbarIcon("image", pack, ImageLucide);
+  const StickerIcon = getToolbarIcon("sticker", pack, Sticker);
   const LinkIcon = getToolbarIcon("link", pack, Link2);
   const PenIcon = getToolbarIcon("pen", pack, PenTool);
   const HighlightIcon = getToolbarIcon("highlight", pack, Highlighter);
@@ -1104,13 +1121,13 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   return (
     <div
       data-canvas-toolbar-wrapper="true"
-      className="px-3 py-2 sm:px-4 md:px-6 bg-transparent shrink-0 select-none"
+      className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3 py-2 sm:px-4 md:px-6 bg-transparent select-none"
       style={{ fontFamily: "var(--app-font-family, inherit)" }}
     >
       <div
         data-editor-toolbar="true"
         data-canvas-toolbar="true"
-        className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1"
+        className="pointer-events-auto flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1"
       >
         {!readOnly && (
           <>
@@ -1263,6 +1280,60 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
               </TooltipTrigger>
               <TooltipContent side="bottom">{t("canvas.toolAddFile")}</TooltipContent>
             </Tooltip>
+
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onMouseDown={(e) => e.preventDefault()}
+                      aria-label={t("editor.image")}
+                      className={toolBtnCls(false)}
+                    >
+                      <ImageIcon className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("editor.image")}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="start" className="w-60">
+                <DropdownMenuItem onClick={onOpenImageUrlDialog}>
+                  <ImagePlus className="h-4 w-4" />
+                  <span>{t("editor.insertImageByUrl")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onOpenWorkspaceImagePicker}>
+                  <Images className="h-4 w-4" />
+                  <span>{t("editor.insertImageFromWorkspace")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onTriggerUploadImage}>
+                  <Upload className="h-4 w-4" />
+                  <span>{t("editor.uploadImage")}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {onToggleStickerPanel && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onToggleStickerPanel}
+                    aria-label={t("sticker.insertSticker")}
+                    aria-pressed={isStickerPanelOpen}
+                    className={toolBtnCls(isStickerPanelOpen)}
+                  >
+                    <StickerIcon className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t("sticker.insertSticker")}</TooltipContent>
+              </Tooltip>
+            )}
 
             <Tooltip>
               <TooltipTrigger asChild>

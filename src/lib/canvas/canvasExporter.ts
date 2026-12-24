@@ -1,10 +1,14 @@
 import type { CanvasDocument, CanvasGridStyle, CanvasNode } from "./canvasTypes";
 import {
+  buildPressureStrokeOutline,
+  buildPressureStrokeSvgPath,
   computeArrowHeadPoints,
   computeContentBounds,
   computeEdgeGeometry,
   getNodeAnchorPoint,
+  getPressureWidthScale,
   getStrokeLocalBounds,
+  hasStrokePressureData,
   resolveAutoEdgeSides,
   resolveCanvasColorToken,
 } from "./canvasGeometry";
@@ -15,6 +19,7 @@ import {
 } from "./canvasShapes";
 import { FONT_FAMILY_CSS } from "@/hooks/useAppSettings";
 import { escapeHtml } from "@/lib/htmlUtils";
+import { isCanvasStickerNode } from "./canvasSchema";
 
 export interface CanvasExportOptions {
   isDark?: boolean;
@@ -545,10 +550,14 @@ export function generateCanvasSvg(
   const groups = doc.nodes.filter((n) => n.type === "group");
   const cards = doc.nodes.filter((n) => n.type !== "group");
 
-  // Add clip paths for embedded image file cards
+  // Add clip paths for embedded image file cards (stickers are borderless and unclipped)
   const safeImageMap = options.imageDataUrls || {};
   for (const node of cards) {
-    if (node.type === "file" && safeImageMap[node.id]?.startsWith("data:image/")) {
+    if (
+      node.type === "file" &&
+      !isCanvasStickerNode(node) &&
+      safeImageMap[node.id]?.startsWith("data:image/")
+    ) {
       defs.push(
         `<clipPath id="clip-${escapeHtml(node.id)}"><rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="12" /></clipPath>`
       );
@@ -647,9 +656,20 @@ export function generateCanvasSvg(
     const baseSurface = node.shape === "sticky" ? stickyBg : cardBg;
     const filterAttr = hasExplicitNoFill ? "" : ' filter="url(#luno-card-shadow)"';
 
-    // Embedded image file card
+    // Embedded image file card or borderless sticker
     const embeddedImageData = node.type === "file" ? safeImageMap[node.id] : undefined;
     if (node.type === "file" && embeddedImageData && embeddedImageData.startsWith("data:image/")) {
+      if (isCanvasStickerNode(node)) {
+        const rot = node.rotation || 0;
+        const cx = node.x + node.width / 2;
+        const cy = node.y + node.height / 2;
+        const transformAttr =
+          Math.abs(rot) > 0.05 ? ` transform="rotate(${rot} ${cx} ${cy})"` : "";
+        parts.push(
+          `<image href="${embeddedImageData}" x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" preserveAspectRatio="xMidYMid meet"${transformAttr} />`
+        );
+        continue;
+      }
       parts.push(
         `<rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="12" fill="${escapeHtml(cardBg)}" stroke="${escapeHtml(stroke)}" stroke-width="${strokeWidth}"${filterAttr} />`
       );
@@ -824,10 +844,25 @@ export function generateCanvasSvg(
     }
 
     if (stroke.points.length === 1) {
+      const dotRadius =
+        stroke.tool === "pen" && hasStrokePressureData(stroke)
+          ? Math.max(0.75, (stroke.width * getPressureWidthScale(stroke.points[0].p)) / 2)
+          : Math.max(1, stroke.width / 2);
       parts.push(
-        `<circle cx="${stroke.points[0].x}" cy="${stroke.points[0].y}" r="${Math.max(1, stroke.width / 2)}" fill="${escapeHtml(strokeColor)}" fill-opacity="${opacity}" />`
+        `<circle cx="${stroke.points[0].x}" cy="${stroke.points[0].y}" r="${Math.round(dotRadius * 100) / 100}" fill="${escapeHtml(strokeColor)}" fill-opacity="${opacity}" />`
       );
       continue;
+    }
+
+    if (hasStrokePressureData(stroke)) {
+      const outline = buildPressureStrokeOutline(stroke.points, stroke.width);
+      const outlinePath = buildPressureStrokeSvgPath(outline);
+      if (outlinePath) {
+        parts.push(
+          `<path d="${outlinePath}" fill="${escapeHtml(strokeColor)}" fill-opacity="${opacity}" stroke="none"${strokeTransformAttr} />`
+        );
+        continue;
+      }
     }
 
     // Smooth quadratic Bézier midpoint curve matching CanvasBackgroundLayer

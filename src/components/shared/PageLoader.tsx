@@ -8,6 +8,7 @@ export interface PageLoaderProps {
   description?: string;
   className?: string;
   compact?: boolean;
+  transparent?: boolean;
 }
 
 /**
@@ -19,6 +20,7 @@ export function PageLoader({
   description,
   className,
   compact = false,
+  transparent = false,
 }: PageLoaderProps) {
   const { t } = useTranslation();
   const displayTitle = title ?? t("common.loading");
@@ -27,9 +29,15 @@ export function PageLoader({
   return (
     <div
       data-page-loader="true"
+      data-page-loader-compact={compact ? "true" : undefined}
+      data-page-loader-transparent={transparent ? "true" : undefined}
       className={cn(
         "flex flex-1 min-h-0 w-full flex-col items-center justify-center text-foreground select-none",
-        compact ? "p-4 bg-background/80 backdrop-blur-sm" : "p-6 bg-background",
+        transparent
+          ? "p-6 bg-transparent"
+          : compact
+          ? "p-4 bg-background/80 backdrop-blur-sm"
+          : "p-6 bg-background",
         className,
       )}
     >

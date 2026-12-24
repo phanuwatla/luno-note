@@ -43,7 +43,7 @@ const CATEGORY_ICON_MAP: Record<EmojiCategoryId, React.ComponentType<{ className
 };
 
 const EMOJI_GLYPH_FONT_STYLE: React.CSSProperties = {
-  fontFamily: '"Twemoji Country Flags", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
+  fontFamily: '"Twemoji Country Flags", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", sans-serif',
 };
 
 export const EditorEmojiPicker: React.FC<EditorEmojiPickerProps> = ({

@@ -16,6 +16,8 @@ import {
   extractHighlightColorFromAttrsString,
   formatHighlightBackgroundCss,
   isNonTransparentBgValue,
+  normalizeFontFamily,
+  normalizeFontSize,
   normalizeHighlightColor,
 } from "@/lib/tiptapCustomMarks";
 
@@ -1405,14 +1407,20 @@ function findNextInlineTokenMatch(
         }
         const fontMatch = styleStr.match(/(?:^|;)\s*font-family\s*:\s*([^;]+)/i);
         if (fontMatch && schema.marks.fontFamily) {
-          marks = addMark(
-            marks,
-            schema.marks.fontFamily.create({ fontFamily: fontMatch[1].trim().replace(/"/g, "'") })
-          );
+          const normalizedFont = normalizeFontFamily(fontMatch[1]);
+          if (normalizedFont) {
+            marks = addMark(
+              marks,
+              schema.marks.fontFamily.create({ fontFamily: normalizedFont })
+            );
+          }
         }
         const sizeMatch = styleStr.match(/(?:^|;)\s*font-size\s*:\s*([^;]+)/i);
         if (sizeMatch && schema.marks.fontSize) {
-          marks = addMark(marks, schema.marks.fontSize.create({ fontSize: sizeMatch[1].trim() }));
+          const normalizedSize = normalizeFontSize(sizeMatch[1]);
+          if (normalizedSize) {
+            marks = addMark(marks, schema.marks.fontSize.create({ fontSize: normalizedSize }));
+          }
         }
         const bgMatch = styleStr.match(/(?:^|;)\s*background-color\s*:\s*([^;]+)/i);
         if (bgMatch && schema.marks.highlight) {

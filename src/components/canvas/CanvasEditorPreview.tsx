@@ -377,7 +377,7 @@ export const CanvasEditorPreview = React.memo(function CanvasEditorPreview({
       data-canvas-view="true"
       data-canvas-preview="true"
       className={cn(
-        "relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-col overflow-hidden bg-background",
+        "relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-col overflow-hidden bg-transparent",
         className
       )}
     >

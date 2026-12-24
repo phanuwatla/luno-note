@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage, screen, clipboard, session, protocol, net, safeStorage, globalShortcut, Notification, webContents } = require("electron");
 const { createSystemFixLanguageManager } = require("./systemFixLanguage");
+const { scanWorkspaceTree, IGNORED_SCAN_FOLDERS } = require("./workspaceTreeScanner");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -243,44 +244,6 @@ async function resolveWorkspacesFolderId(accessToken) {
   }
 }
 
-const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif", ".tif", ".tiff"]);
-const TEXT_EXTS = new Set([
-  ".md", ".markdown", ".txt", ".text", ".rtf", ".log",
-  ".html", ".htm", ".css", ".scss", ".sass", ".less",
-  ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
-  ".json", ".json5", ".canvas", ".yaml", ".yml", ".toml", ".xml", ".csv", ".tsv",
-  ".ini", ".cfg", ".conf", ".config", ".env",
-  ".py", ".rb", ".go", ".rs", ".java", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".cs", ".php", ".swift", ".kt", ".kts",
-  ".sh", ".bash", ".zsh", ".fish", ".sql", ".r", ".scala", ".lua", ".vim", ".dart", ".graphql", ".gql", ".vue", ".svelte",
-]);
-
-const IGNORED_SCAN_FOLDERS = new Set([
-  "node_modules",
-  "dist",
-  "dist-desktop",
-  "build",
-  "build-installer",
-  "release",
-  "src-tauri",
-  "target",
-  ".git",
-  ".github",
-  ".vscode",
-  ".idea",
-  "coverage",
-  "bin",
-  "obj",
-  "tmp",
-  "temp",
-  ".cache",
-  ".next",
-  ".nuxt",
-  "attachments",
-  ".attachments",
-  "assets",
-  ".luno",
-]);
-
 const DANGEROUS_EXTENSIONS = new Set([
   ".exe", ".bat", ".cmd", ".com", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
   ".ps1", ".ps1xml", ".ps2", ".psc1", ".psc2", ".msh", ".msh1", ".msh2",
@@ -516,6 +479,25 @@ function detectSystemLanguage() {
   return "en";
 }
 
+let currentAppLanguage = detectSystemLanguage();
+
+const WEBVIEW_TEXT_MENU_LABELS = {
+  en: {
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    selectAll: "Select All",
+    addToDictionary: "Add to Dictionary",
+  },
+  th: {
+    cut: "ตัด",
+    copy: "คัดลอก",
+    paste: "วาง",
+    selectAll: "เลือกทั้งหมด",
+    addToDictionary: "เพิ่มคำลงในพจนานุกรม",
+  },
+};
+
 const DEFAULT_WORKSPACE_SETTINGS = {
   editorFontSize: 15,
   sidebarWidth: 280,
@@ -592,7 +574,7 @@ function ensureDefaultWorkspaceFolders(folderPath) {
     }
     const lunoGitignore = path.join(lunoDir, ".gitignore");
     if (!fs.existsSync(lunoGitignore)) {
-      fs.writeFileSync(lunoGitignore, "# Ignore local workspace configuration and session\nsettings.json\nsession.json\n*.local\n", "utf8");
+      fs.writeFileSync(lunoGitignore, "# Ignore local workspace configuration and session\nsettings.json\nsession.json\nrecent-files.json\n*.local\n", "utf8");
     }
   } catch (err) {
     console.warn("Failed ensuring default workspace folders:", err);
@@ -667,11 +649,12 @@ function saveWorkspaceData(data) {
 }
 
 const windowWorkspaceMap = new Map(); // windowId -> folderPath (string | null)
-const windowWatchers = new Map(); // windowId -> { watcher, debounceTimer }
+const windowWatchers = new Map(); // windowId -> { folderPath, watcher, debounceTimer, stopped, isScanning, pendingRescan }
 
 function stopWorkspaceWatcherForWindow(windowId) {
   const item = windowWatchers.get(windowId);
   if (item) {
+    item.stopped = true;
     if (item.debounceTimer) clearTimeout(item.debounceTimer);
     if (item.watcher) {
       try {
@@ -687,11 +670,67 @@ function stopWorkspaceWatcherForWindow(windowId) {
 function startWorkspaceWatcher(folderPath, targetWindow) {
   if (!targetWindow || targetWindow.isDestroyed()) return;
   const windowId = targetWindow.id;
+  if (!folderPath || !fs.existsSync(folderPath)) {
+    stopWorkspaceWatcherForWindow(windowId);
+    return;
+  }
+
+  const existingItem = windowWatchers.get(windowId);
+  if (
+    existingItem &&
+    !existingItem.stopped &&
+    existingItem.folderPath &&
+    path.normalize(existingItem.folderPath).toLowerCase() === path.normalize(folderPath).toLowerCase()
+  ) {
+    return;
+  }
+
   stopWorkspaceWatcherForWindow(windowId);
-  if (!folderPath || !fs.existsSync(folderPath)) return;
 
   try {
-    const watcherItem = { watcher: null, debounceTimer: null };
+    const watcherItem = {
+      folderPath,
+      watcher: null,
+      debounceTimer: null,
+      stopped: false,
+      isScanning: false,
+      pendingRescan: false,
+    };
+
+    const runWatcherScan = async () => {
+      if (watcherItem.stopped || targetWindow.isDestroyed()) return;
+      if (watcherItem.isScanning) {
+        watcherItem.pendingRescan = true;
+        return;
+      }
+      watcherItem.isScanning = true;
+      try {
+        const tree = await scanWorkspaceTree(folderPath);
+        if (
+          !watcherItem.stopped &&
+          !targetWindow.isDestroyed() &&
+          windowWorkspaceMap.get(windowId) === folderPath
+        ) {
+          targetWindow.webContents.send("workspace-changed", {
+            folderPath,
+            ...tree,
+          });
+        }
+      } catch (err) {
+        console.warn("Failed scanning workspace on watch event:", folderPath, err);
+      } finally {
+        watcherItem.isScanning = false;
+        if (watcherItem.pendingRescan && !watcherItem.stopped && !targetWindow.isDestroyed()) {
+          watcherItem.pendingRescan = false;
+          if (watcherItem.debounceTimer) clearTimeout(watcherItem.debounceTimer);
+          watcherItem.debounceTimer = setTimeout(() => {
+            watcherItem.debounceTimer = null;
+            void runWatcherScan();
+          }, 300);
+        }
+      }
+    };
+
     const watcher = fs.watch(folderPath, { recursive: true }, (eventType, filename) => {
       if (!filename) return;
       const norm = filename.replace(/\\/g, "/").toLowerCase();
@@ -716,14 +755,16 @@ function startWorkspaceWatcher(folderPath, targetWindow) {
       if (watcherItem.debounceTimer) clearTimeout(watcherItem.debounceTimer);
       watcherItem.debounceTimer = setTimeout(() => {
         watcherItem.debounceTimer = null;
-        if (!targetWindow.isDestroyed()) {
-          const tree = scanWorkspaceTree(folderPath);
-          targetWindow.webContents.send("workspace-changed", {
-            folderPath,
-            ...tree,
-          });
-        }
+        void runWatcherScan();
       }, 600);
+    });
+
+    watcher.on("error", (err) => {
+      console.warn("Workspace watcher error:", folderPath, err);
+      watcherItem.stopped = true;
+      if (windowWatchers.get(windowId) === watcherItem) {
+        windowWatchers.delete(windowId);
+      }
     });
 
     watcherItem.watcher = watcher;
@@ -745,107 +786,6 @@ function findWindowWithWorkspace(folderPath) {
     }
   }
   return null;
-}
-
-function scanWorkspaceTree(rootDir) {
-  const entries = [];
-  const folderPathsSet = new Set();
-  const MAX_ENTRIES = 1000;
-
-  function recurse(currentDir, relativePath, depth = 0) {
-    if (entries.length >= MAX_ENTRIES || depth > 10) return;
-    let files;
-    try {
-      files = fs.readdirSync(currentDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const file of files) {
-      if (entries.length >= MAX_ENTRIES) break;
-      const name = file.name;
-      const lowerName = name.toLowerCase();
-      if (
-        name.startsWith(".") ||
-        name.startsWith("~$") ||
-        lowerName.endsWith(".tmp") ||
-        lowerName.endsWith(".swp") ||
-        lowerName.endsWith(".crdownload") ||
-        lowerName === "thumbs.db" ||
-        lowerName === "desktop.ini" ||
-        IGNORED_SCAN_FOLDERS.has(lowerName)
-      ) {
-        continue;
-      }
-
-      const fullPath = path.join(currentDir, name);
-      const relFilePath = relativePath ? `${relativePath}/${name}` : name;
-
-      if (typeof file.isSymbolicLink === "function" && file.isSymbolicLink()) {
-        continue;
-      }
-      if (!isPathInsideRoot(fullPath, rootDir)) {
-        continue;
-      }
-
-      if (file.isDirectory()) {
-        folderPathsSet.add(relFilePath);
-        recurse(fullPath, relFilePath, depth + 1);
-      } else if (file.isFile()) {
-        const ext = path.extname(name).toLowerCase();
-        let fileType;
-        let contentFormat = "plain";
-        let content = "";
-        let createdAt = Date.now();
-        let updatedAt = Date.now();
-        let size = 0;
-
-        try {
-          const stat = fs.statSync(fullPath);
-          size = stat.size || 0;
-          createdAt = stat.birthtimeMs || stat.ctimeMs || stat.mtimeMs || Date.now();
-          updatedAt = stat.mtimeMs || Date.now();
-        } catch {
-          // ignore stat errors
-        }
-
-        if (IMAGE_EXTS.has(ext)) {
-          fileType = "image";
-        } else if (TEXT_EXTS.has(ext) || ext === "") {
-          contentFormat = ext === ".md" || ext === ".markdown" || ext === "" ? "markdown" : ext === ".canvas" ? "canvas" : ext === ".html" || ext === ".htm" ? "html" : ext === ".css" ? "css" : (ext === ".js" || ext === ".mjs" || ext === ".cjs") ? "javascript" : "plain";
-          // Only read content for files <= 2MB to prevent renderer/main process blocking
-          if (size <= 2 * 1024 * 1024) {
-            try {
-              content = fs.readFileSync(fullPath, "utf8");
-            } catch {
-              content = "";
-            }
-          }
-        } else {
-          fileType = "binary";
-        }
-
-        entries.push({
-          fileName: name,
-          folderPath: relativePath,
-          relativePath: relFilePath,
-          fullPath,
-          content,
-          contentFormat,
-          fileType,
-          fileSize: size,
-          createdAt,
-          updatedAt,
-        });
-      }
-    }
-  }
-
-  recurse(rootDir, "", 0);
-  return {
-    entries,
-    folderPaths: Array.from(folderPathsSet).sort((a, b) => a.localeCompare(b)),
-  };
 }
 
 function getAppIconPath() {
@@ -2060,7 +2000,7 @@ function setupIpcHandlers() {
         const port = server.address().port;
         const redirectUri = `http://127.0.0.1:${port}`;
         const scope = encodeURIComponent(
-          "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
+          "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
         );
         const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
           clientId
@@ -2068,7 +2008,7 @@ function setupIpcHandlers() {
           redirectUri
         )}&response_type=code&scope=${scope}&code_challenge=${codeChallenge}&code_challenge_method=S256&state=${encodeURIComponent(
           oauthState
-        )}&prompt=select_account&access_type=offline`;
+        )}&prompt=select_account%20consent&access_type=offline`;
 
         void shell.openExternal(authUrl);
 
@@ -2445,7 +2385,12 @@ function setupIpcHandlers() {
 
       const req = client.request(
         targetUrl,
-        { method, headers, timeout: timeoutMs },
+        {
+          method,
+          headers,
+          timeout: timeoutMs,
+          ...(targetUrl.hostname === "localhost" ? { family: 4 } : {}),
+        },
         (res) => {
           const status = res.statusCode || 0;
           // Refuse redirects to prevent SSRF redirect chains
@@ -3578,9 +3523,14 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle("read-workspace-tree", (event, folderPath) => {
+  ipcMain.handle("read-workspace-tree", async (event, folderPath) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!folderPath || typeof folderPath !== "string" || !isAllowedWorkspaceRoot(folderPath) || !fs.existsSync(folderPath)) {
+    if (!folderPath || typeof folderPath !== "string" || !isAllowedWorkspaceRoot(folderPath)) {
+      return { entries: [], folderPaths: [] };
+    }
+    try {
+      await fs.promises.access(folderPath);
+    } catch {
       return { entries: [], folderPaths: [] };
     }
     ensureDefaultWorkspaceFolders(folderPath);
@@ -3588,7 +3538,7 @@ function setupIpcHandlers() {
       windowWorkspaceMap.set(win.id, folderPath);
       startWorkspaceWatcher(folderPath, win);
     }
-    return scanWorkspaceTree(folderPath);
+    return await scanWorkspaceTree(folderPath);
   });
 
   ipcMain.handle("read-file-content", async (event, fullPath) => {
@@ -4301,6 +4251,9 @@ function setupIpcHandlers() {
   });
 
   ipcMain.handle("configure-global-fix-language", async (_event, config) => {
+    if (config && (config.language === "th" || config.language === "en")) {
+      currentAppLanguage = config.language;
+    }
     if (!systemFixLanguageManager) return defaultFixLanguageStatus();
     return await systemFixLanguageManager.configure(config);
   });
@@ -4819,7 +4772,9 @@ let systemFixLanguageManager = null;
 app.whenReady().then(() => {
   if (process.platform === "win32" && typeof app.setAppUserModelId === "function") {
     try {
-      app.setAppUserModelId("com.luno.note");
+      // Use a distinct AppUserModelId in dev mode so Windows Taskbar displays the live
+      // `electron/icon.ico` instead of borrowing the icon from an older installed shortcut.
+      app.setAppUserModelId(app.isPackaged ? "com.luno.note" : "com.luno.note.dev");
     } catch {
       /* ignore app user model id errors */
     }
@@ -5006,7 +4961,7 @@ app.whenReady().then(() => {
     try {
       app.setAboutPanelOptions({
         applicationName: "Luno Note",
-        applicationVersion: app.getVersion ? app.getVersion() : "1.6.2",
+        applicationVersion: app.getVersion ? app.getVersion() : "1.6.3",
         copyright: "Copyright © 2026 phanuwatla",
         authors: ["phanuwatla"],
         website: "https://github.com/phanuwatla",
@@ -5176,6 +5131,81 @@ app.whenReady().then(() => {
 
     if (contents.getType() === "webview") {
       systemFixLanguageManager?.attachWebViewShortcut(contents);
+
+      contents.on("context-menu", (_ctxEvent, params) => {
+        try {
+          if (!params || !params.isEditable) return;
+          const labels = WEBVIEW_TEXT_MENU_LABELS[currentAppLanguage] || WEBVIEW_TEXT_MENU_LABELS.en;
+          const editFlags = params.editFlags || {};
+          const template = [];
+
+          if (params.misspelledWord && Array.isArray(params.dictionarySuggestions) && params.dictionarySuggestions.length > 0) {
+            for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+              template.push({
+                label: suggestion,
+                click: () => {
+                  if (!contents.isDestroyed()) {
+                    contents.replaceMisspelling(suggestion);
+                  }
+                },
+              });
+            }
+            template.push({
+              label: labels.addToDictionary,
+              click: () => {
+                if (!contents.isDestroyed()) {
+                  contents.session.addWordToSpellCheckerDictionary(params.misspelledWord);
+                }
+              },
+            });
+            template.push({ type: "separator" });
+          }
+
+          template.push(
+            {
+              label: labels.cut,
+              accelerator: "CmdOrCtrl+X",
+              enabled: Boolean(editFlags.canCut),
+              click: () => {
+                if (!contents.isDestroyed()) contents.cut();
+              },
+            },
+            {
+              label: labels.copy,
+              accelerator: "CmdOrCtrl+C",
+              enabled: Boolean(editFlags.canCopy),
+              click: () => {
+                if (!contents.isDestroyed()) contents.copy();
+              },
+            },
+            {
+              label: labels.paste,
+              accelerator: "CmdOrCtrl+V",
+              enabled: Boolean(editFlags.canPaste),
+              click: () => {
+                if (!contents.isDestroyed()) contents.paste();
+              },
+            },
+            { type: "separator" },
+            {
+              label: labels.selectAll,
+              accelerator: "CmdOrCtrl+A",
+              enabled: Boolean(editFlags.canSelectAll),
+              click: () => {
+                if (!contents.isDestroyed()) contents.selectAll();
+              },
+            }
+          );
+
+          const menu = Menu.buildFromTemplate(template);
+          const hostWin =
+            (contents.hostWebContents && BrowserWindow.fromWebContents(contents.hostWebContents)) ||
+            BrowserWindow.getFocusedWindow();
+          menu.popup({ window: hostWin || undefined });
+        } catch {
+          /* ignore webview context menu errors */
+        }
+      });
 
       contents.on("will-navigate", (event, targetUrl) => {
         try {

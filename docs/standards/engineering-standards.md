@@ -21,7 +21,7 @@
 
 ---
 
-## Master Rulebook (22 Standards)
+## Master Rulebook (23 Standards)
 
 ### 1. `LN-UI-01` — Existing UI as Reference & Visual Identity Preservation
 - **Rule Name**: Existing UI as Reference & Design Consistency
@@ -459,3 +459,21 @@
 - **Incorrect Example**: Scanning and regex-parsing every note's full content synchronously inside a React render or on every `onChange` keystroke.
 - **Allowed Exceptions**: Explicit user-triggered one-shot operations (e.g., workspace export or manual full-vault search) with async/progress handling.
 - **Enforcement Scope**: `src/hooks/**`, `src/lib/**`, `src/components/Sidebar.tsx`, `src/components/Search*`, `src/pages/Index.tsx`.
+
+---
+
+### 23. `LN-AI-01` — Continuous Luno AI Feature, Setting & Security Parity
+- **Rule Name**: Continuous Luno AI Feature, Setting & Security Parity
+- **Purpose**: Ensure Luno AI stays continuously up to date with every new user-facing feature, `AppSettings` option, visual theme/tone, system view, and tool added to Luno Note — while enforcing strict security boundaries so secrets and PIN-locked note contents can never leak.
+- **Requirements**:
+  - **Exhaustive `AppSettings` Classification**: Whenever a new field is added to `AppSettings` / `DEFAULT_SETTINGS` in `src/hooks/useAppSettings.ts`, it MUST be explicitly classified in **exactly one** of `SAFE_TIER0_SETTING_KEYS`, `SENSITIVE_TIER1_SETTING_KEYS`, or `FORBIDDEN_SETTING_KEYS` in `src/lib/lunoAiActions.ts`, with input normalization/validation (e.g., `normalizeAppearanceStyleToneValue()` for `appearanceStyleTone`).
+  - **Single-Source-of-Truth Catalogs**: Derive Luno AI's option catalogs in `getAvailableAppOptionsCatalog()` (`src/lib/lunoAiContext.ts`) dynamically from canonical app constants (`APP_THEMES`, `APPEARANCE_STYLE_OPTIONS`, `VALID_APPEARANCE_STYLE_TONES`, `FONT_OPTIONS`, `ICON_PACK_OPTIONS`, `TOOLBAR_PRESETS`, `NOTE_TEMPLATE_METADATA`, `SYSTEM_TAB_IDS`) instead of hand-copied static lists.
+  - **Live Snapshot & Prompt Parity**: Reflect new user-visible preferences (e.g., `appearanceStyleTone`, `supportsAppearanceStyleTone`, custom text colors, wallpaper options) inside `LunoAiLiveContextSnapshot` and both `"full"` (Gemini) and `"compact"` (Ollama) formatters in `src/lib/lunoAiContext.ts`.
+  - **Tool, Bridge & Knowledge Sync**: Update Gemini tool declarations and Ollama action instructions in `src/lib/lunoAiActions.ts`, wire runtime execution and undo support in `src/hooks/useLunoAiBridge.tsx`, and document new features/navigation paths/keywords in `src/lib/lunoKnowledge.ts`.
+  - **Strict Privacy & Secret Isolation**: Never expose `geminiApiKey`, `googleDriveClientId`, `ollamaBaseUrl`, `aiMemoryNotes` (in workspace/Drive sync), OAuth tokens, file paths outside the workspace, or PIN-locked note contents to Luno AI context, logs, or external sync.
+  - **Automated Guard**: Maintain the `LN-AI-01` parity test suite in `src/lib/securityAndIntegrity.test.ts` verifying exhaustive `DEFAULT_SETTINGS` classification, dynamic catalog parity, and system tab reachability.
+- **Rationale**: Without an enforced parity contract and automated test guard, newly added app features (such as Theme Color Tone / `appearanceStyleTone`) silently drift from Luno AI's live context, action schema, and product knowledge.
+- **Correct Example**: Adding `appearanceStyleTone` to `DEFAULT_SETTINGS`, exporting `VALID_APPEARANCE_STYLE_TONES`, classifying `"appearanceStyleTone"` in `SAFE_TIER0_SETTING_KEYS`, exposing it in `LunoAiLiveContextSnapshot` + `getAvailableAppOptionsCatalog()`, updating `lunoKnowledge.ts`, and verifying via `securityAndIntegrity.test.ts`.
+- **Incorrect Example**: Adding a new setting key to `DEFAULT_SETTINGS` or a new theme/system tab without classifying it in `lunoAiActions.ts` or updating `lunoAiContext.ts` / `lunoKnowledge.ts`.
+- **Allowed Exceptions**: Internal ephemeral React/UI state that is not part of `AppSettings` or user-facing navigation.
+- **Enforcement Scope**: `src/hooks/useAppSettings.ts`, `src/lib/lunoAiContext.ts`, `src/lib/lunoAiActions.ts`, `src/lib/lunoKnowledge.ts`, `src/hooks/useLunoAiBridge.tsx`, `src/components/LunoAiView.tsx`, and `src/lib/securityAndIntegrity.test.ts`.

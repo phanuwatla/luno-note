@@ -3,6 +3,7 @@ import {
   isModelExhausted,
   markModelExhausted,
   clearExhaustedModels,
+  clearTransientBusyModels,
   fetchAvailableModels,
 } from "@/lib/geminiApi";
 
@@ -10,6 +11,7 @@ describe("geminiApi quota tracking and model selection", () => {
   let mockStorage: Record<string, string> = {};
 
   beforeEach(() => {
+    clearTransientBusyModels();
     mockStorage = {};
     const storageMock = {
       getItem: (key: string) => mockStorage[key] || null,
@@ -110,6 +112,31 @@ describe("geminiApi quota tracking and model selection", () => {
     // Decodes entity-escaped spans
     const escapedSpan = '&lt;span style="color: red"&gt;ข้อความ&lt;/span&gt;';
     expect(cleanAiOutputText(escapedSpan)).toBe('<span style="color: red">ข้อความ</span>');
+  });
+
+  it("buildAiActionPrompt and cleanAiOutputText adapt output formatting for plain text (.txt) files", async () => {
+    const { buildAiActionPrompt, cleanAiOutputText } = await import("@/lib/geminiApi");
+
+    const mdPrompt = buildAiActionPrompt("translate", "- [ ] Task 1", "markdown");
+    expect(mdPrompt).toContain("Markdown");
+    expect(mdPrompt).toContain("- [ ]");
+
+    const plainPrompt = buildAiActionPrompt("translate", "Overview\n--------\n- Prep Time: 15 mins", "plain");
+    expect(plainPrompt).toContain("plain text (.txt)");
+    expect(plainPrompt).toContain("PURE PLAIN TEXT");
+    expect(plainPrompt).toContain("Do not add Markdown or HTML formatting");
+
+    // Plain-text cleaning must NOT convert [ ]/[x] into Markdown checklists or decode HTML tags
+    const plainChecklistLike = "[x] Done item\n[ ] Pending item\n&lt;span style=\"color: red\"&gt;literal&lt;/span&gt;";
+    expect(cleanAiOutputText(plainChecklistLike, "plain")).toBe(plainChecklistLike);
+
+    // Strips wrapping ```txt fences
+    const fencedPlain = "```txt\nOverview\n--------\n- Prep Time: 15 mins\n```";
+    expect(cleanAiOutputText(fencedPlain, "plain")).toBe("Overview\n--------\n- Prep Time: 15 mins");
+
+    // Does not truncate multi-line plain text that contains a quoted phrase
+    const multiLineWithQuote = 'Title\nNotes about "Truffle Cream"\nDone';
+    expect(cleanAiOutputText(multiLineWithQuote, "plain")).toBe(multiLineWithQuote);
   });
 
   it("generates image via Gemini native generateContent using x-goog-api-key header", async () => {
@@ -506,5 +533,721 @@ describe("geminiApi quota tracking and model selection", () => {
       { id: "gemini-2.0-flash-lite", name: "Gemini 2.0 Flash Lite", isExhausted: false, isSupported: true },
     ]);
     expect(picked).toBe("gemini-2.0-flash");
+  });
+
+  it("prefers fast Flash models in Auto mode while honoring explicit Pro model selection", async () => {
+    const { getAutoModelCandidates, resolvePreferredGeminiModels, saveStoredSupportedModels } = await import(
+      "@/lib/geminiApi"
+    );
+
+    saveStoredSupportedModels([
+      "gemini-2.5-pro",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
+    ]);
+
+    const smartAuto = getAutoModelCandidates("smart");
+    expect(smartAuto[0]).toBe("gemini-2.5-flash");
+
+    const explicitPro = resolvePreferredGeminiModels("gemini-2.5-pro", "smart");
+    expect(explicitPro[0]).toBe("gemini-2.5-pro");
+  });
+
+  it("applies adaptive thinkingBudget for Gemini 2.5 models and omits thinkingConfig for 2.0 models", async () => {
+    const { buildGeminiGenerationConfig } = await import("@/lib/geminiApi");
+
+    // Simple prompt on 2.5-flash -> instant (0 thinking budget)
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-2.5-flash",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "adaptive_chat",
+        promptHint: { promptText: "สวัสดีครับ เปลี่ยนเป็นโหมดมืดหน่อย" },
+      })
+    ).toEqual({
+      temperature: 0.3,
+      thinkingConfig: { thinkingBudget: 0 },
+    });
+
+    // Complex analytical prompt on 2.5-flash -> bounded light reasoning (1024)
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-2.5-flash",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "adaptive_chat",
+        promptHint: { promptText: "ช่วยวิเคราะห์ละเอียดและเปรียบเทียบข้อดีข้อเสียของสถาปัตยกรรมนี้" },
+      })
+    ).toEqual({
+      temperature: 0.3,
+      thinkingConfig: { thinkingBudget: 1024 },
+    });
+
+    // Pro models require >= 128 budget
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-2.5-pro",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "instant",
+      })
+    ).toEqual({
+      temperature: 0.3,
+      thinkingConfig: { thinkingBudget: 128 },
+    });
+
+    // Gemini 3 uses thinkingLevel (never thinkingBudget)
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-3-flash-preview",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "adaptive_chat",
+        promptHint: { promptText: "สวัสดี" },
+      })
+    ).toEqual({
+      temperature: 0.3,
+      thinkingConfig: { thinkingLevel: "minimal" },
+    });
+
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-3-pro",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "instant",
+      })
+    ).toEqual({
+      temperature: 0.3,
+      thinkingConfig: { thinkingLevel: "low" },
+    });
+
+    // Gemini 2.0 does not support thinkingConfig
+    expect(
+      buildGeminiGenerationConfig({
+        model: "gemini-2.0-flash",
+        baseConfig: { temperature: 0.3 },
+        thinkingMode: "instant",
+      })
+    ).toEqual({
+      temperature: 0.3,
+    });
+  });
+
+  it("extracts array error payloads on SSE endpoints and adapts thinkingConfig on the same model without cascading", async () => {
+    const { extractGeminiErrorMessage, runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    expect(
+      extractGeminiErrorMessage([{ error: { code: 400, message: "thinkingBudget not supported, use thinkingLevel" } }], "fallback")
+    ).toBe("thinkingBudget not supported, use thinkingLevel");
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const calledUrls: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      calledUrls.push(String(url));
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      capturedBodies.push(parsed);
+      if (capturedBodies.length === 1) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          json: async () => [{ error: { code: 400, message: "thinkingBudget is not supported; use thinkingLevel" } }],
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "Adapted cleanly!" }] } }],
+        }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hi",
+        undefined,
+        "fast",
+        "en",
+        "gemini-flash-latest",
+        undefined,
+        undefined,
+        () => {}
+      );
+
+      // Should retry on the EXACT SAME model (gemini-flash-latest) with thinkingLevel, not cascade to other models
+      expect(calledUrls).toHaveLength(2);
+      expect(calledUrls[0]).toContain("gemini-flash-latest:streamGenerateContent?alt=sse");
+      expect(calledUrls[1]).toContain("gemini-flash-latest:streamGenerateContent?alt=sse");
+      expect((capturedBodies[1].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+        thinkingLevel: "minimal",
+      });
+      expect(res.result).toBe("Adapted cleanly!");
+      expect(res.modelUsed).toBe("gemini-flash-latest");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("streams Gemini SSE chunks incrementally, hides thought parts, and skips redundant round 2 on direct action calls with text", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"hidden chain","thought":true}]}}]}\n\n'
+          )
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"เรียบร้อยครับ "}]}}]}\n\n'
+          )
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"เปลี่ยนเป็นโหมดมืดแล้ว"},{"functionCall":{"name":"update_app_settings","args":{"updates":{"colorScheme":"dark"}}}}]}}]}\n\n'
+          )
+        );
+        controller.close();
+      },
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(String(url)).toContain(":streamGenerateContent?alt=sse");
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: sseStream,
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const streamed: string[] = [];
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "เปลี่ยนเป็นโหมดมืด",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: true },
+        (visible) => streamed.push(visible)
+      );
+
+      // Single round-trip! No redundant Round 2 because text + direct control tool already arrived
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(streamed).toEqual(["เรียบร้อยครับ", "เรียบร้อยครับ เปลี่ยนเป็นโหมดมืดแล้ว"]);
+      expect(res.result).toBe("เรียบร้อยครับ เปลี่ยนเป็นโหมดมืดแล้ว");
+      expect(res.proposedActions).toEqual([
+        { type: "update_app_settings", payload: { updates: { colorScheme: "dark" } } },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("emits real-time status events across analysis, tool execution, and reply drafting", async () => {
+    const { runGeminiChatHistory, mapAiStatusEventToTranslation } = await import("@/lib/geminiApi");
+
+    expect(mapAiStatusEventToTranslation({ stage: "tool", toolName: "update_app_settings" })).toEqual({
+      key: "lunoAi.statusToolUpdateSettings",
+      isToolStep: true,
+    });
+    expect(mapAiStatusEventToTranslation({ stage: "tool", toolName: "search_workspace_notes" })).toEqual({
+      key: "lunoAi.statusToolSearchNotes",
+      isToolStep: true,
+    });
+
+    let callNum = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        callNum += 1;
+        if (callNum === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [
+                      {
+                        functionCall: {
+                          name: "update_app_settings",
+                          args: { updates: { colorScheme: "dark" } },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { role: "model", parts: [{ text: "Switched to dark mode." }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const stages: string[] = [];
+      await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Switch to dark mode",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: true },
+        undefined,
+        (evt) => stages.push(evt.stage === "tool" ? `tool:${evt.toolName}` : evt.stage)
+      );
+
+      expect(stages).toEqual([
+        "analyzing_request",
+        "tool:update_app_settings",
+        "writing_reply",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("suppresses speculative Round-0 preamble text before a lookup/browser tool call so UI never flashes and restarts", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    const encoder = new TextEncoder();
+    let fetchRound = 0;
+    const fetchMock = vi.fn(async () => {
+      fetchRound += 1;
+      if (fetchRound === 1) {
+        const sseRound1 = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"เดี๋ยวผมตรวจสอบโน้ตทั้งหมดให้สักครู่นะครับ"}]}}]}\n\n'
+              )
+            );
+            controller.enqueue(
+              encoder.encode(
+                'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"extract_pending_tasks","args":{}}}]}}]}\n\n'
+              )
+            );
+            controller.close();
+          },
+        });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "text/event-stream" }),
+          body: sseRound1,
+        };
+      }
+      const sseRound2 = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"สรุปงานที่ค้างทั้งหมด: "}]}}]}\n\n'
+            )
+          );
+          controller.enqueue(
+            encoder.encode(
+              'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"มี 1 รายการครับ"}]}}]}\n\n'
+            )
+          );
+          controller.close();
+        },
+      });
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: sseRound2,
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const streamed: string[] = [];
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "สรุปงานที่ค้างทั้งหมด",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        {
+          actionsEnabled: true,
+          agentMode: true,
+          extractPendingTasks: () => ({
+            totalPending: 1,
+            totalCompleted: 0,
+            scannedNotesCount: 1,
+            byNote: [
+              {
+                noteId: "n1",
+                fileName: "tasks.md",
+                folderPath: "",
+                pendingTasks: ["ส่งรายงาน"],
+                completedCount: 0,
+              },
+            ],
+          }),
+        },
+        (visible) => streamed.push(visible)
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // Throwaway Round-0 preamble must NEVER reach onToken
+      expect(streamed.some((chunk) => chunk.includes("สักครู่"))).toBe(false);
+      expect(streamed[streamed.length - 1]).toBe("สรุปงานที่ค้างทั้งหมด: มี 1 รายการครับ");
+      expect(res.result).toBe("สรุปงานที่ค้างทั้งหมด: มี 1 รายการครับ");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("passes agentMode flag to openBrowserSearchOrUrl so Normal mode jumps directly while Agent mode runs step-by-step", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    const observedAgentModes: boolean[] = [];
+    for (const isAgent of [false, true]) {
+      let round = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          round += 1;
+          if (round === 1) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                candidates: [
+                  {
+                    content: {
+                      role: "model",
+                      parts: [
+                        {
+                          functionCall: {
+                            name: "browser_open_and_search",
+                            args: { url: "https://www.youtube.com", query: "นาฬิกาทราย" },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [{ content: { role: "model", parts: [{ text: "Done" }] } }],
+            }),
+          };
+        })
+      );
+
+      try {
+        await runGeminiChatHistory(
+          "test-key",
+          [],
+          "เปิดยูทูปค้นหานาฬิกาทราย",
+          undefined,
+          "smart",
+          "th",
+          "gemini-2.5-flash",
+          undefined,
+          {
+            actionsEnabled: true,
+            agentMode: isAgent,
+            openBrowserSearchOrUrl: async (p) => {
+              observedAgentModes.push(Boolean(p.agentMode));
+              return { ok: true, url: "https://www.youtube.com/results?search_query=test", openedInSplit: true };
+            },
+          }
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+
+    expect(observedAgentModes).toEqual([false, true]);
+  });
+
+  it("downgrades thinkingLevel from minimal to low on HTTP 400 instead of dropping thinkingConfig into slow server default", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        capturedBodies.push(parsed);
+        if (capturedBodies.length === 1) {
+          return {
+            ok: false,
+            status: 400,
+            statusText: "Bad Request",
+            json: async () => [{ error: { code: 400, message: "thinkingLevel minimal is not supported" } }],
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Fast low-thinking reply!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "gemini-4-hydrogen-test",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+      expect(capturedBodies).toHaveLength(2);
+      expect((capturedBodies[0].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+        thinkingLevel: "minimal",
+      });
+      expect((capturedBodies[1].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+        thinkingLevel: "low",
+      });
+      expect(res.result).toBe("Fast low-thinking reply!");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("places overloaded 503/504 models on temporary cooldown so the next request skips straight to a healthy model", async () => {
+    const { runGeminiChatHistory, clearTransientBusyModels } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calledUrls.push(String(url));
+        if (String(url).includes("gemini-2.5-pro")) {
+          return {
+            ok: false,
+            status: 503,
+            statusText: "Service Unavailable",
+            json: async () => ({ error: { code: 503, message: "Model overloaded" } }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Quick reply!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      // Turn 1: gemini-2.5-pro returns 503 -> switches to fallback flash and caches cooldown
+      const res1 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-pro",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res1.result).toBe("Quick reply!");
+      expect(calledUrls.some((u) => u.includes("gemini-2.5-pro"))).toBe(true);
+
+      // Turn 2: must skip gemini-2.5-pro immediately without wasting another 503 round-trip
+      calledUrls.length = 0;
+      const res2 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello again",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-pro",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res2.result).toBe("Quick reply!");
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).not.toContain("gemini-2.5-pro");
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("skips models returning HTTP 400 'Developer instruction is not enabled for this model' and falls back cleanly in Auto mode", async () => {
+    const { runGeminiChatHistory, saveStoredSupportedModels } = await import("@/lib/geminiApi");
+    saveStoredSupportedModels(["gemini-4-special-flash", "gemini-2.5-flash"]);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calledUrls.push(String(url));
+        if (String(url).includes("gemini-4-special-flash")) {
+          return {
+            ok: false,
+            status: 400,
+            statusText: "Bad Request",
+            json: async () => ({
+              error: { code: 400, message: "Developer instruction is not enabled for this model" },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Fallback model worked!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res.result).toBe("Fallback model worked!");
+      expect(res.modelUsed).toBe("gemini-2.5-flash");
+      expect(calledUrls[0]).toContain("gemini-4-special-flash");
+      expect(calledUrls[1]).toContain("gemini-2.5-flash");
+
+      // Next request in Auto mode must not touch the incompatible model again
+      calledUrls.length = 0;
+      const res2 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดีอีกครั้ง",
+        undefined,
+        "smart",
+        "th",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res2.result).toBe("Fallback model worked!");
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).toContain("gemini-2.5-flash");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("pins the fast healthy Auto failover model for subsequent turns so congested primary models are skipped", async () => {
+    const { runGeminiChatHistory, saveStoredSupportedModels, clearTransientBusyModels } = await import(
+      "@/lib/geminiApi"
+    );
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-3.6-flash", "gemini-2.5-flash"]);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calledUrls.push(String(url));
+        if (String(url).includes("gemini-3.6-flash")) {
+          return {
+            ok: false,
+            status: 503,
+            statusText: "Service Unavailable",
+            json: async () => ({ error: { code: 503, message: "Model busy" } }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Fast sticky reply!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res1 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res1.modelUsed).toBe("gemini-2.5-flash");
+
+      // Subsequent turn starts immediately on the pinned fast model in 1 fetch call
+      calledUrls.length = 0;
+      const res2 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Second turn",
+        undefined,
+        "smart",
+        "en",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(res2.modelUsed).toBe("gemini-2.5-flash");
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).toContain("gemini-2.5-flash");
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+    }
   });
 });

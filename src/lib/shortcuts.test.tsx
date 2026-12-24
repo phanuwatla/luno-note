@@ -1,4 +1,6 @@
 import React from "react";
+import fs from "fs";
+import path from "path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent } from "@testing-library/react";
 import { createRequire } from "module";
@@ -403,5 +405,31 @@ describe("Shortcuts Customization UI & Settings Search", () => {
     const matches = searchSettingsCatalog(catalog, "alt+q");
     expect(matches.orderedMatches.some((m) => m.item.id === "shortcut-settings.kbFixLang")).toBe(true);
     expect(matches.orderedMatches.some((m) => m.item.id === "editor-global-fix-language-shortcut")).toBe(true);
+  });
+
+  it("uses app interface font rather than monospace on shortcut buttons, kbd badges, and base kbd CSS", () => {
+    const { container, getByTestId } = render(
+      <AppSettingsProvider>
+        <ShortcutsSection editable />
+      </AppSettingsProvider>
+    );
+
+    const recorder = getByTestId("shortcut-recorder-newNote");
+    expect(recorder.className).toContain("font-sans");
+    expect(recorder.className).not.toContain("font-mono");
+
+    const kbdElements = Array.from(container.querySelectorAll("kbd"));
+    expect(kbdElements.length).toBeGreaterThan(0);
+    for (const kbd of kbdElements) {
+      expect(kbd.className).toContain("font-sans");
+      expect(kbd.className).not.toContain("font-mono");
+      expect(kbd.className).not.toContain("bg-muted");
+      expect(kbd.className).not.toContain("rounded-");
+      expect(kbd.className).not.toContain("border");
+      expect(kbd.className).not.toContain("px-");
+    }
+
+    const cssContent = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    expect(cssContent).toMatch(/kbd\s*\{\s*font-family:\s*"Twemoji Country Flags",\s*var\(--app-font-family\);/);
   });
 });

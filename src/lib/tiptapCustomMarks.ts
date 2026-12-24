@@ -536,6 +536,85 @@ export const TextColor = Mark.create({
   },
 });
 
+const CSS_FONT_SIZE_RE = /^(\d+(?:\.\d+)?)\s*(px|pt|rem|em|%)$/i;
+const INVALID_CSS_KEYWORD_RE = /^(?:inherit|initial|unset|revert|revert-layer|normal|auto)$/i;
+const CSS_FUNCTION_RE = /\b(?:var|env|calc|clamp|min|max)\s*\(/i;
+
+/**
+ * Validates and normalizes an inline CSS font-family value.
+ * Rejects CSS custom properties (`var(--...)`), CSS functions, and inheritance keywords
+ * commonly pasted from external web pages.
+ */
+export function normalizeFontFamily(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const cleaned = raw.replace(/\s*!important\s*$/i, "").replace(/"/g, "'").trim();
+  if (!cleaned) return null;
+  if (INVALID_CSS_KEYWORD_RE.test(cleaned) || CSS_FUNCTION_RE.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+/**
+ * Validates and normalizes an inline CSS font-size value.
+ * Rejects undefined CSS variables (`var(--...)`), CSS functions (`calc(...)`, `clamp(...)`),
+ * and inheritance/keyword values commonly pasted from external web pages.
+ */
+export function normalizeFontSize(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const cleaned = raw.replace(/\s*!important\s*$/i, "").trim();
+  if (!cleaned) return null;
+  const match = cleaned.match(CSS_FONT_SIZE_RE);
+  if (!match) return null;
+  const numeric = Number.parseFloat(match[1]);
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  const unit = match[2].toLowerCase();
+  return `${match[1]}${unit}`;
+}
+
+/**
+ * Formats a CSS font-size mark value into a compact numeric label for the toolbar trigger
+ * and a canonical `Npx` string for preset matching, falling back safely to `baseSizePx`.
+ */
+export function formatFontSizeForDisplay(
+  raw: string | null | undefined,
+  baseSizePx: number
+): { display: string; currentPx: string } {
+  const safeBase = Number.isFinite(baseSizePx) && baseSizePx > 0 ? Math.round(baseSizePx) : 15;
+  const normalized = normalizeFontSize(raw);
+  if (!normalized) {
+    return { display: String(safeBase), currentPx: `${safeBase}px` };
+  }
+  const match = normalized.match(CSS_FONT_SIZE_RE);
+  if (!match) {
+    return { display: String(safeBase), currentPx: `${safeBase}px` };
+  }
+  const value = Number.parseFloat(match[1]);
+  const unit = match[2].toLowerCase();
+  let pxValue: number;
+  switch (unit) {
+    case "px":
+      pxValue = value;
+      break;
+    case "pt":
+      pxValue = value * (4 / 3);
+      break;
+    case "rem":
+      pxValue = value * 16;
+      break;
+    case "em":
+      pxValue = value * safeBase;
+      break;
+    case "%":
+      pxValue = (value / 100) * safeBase;
+      break;
+    default:
+      pxValue = safeBase;
+  }
+  const rounded = Math.max(1, Math.round(pxValue));
+  return { display: String(rounded), currentPx: `${rounded}px` };
+}
+
 export const FontFamily = Mark.create({
   name: "fontFamily",
 
@@ -549,13 +628,11 @@ export const FontFamily = Mark.create({
     return {
       fontFamily: {
         default: null,
-        parseHTML: (element) => {
-          const val = element.style?.fontFamily || element.getAttribute("data-font-family");
-          return val ? val.replace(/"/g, "'") : null;
-        },
+        parseHTML: (element) =>
+          normalizeFontFamily(element.style?.fontFamily || element.getAttribute("data-font-family")),
         renderHTML: (attributes) => {
-          if (!attributes.fontFamily) return {};
-          const cleanFont = String(attributes.fontFamily).replace(/"/g, "'");
+          const cleanFont = normalizeFontFamily(attributes.fontFamily);
+          if (!cleanFont) return {};
           return {
             style: `font-family: ${cleanFont}`,
             "data-font-family": cleanFont,
@@ -569,14 +646,19 @@ export const FontFamily = Mark.create({
     return [
       {
         style: "font-family",
-        getAttrs: (value) => (typeof value === "string" && value ? { fontFamily: value.replace(/"/g, "'") } : false),
+        getAttrs: (value) => {
+          const normalized = typeof value === "string" ? normalizeFontFamily(value) : null;
+          return normalized ? { fontFamily: normalized } : false;
+        },
       },
       {
         tag: "span[data-font-family]",
         getAttrs: (element) => {
           const el = element as HTMLElement;
-          const fontFamily = el.getAttribute("data-font-family") || el.style?.fontFamily;
-          return fontFamily ? { fontFamily: fontFamily.replace(/"/g, "'") } : false;
+          const normalized = normalizeFontFamily(
+            el.getAttribute("data-font-family") || el.style?.fontFamily
+          );
+          return normalized ? { fontFamily: normalized } : false;
         },
       },
     ];
@@ -590,8 +672,11 @@ export const FontFamily = Mark.create({
     return {
       setFontFamily:
         (fontFamily: string) =>
-        ({ commands }) =>
-          commands.setMark(this.name, { fontFamily }),
+        ({ commands }) => {
+          const normalized = normalizeFontFamily(fontFamily);
+          if (!normalized) return commands.unsetMark(this.name);
+          return commands.setMark(this.name, { fontFamily: normalized });
+        },
       unsetFontFamily:
         () =>
         ({ commands }) =>
@@ -613,12 +698,14 @@ export const FontSize = Mark.create({
     return {
       fontSize: {
         default: null,
-        parseHTML: (element) => element.style?.fontSize || element.getAttribute("data-font-size") || null,
+        parseHTML: (element) =>
+          normalizeFontSize(element.style?.fontSize || element.getAttribute("data-font-size")),
         renderHTML: (attributes) => {
-          if (!attributes.fontSize) return {};
+          const normalized = normalizeFontSize(attributes.fontSize);
+          if (!normalized) return {};
           return {
-            style: `font-size: ${attributes.fontSize}`,
-            "data-font-size": attributes.fontSize,
+            style: `font-size: ${normalized}`,
+            "data-font-size": normalized,
           };
         },
       },
@@ -629,14 +716,19 @@ export const FontSize = Mark.create({
     return [
       {
         style: "font-size",
-        getAttrs: (value) => (typeof value === "string" && value ? { fontSize: value } : false),
+        getAttrs: (value) => {
+          const normalized = typeof value === "string" ? normalizeFontSize(value) : null;
+          return normalized ? { fontSize: normalized } : false;
+        },
       },
       {
         tag: "span[data-font-size]",
         getAttrs: (element) => {
           const el = element as HTMLElement;
-          const fontSize = el.getAttribute("data-font-size") || el.style?.fontSize;
-          return fontSize ? { fontSize } : false;
+          const normalized = normalizeFontSize(
+            el.getAttribute("data-font-size") || el.style?.fontSize
+          );
+          return normalized ? { fontSize: normalized } : false;
         },
       },
     ];
@@ -650,8 +742,11 @@ export const FontSize = Mark.create({
     return {
       setFontSize:
         (fontSize: string) =>
-        ({ commands }) =>
-          commands.setMark(this.name, { fontSize }),
+        ({ commands }) => {
+          const normalized = normalizeFontSize(fontSize);
+          if (!normalized) return commands.unsetMark(this.name);
+          return commands.setMark(this.name, { fontSize: normalized });
+        },
       unsetFontSize:
         () =>
         ({ commands }) =>

@@ -4,7 +4,7 @@ import type { Note } from "@/hooks/useNotes";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getToolbarIcon, renderCustomIcon, type IconPackId } from "@/lib/iconPacks";
 import { getNoteDefaultIconKey } from "@/lib/fileIconUtils";
-import lunoLogo from "@/assets/luno-logo.png";
+import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 
 export interface NoteIconProps {
   note: Pick<Note, "id" | "fileName" | "folderPath" | "fileType" | "contentFormat" | "icon" | "iconColor" | "isLocked"> & {
@@ -28,7 +28,7 @@ const SYSTEM_ICON_KEYS: Record<string, string> = {
   trash: "trash",
   settings: "settings",
   help: "helpCircle",
-  "luno-ai": "sparkles",
+  "luno-ai": "ai",
   templates: "templates",
   relations: "relations",
   favorites: "star",
@@ -68,10 +68,9 @@ export function NoteIcon({
   const systemKind = getSystemTabKind(note);
   if (systemKind === "whats-new") {
     return (
-      <img
-        src={lunoLogo}
-        alt="Luno"
-        className={`${className} object-contain select-none shrink-0 luno-app-logo`}
+      <LunoLogoIcon
+        aria-label="Luno"
+        className={`${className} select-none shrink-0`}
       />
     );
   }

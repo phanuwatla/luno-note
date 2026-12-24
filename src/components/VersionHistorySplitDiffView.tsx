@@ -329,7 +329,7 @@ export default function VersionHistorySplitDiffView({
                   className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
                   aria-label={t("versionHistoryPanel.copyContent")}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.copyContent")}</TooltipContent>
@@ -406,7 +406,7 @@ export default function VersionHistorySplitDiffView({
             <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
               <div className="flex items-center justify-between px-4 py-2 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground shrink-0 select-none">
                 <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse shrink-0" />
                   <span className="text-foreground font-bold">
                     {t("versionHistoryPanel.liveCurrentVersion")}
                   </span>
@@ -481,7 +481,7 @@ export default function VersionHistorySplitDiffView({
             <div data-version-diff-pane="true" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
               <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border/40 text-xs font-semibold text-muted-foreground">
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
                   {t("versionHistoryPanel.liveCurrentVersion")}
                 </span>
                 <span>

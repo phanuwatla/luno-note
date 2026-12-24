@@ -33,12 +33,19 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type { Note } from "@/hooks/useNotes";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
+import type { WorkspaceSharedState } from "@/lib/workspaceSharedItems";
 import { NOTE_TEMPLATE_METADATA, getTemplateIcon, type NoteTemplateType } from "@/lib/templates";
-import { isVirtualTab } from "@/lib/systemTabs";
+import { isWorkspaceVisibleNote } from "@/lib/workspaceVisibility";
+import {
+  resolveVisibleRecentNotes,
+  type WorkspaceRecentFileEntry,
+} from "@/lib/workspaceRecentFiles";
 import { getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 
 interface HomeViewProps {
   notes: Note[];
+  recentFiles?: WorkspaceRecentFileEntry[];
   onOpenNote: (noteId: string) => void;
   onCreateWithTemplate?: (
     templateType: NoteTemplateType,
@@ -52,6 +59,8 @@ interface HomeViewProps {
   onViewAllNotes?: () => void;
   onViewAllFavorites?: () => void;
   onViewAllTemplates?: () => void;
+  sharedState?: WorkspaceSharedState;
+  rootFolderName?: string | null;
 }
 
 const DEFAULT_HOME_CARD_ITEMS = 6;
@@ -233,6 +242,7 @@ function useFitCardItemCount(
 
 export default function HomeView({
   notes,
+  recentFiles,
   onOpenNote,
   onCreateWithTemplate,
   onCreateBlankNote,
@@ -241,6 +251,8 @@ export default function HomeView({
   onViewAllNotes,
   onViewAllFavorites,
   onViewAllTemplates,
+  sharedState,
+  rootFolderName,
 }: HomeViewProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -316,19 +328,48 @@ export default function HomeView({
   const normalizedQuery = query.toLowerCase().trim();
   const isSearching = normalizedQuery.length > 0;
 
+  const visibleWorkspaceNotes = useMemo(() => {
+    if (rootFolderName === null) return [];
+    return notes.filter((n) => isWorkspaceVisibleNote(n));
+  }, [notes, rootFolderName]);
+
+  const resolvedRecentItems = useMemo(() => {
+    if (recentFiles !== undefined) {
+      return resolveVisibleRecentNotes(visibleWorkspaceNotes, recentFiles, { rootFolderName });
+    }
+    return [...visibleWorkspaceNotes]
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((note) => ({ note, openedAt: note.updatedAt || 0 }));
+  }, [visibleWorkspaceNotes, recentFiles, rootFolderName]);
+
+  const recentOpenedAtById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of resolvedRecentItems) {
+      map.set(item.note.id, item.openedAt);
+    }
+    return map;
+  }, [resolvedRecentItems]);
+
   const sortedRecentNotes = useMemo(
+    () => resolvedRecentItems.map((item) => item.note),
+    [resolvedRecentItems]
+  );
+
+  const searchableWorkspaceNotes = useMemo(
     () =>
-      notes
-        .filter((n) => !isVirtualTab(n))
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
-    [notes]
+      [...visibleWorkspaceNotes].sort((a, b) => {
+        const aRecent = recentOpenedAtById.get(a.id) || 0;
+        const bRecent = recentOpenedAtById.get(b.id) || 0;
+        if (aRecent !== bRecent) return bRecent - aRecent;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      }),
+    [visibleWorkspaceNotes, recentOpenedAtById]
   );
 
   const sortedFavoriteNotes = useMemo(
     () =>
-      notes
+      visibleWorkspaceNotes
         .filter((n) => {
-          if (isVirtualTab(n)) return false;
           if (n.isFavorite) return true;
           if (isMarkdownNote(n) && n.content) {
             const parsed = parseFrontmatterAndTags(n.content);
@@ -339,7 +380,7 @@ export default function HomeView({
           return false;
         })
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
-    [notes]
+    [visibleWorkspaceNotes]
   );
 
   const [recentListEl, setRecentListEl] = useState<HTMLDivElement | null>(null);
@@ -378,8 +419,8 @@ export default function HomeView({
       return sortedRecentNotes.slice(0, recentVisibleCount);
     }
 
-    return sortedRecentNotes.filter(matchesHomeQuery);
-  }, [sortedRecentNotes, isSearching, normalizedQuery, recentVisibleCount]);
+    return searchableWorkspaceNotes.filter(matchesHomeQuery);
+  }, [sortedRecentNotes, searchableWorkspaceNotes, isSearching, normalizedQuery, recentVisibleCount]);
 
   // Favorite notes (fitted to card height when browsing, full matches when searching)
   const favoriteNotes = useMemo(() => {
@@ -755,7 +796,7 @@ export default function HomeView({
         {/* 3. Two-Column Section (Recent Notes & Favorite Notes) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
           {/* Recent Notes Card */}
-          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card px-4 pt-4 pb-2.5 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-border/30 shrink-0">
               <h3 className="text-xs font-semibold text-foreground flex items-center gap-2">
                 {query ? (
@@ -788,8 +829,9 @@ export default function HomeView({
               >
                 {recentNotes.map((note) => {
                   const tags = getNoteTags(note).slice(0, 2);
+                  const displayTimestamp = recentOpenedAtById.get(note.id) ?? note.updatedAt ?? Date.now();
                   const formattedDate = formatRelativeDateTime(
-                    note.updatedAt || Date.now(),
+                    displayTimestamp,
                     settings.dateFormat,
                     settings.timeFormat,
                     settings.language
@@ -806,13 +848,20 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 px-2 py-1.5 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                         </span>
+                        <NoteSharedIndicator
+                          note={note}
+                          sharedState={sharedState}
+                          rootFolderName={rootFolderName}
+                          tooltipSide="top"
+                          className="h-3.5 w-3.5"
+                        />
                         {tags.map((tag) => (
                           <span
                             key={tag}
@@ -839,7 +888,7 @@ export default function HomeView({
           </div>
 
           {/* Favorite Notes Card (User requested change from Pinned to Favorite) */}
-          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card p-4 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+          <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card px-4 pt-4 pb-2.5 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-border/30 shrink-0">
               <h3 className="text-xs font-semibold text-foreground flex items-center gap-2">
                 {renderIcon("star", "h-3.5 w-3.5 text-amber-500 shrink-0")}
@@ -887,13 +936,20 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 p-2 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 px-2 py-1.5 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
                         </span>
+                        <NoteSharedIndicator
+                          note={note}
+                          sharedState={sharedState}
+                          rootFolderName={rootFolderName}
+                          tooltipSide="top"
+                          className="h-3.5 w-3.5"
+                        />
                         {tags.map((tag) => (
                           <span
                             key={tag}

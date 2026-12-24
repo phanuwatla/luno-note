@@ -4,7 +4,7 @@ import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";
 import { Folder, FolderPlus, FolderOpen, FolderSearch, Loader2, ArrowLeft, RefreshCw, AlertTriangle, ShieldAlert, Cloud, CloudOff, Link2, Unlink2, LayoutGrid, List, ExternalLink } from "lucide-react";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
-import lunoLogo from "@/assets/luno-logo.png";
+import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import { Button } from "./ui/button";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
@@ -282,7 +282,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
       <div className="w-full max-w-[512px] flex flex-col items-center gap-5 animate-in fade-in zoom-in-95 duration-200">
         {/* App Logo & Title Branding */}
         <div className="flex flex-col items-center text-center gap-2 mb-0.5">
-          <img src={lunoLogo} alt="Luno Logo" className="h-14 w-14 object-contain select-none drop-shadow-sm luno-app-logo" />
+          <LunoLogoIcon aria-label="Luno Logo" className="h-14 w-14 select-none drop-shadow-sm" />
           <h1 className="font-krona text-xl md:text-2xl font-semibold tracking-tight text-foreground">
             Luno
           </h1>

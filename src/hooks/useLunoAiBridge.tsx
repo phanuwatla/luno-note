@@ -22,6 +22,21 @@ import {
   type UnlockedNoteSearchHit,
 } from "@/lib/lunoAiContext";
 import {
+  extractActiveDocumentDeepContext,
+  extractFolderProjectContext,
+  extractPendingTasksAcrossWorkspace,
+  readUnlockedNotesExcerpts,
+  suggestWikilinksAndTagsForNote,
+  summarizeNoteVersionDiff,
+  type ActiveDocumentDeepContext,
+  type FolderProjectContext,
+  type NoteLinksAndTagsSuggestion,
+  type NoteVersionDiffSummary,
+  type PendingTasksSummary,
+  type UnlockedNoteExcerpt,
+} from "@/lib/lunoAiWorkspaceIntel";
+import {
+  isSecretLikeMemory,
   validateAndClassifyAiActions,
   validateSafeWebUrl,
   type LunoAiFloatingToolTarget,
@@ -29,6 +44,25 @@ import {
   type RawAiActionProposal,
   type ValidatedAiAction,
 } from "@/lib/lunoAiActions";
+import { agentCursorController } from "@/hooks/useAgentCursor";
+import { resolveAgentCursorTargetForAction } from "@/lib/lunoAgentRunner";
+import {
+  buildSafeBrowserSearchUrl,
+  buildSiteFallbackSearchUrl,
+  captureCompactPageResults,
+  clickBrowserElement,
+  navigateActiveBrowser,
+  readActiveBrowserPage,
+  resolveNamedSiteSearch,
+  scrollActiveBrowser,
+  typeInBrowserElement,
+  waitAndClickBrowserElement,
+  waitForActiveBrowserReady,
+  waitForActiveBrowserView,
+  type BrowserActionResult,
+  type BrowserPageSnapshot,
+} from "@/lib/lunoBrowserBridge";
+import { getActiveAppLanguage, translate } from "@/translation/translate";
 import type { SettingsCategory } from "@/types/settingsCategory";
 
 export interface LunoAiBridgeHandlers {
@@ -41,12 +75,14 @@ export interface LunoAiBridgeHandlers {
   getTrashCount: () => number;
   getIsGoogleDriveConnected: () => boolean;
   openTab: (tabId: string) => void;
+  setSplitTabId: (tabId: string | null) => void;
   openSettings: (category?: SettingsCategory) => void;
-  openWebTab: (url: string) => void;
+  openWebTab: (url: string, options?: { openInSplit?: boolean }) => void;
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   createNote: (fileName: string, content: string, folderPath?: string) => Promise<void> | void;
   createFolder: (parentFolderPath: string, folderName: string) => Promise<void> | void;
   appendToNote: (note: Note, content: string) => Promise<void> | void;
+  updateNoteContent?: (note: Note, newContent: string) => Promise<void> | void;
   renameNote: (note: Note, newName: string) => Promise<void> | void;
   updateNoteMetadata: (noteId: string, patch: Partial<Note>) => Promise<void> | void;
   moveNoteToTrash: (noteId: string) => boolean;
@@ -62,6 +98,42 @@ export interface LunoAiBridgeContextValue {
     tag?: string;
     favoritesOnly?: boolean;
   }) => UnlockedNoteSearchHit[];
+  readUnlockedNotes: (params: {
+    noteIds?: string[];
+    folder?: string;
+    tag?: string;
+    query?: string;
+    limit?: number;
+  }) => UnlockedNoteExcerpt[];
+  extractPendingTasks: (params: { folder?: string; noteId?: string }) => PendingTasksSummary;
+  suggestNoteLinksAndTags: (params: {
+    noteId?: string;
+    query?: string;
+  }) => NoteLinksAndTagsSuggestion | null;
+  getNoteVersionDiff: (params: {
+    noteId?: string;
+    query?: string;
+    revisionOffset?: number;
+  }) => NoteVersionDiffSummary | null;
+  getActiveDocumentContext: (prompt: string) => ActiveDocumentDeepContext | null;
+  getFolderProjectContext: () => FolderProjectContext | null;
+  openNoteById: (noteId: string) => boolean;
+  openBrowserSearchOrUrl: (params: {
+    url?: string;
+    query?: string;
+    engine?: "google" | "duckduckgo" | "bing";
+    agentMode?: boolean;
+  }) => Promise<BrowserActionResult & { openedInSplit?: boolean }>;
+  readBrowserPage: () => Promise<BrowserPageSnapshot>;
+  clickBrowserElement: (params: { ref?: string; text?: string }) => Promise<BrowserActionResult>;
+  waitAndClickBrowserElement: (params: {
+    text?: string;
+    mode?: "skip_ad" | "button";
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }) => Promise<BrowserActionResult>;
+  typeInBrowser: (params: { ref?: string; text: string; pressEnter?: boolean }) => Promise<BrowserActionResult>;
+  scrollBrowser: (direction: "down" | "up" | "top" | "bottom") => Promise<BrowserActionResult>;
   classifyProposals: (proposals: RawAiActionProposal[]) => ValidatedAiAction[];
   executeAction: (action: ValidatedAiAction) => Promise<ValidatedAiAction>;
   undoAction: (action: ValidatedAiAction) => Promise<ValidatedAiAction>;
@@ -137,6 +209,282 @@ export function LunoAiBridgeProvider({
     []
   );
 
+  const resolveUnlockedTargetNote = useCallback((params: { noteId?: string; query?: string }): Note | null => {
+    const h = handlersRef.current;
+    const notes = h.getNotes();
+    let target: Note | null = null;
+    if (params.noteId) {
+      target = notes.find((n) => n.id === params.noteId) ?? null;
+    } else if (params.query) {
+      const q = params.query.trim().toLowerCase();
+      target =
+        notes.find(
+          (n) => (n.fileName || "").toLowerCase() === q || (n.title || "").toLowerCase() === q
+        ) ??
+        notes.find(
+          (n) => (n.fileName || "").toLowerCase().includes(q) || (n.title || "").toLowerCase().includes(q)
+        ) ??
+        null;
+    } else {
+      target = h.getActiveNote();
+    }
+    if (!target || isNoteStrictlyLockedForAi(target)) return null;
+    return target;
+  }, []);
+
+  const readUnlockedNotes = useCallback(
+    (params: { noteIds?: string[]; folder?: string; tag?: string; query?: string; limit?: number }) => {
+      return readUnlockedNotesExcerpts(handlersRef.current.getNotes(), params);
+    },
+    []
+  );
+
+  const extractPendingTasks = useCallback(
+    (params: { folder?: string; noteId?: string }) => {
+      return extractPendingTasksAcrossWorkspace(handlersRef.current.getNotes(), params);
+    },
+    []
+  );
+
+  const suggestNoteLinksAndTags = useCallback(
+    (params: { noteId?: string; query?: string }) => {
+      const target = resolveUnlockedTargetNote(params);
+      if (!target) return null;
+      return suggestWikilinksAndTagsForNote(target, handlersRef.current.getNotes());
+    },
+    [resolveUnlockedTargetNote]
+  );
+
+  const getNoteVersionDiff = useCallback(
+    (params: { noteId?: string; query?: string; revisionOffset?: number }) => {
+      const target = resolveUnlockedTargetNote(params);
+      if (!target) return null;
+      return summarizeNoteVersionDiff(target, params.revisionOffset ?? 0);
+    },
+    [resolveUnlockedTargetNote]
+  );
+
+  const getActiveDocumentContext = useCallback((prompt: string) => {
+    if (settingsRef.current.aiLiveContextAwareness === false) return null;
+    return extractActiveDocumentDeepContext(handlersRef.current.getActiveNote(), prompt);
+  }, []);
+
+  const getFolderProjectContext = useCallback(() => {
+    if (settingsRef.current.aiLiveContextAwareness === false) return null;
+    const h = handlersRef.current;
+    return extractFolderProjectContext(h.getNotes(), h.getActiveNote());
+  }, []);
+
+  const openNoteById = useCallback((noteId: string): boolean => {
+    const h = handlersRef.current;
+    const target = h.getNotes().find((n) => n.id === noteId);
+    if (!target || isNoteStrictlyLockedForAi(target)) return false;
+    h.openTab(target.id);
+    return true;
+  }, []);
+
+  const openBrowserSearchOrUrl = useCallback(
+    async (params: {
+      url?: string;
+      query?: string;
+      engine?: "google" | "duckduckgo" | "bing";
+      agentMode?: boolean;
+    }): Promise<BrowserActionResult & { openedInSplit?: boolean }> => {
+      const isAgentInteractive =
+        params.agentMode === true || (params.agentMode !== false && agentCursorController.isAgentModeEnabled());
+      const namedSite = !params.url && params.query ? resolveNamedSiteSearch(params.query) : null;
+      const inSiteQuery = (params.url ? params.query : namedSite?.siteQuery || "")?.trim() || "";
+      const policy = settingsRef.current.aiAgentWorkspacePolicy || "split-only";
+      const openInSplit = policy === "split-only";
+
+      // Normal Mode (Agent OFF): jump straight to the destination URL or direct search link
+      // without step-by-step cursor choreography, typing animations, or DOM inspection delays.
+      if (!isAgentInteractive) {
+        const directUrl = params.url
+          ? inSiteQuery
+            ? buildSiteFallbackSearchUrl(params.url, inSiteQuery) || validateSafeWebUrl(params.url)
+            : validateSafeWebUrl(params.url)
+          : namedSite
+            ? namedSite.fallbackSearchUrl
+            : params.query
+              ? buildSafeBrowserSearchUrl(params.query, params.engine || "google")
+              : "https://www.google.com";
+        if (!directUrl) {
+          return { ok: false, error: "Unsafe or invalid URL." };
+        }
+        const directLabel = translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserOpen");
+        const existingView = await waitForActiveBrowserView(80);
+        if (existingView && (!openInSplit || existingView.scope === "split")) {
+          const navRes = await navigateActiveBrowser(directUrl, directLabel, { skipWait: true });
+          return {
+            ok: navRes.ok,
+            url: navRes.url || directUrl,
+            title: navRes.title || "",
+            openedInSplit: existingView.scope === "split",
+            searchedInSite: Boolean(inSiteQuery),
+          };
+        }
+        handlersRef.current.openWebTab(directUrl, { openInSplit });
+        return {
+          ok: true,
+          url: directUrl,
+          openedInSplit: openInSplit,
+          searchedInSite: Boolean(inSiteQuery),
+        };
+      }
+
+      // Agent Mode (ON): perform visible human-like step-by-step navigation, typing, and search clicking
+      const targetUrl = params.url
+        ? validateSafeWebUrl(params.url)
+        : namedSite
+          ? namedSite.siteUrl
+          : params.query
+            ? buildSafeBrowserSearchUrl(params.query, params.engine || "google")
+            : "https://www.google.com";
+      if (!targetUrl) {
+        return { ok: false, error: "Unsafe or invalid URL." };
+      }
+      const label = inSiteQuery
+        ? `${translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserOpen")} ${inSiteQuery}`
+        : params.query
+          ? `${translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserOpen")} ${params.query}`
+          : translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserOpen");
+
+      let openedInSplit = openInSplit;
+      let activeTitle = "";
+      let activeUrl = targetUrl;
+
+      // Reuse already-open built-in browser tab if one is active; otherwise open a fresh one
+      const existingView = await waitForActiveBrowserView(120);
+      if (existingView && (!openInSplit || existingView.scope === "split")) {
+        const navRes = await navigateActiveBrowser(targetUrl, label);
+        if (!navRes.ok) {
+          return { ...navRes, openedInSplit: existingView.scope === "split" };
+        }
+        openedInSplit = existingView.scope === "split";
+        activeTitle = navRes.title || "";
+        activeUrl = navRes.url || targetUrl;
+      } else {
+        handlersRef.current.openWebTab(targetUrl, { openInSplit });
+        if (
+          agentCursorController.isAgentModeEnabled() &&
+          settingsRef.current.aiAgentCursorEnabled !== false &&
+          policy !== "minimal"
+        ) {
+          agentCursorController.moveToSelectorAfterPaint({
+            selector: '[data-web-viewer-omnibox="true"]',
+            scope: openInSplit ? "split" : "main",
+            mode: "clicking",
+            label,
+            click: true,
+            delayMs: 220,
+            requireTargetMatch: true,
+          });
+        }
+        const readyView = await waitForActiveBrowserReady(2800);
+        if (readyView) {
+          activeTitle = readyView.getTitle();
+          activeUrl = readyView.getUrl() || targetUrl;
+        }
+      }
+
+      // If targeting a specific website with a search query (e.g. YouTube + "BNK48"),
+      // visibly type and submit inside that site's own search bar.
+      if (inSiteQuery) {
+        const typeLabel = `${translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserType")} "${inSiteQuery}"`;
+        const typeRes = await typeInBrowserElement({
+          text: inSiteQuery,
+          pressEnter: true,
+          label: typeLabel,
+        });
+        if (typeRes.ok) {
+          const pageResults =
+            typeRes.pageResults && typeRes.pageResults.length > 0
+              ? typeRes.pageResults
+              : await captureCompactPageResults(15);
+          return {
+            ok: true,
+            url: typeRes.url || activeUrl,
+            title: typeRes.title || activeTitle,
+            openedInSplit,
+            searchedInSite: true,
+            ...(pageResults.length > 0 ? { pageResults } : {}),
+          };
+        }
+        // Graceful fallback to the platform's native search URL if a consent wall or non-Electron iframe blocks DOM typing
+        const fallbackUrl = namedSite?.fallbackSearchUrl || buildSiteFallbackSearchUrl(targetUrl, inSiteQuery);
+        if (fallbackUrl) {
+          const fallbackRes = await navigateActiveBrowser(fallbackUrl, typeLabel);
+          const pageResults = fallbackRes.ok ? await captureCompactPageResults(15) : [];
+          return {
+            ok: fallbackRes.ok,
+            url: fallbackRes.url || fallbackUrl,
+            title: fallbackRes.title || activeTitle,
+            openedInSplit,
+            searchedInSite: fallbackRes.ok,
+            ...(pageResults.length > 0 ? { pageResults } : {}),
+          };
+        }
+      }
+
+      const pageResults = await captureCompactPageResults(15);
+      return {
+        ok: true,
+        url: activeUrl,
+        title: activeTitle,
+        openedInSplit,
+        ...(pageResults.length > 0 ? { pageResults } : {}),
+      };
+    },
+    []
+  );
+
+  const readBrowserPage = useCallback(async (): Promise<BrowserPageSnapshot> => {
+    const label = translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserRead");
+    return readActiveBrowserPage(label);
+  }, []);
+
+  const clickBrowser = useCallback(
+    async (params: { ref?: string; text?: string }): Promise<BrowserActionResult> => {
+      const label = translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserClick");
+      return clickBrowserElement({ ...params, label });
+    },
+    []
+  );
+
+  const waitAndClickBrowser = useCallback(
+    async (params: {
+      text?: string;
+      mode?: "skip_ad" | "button";
+      timeoutMs?: number;
+      signal?: AbortSignal;
+    }): Promise<BrowserActionResult> => {
+      const labelKey =
+        params.mode === "skip_ad"
+          ? "lunoAi.statusToolBrowserSkipAd"
+          : "lunoAi.statusToolBrowserWaitClick";
+      const label = translate(getActiveAppLanguage(), labelKey);
+      return waitAndClickBrowserElement({ ...params, label });
+    },
+    []
+  );
+
+  const typeInBrowser = useCallback(
+    async (params: { ref?: string; text: string; pressEnter?: boolean }): Promise<BrowserActionResult> => {
+      const label = translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserType");
+      return typeInBrowserElement({ ...params, label });
+    },
+    []
+  );
+
+  const scrollBrowser = useCallback(
+    async (direction: "down" | "up" | "top" | "bottom"): Promise<BrowserActionResult> => {
+      const label = translate(getActiveAppLanguage(), "lunoAi.statusToolBrowserScroll");
+      return scrollActiveBrowser(direction, label);
+    },
+    []
+  );
+
   const classifyProposals = useCallback(
     (proposals: RawAiActionProposal[]): ValidatedAiAction[] => {
       const h = handlersRef.current;
@@ -158,6 +506,57 @@ export function LunoAiBridgeProvider({
 
       const h = handlersRef.current;
       const liveNotes = h.getNotes();
+      const agentPolicy = settingsRef.current.aiAgentWorkspacePolicy || "split-only";
+      const cursorEnabled =
+        agentCursorController.isAgentModeEnabled() &&
+        settingsRef.current.aiAgentCursorEnabled !== false &&
+        agentPolicy !== "minimal";
+      const cursorLabel =
+        translate(getActiveAppLanguage(), action.summaryKey, action.summaryVars) ||
+        action.kind.replace(/_/g, " ");
+      const willOpenSplitPane =
+        (action.kind === "open_split_view" && action.payload.close !== true) ||
+        (action.kind === "open_note" && agentPolicy === "split-only");
+
+      const isDirectVisualDocumentAction =
+        action.kind === "patch_note_section" ||
+        action.kind === "toggle_note_task_item" ||
+        action.kind === "propose_note_edit" ||
+        action.kind === "append_to_note" ||
+        action.kind === "add_wikilinks_to_note";
+
+      if (cursorEnabled && !willOpenSplitPane && isDirectVisualDocumentAction) {
+        const cursorTarget = resolveAgentCursorTargetForAction(action, agentPolicy);
+        if (cursorTarget) {
+          const textSpotlightQuery =
+            typeof action.payload.section === "string"
+              ? action.payload.section
+              : typeof action.payload.task === "string"
+                ? action.payload.task
+                : "";
+          if (
+            textSpotlightQuery &&
+            (action.kind === "patch_note_section" || action.kind === "toggle_note_task_item")
+          ) {
+            agentCursorController.moveToTextInEditor({
+              query: textSpotlightQuery,
+              scope: cursorTarget.scope,
+              mode: "clicking",
+              label: cursorLabel,
+              click: true,
+            });
+          } else {
+            agentCursorController.moveToSelector({
+              selector: cursorTarget.selector,
+              scope: cursorTarget.scope,
+              mode: "clicking",
+              label: cursorLabel,
+              click: true,
+              requireTargetMatch: true,
+            });
+          }
+        }
+      }
 
       try {
         switch (action.kind) {
@@ -191,6 +590,135 @@ export function LunoAiBridgeProvider({
               hiddenToolbarItems: [...preset.hidden],
             });
             return { ...action, status: "executed", undoSnapshot };
+          }
+
+          case "apply_focus_preset": {
+            const updates = action.payload.updates as Partial<AppSettings> | undefined;
+            if (!updates || typeof updates !== "object") return { ...action, status: "failed" };
+            const undoSnapshot: Record<string, unknown> = { ...(action.undoSnapshot || {}) };
+            const currentSettingsRec = settingsRef.current as unknown as Record<string, unknown>;
+            for (const key of Object.keys(updates)) {
+              if (!(key in undoSnapshot)) {
+                undoSnapshot[key] = currentSettingsRec[key];
+              }
+            }
+            if (typeof action.payload.sidebarOpen === "boolean") {
+              undoSnapshot.__prevSidebarOpen = h.getSidebarOpen();
+              h.setSidebarOpen(action.payload.sidebarOpen);
+            }
+            updateSettings(updates);
+            return { ...action, status: "executed", undoSnapshot };
+          }
+
+          case "start_focus_timer": {
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(
+                new CustomEvent("app:start-clock-timer", {
+                  detail: {
+                    mode: action.payload.mode === "pomodoro" ? "pomodoro" : "timer",
+                    minutes: Number(action.payload.minutes) || 25,
+                    autoStart: action.payload.autoStart !== false,
+                  },
+                })
+              );
+            }
+            return { ...action, status: "executed" };
+          }
+
+          case "open_split_view": {
+            const prevSplitTabId = h.getSplitTabId();
+            if (action.payload.close === true) {
+              h.setSplitTabId(null);
+              return { ...action, status: "executed", undoSnapshot: { prevSplitTabId } };
+            }
+            const noteId = String(action.payload.noteId || "");
+            const target = liveNotes.find((n) => n.id === noteId);
+            if (!target) return { ...action, status: "failed" };
+            if (isNoteStrictlyLockedForAi(target)) {
+              return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedLockedNote" };
+            }
+            h.setSplitTabId(target.id);
+            if (cursorEnabled) {
+              agentCursorController.moveToSelectorAfterPaint({
+                selector: '[data-agent-scope="split"]',
+                scope: "split",
+                label: cursorLabel,
+                click: true,
+                delayMs: 140,
+              });
+            }
+            return { ...action, status: "executed", undoSnapshot: { prevSplitTabId } };
+          }
+
+          case "manage_ai_memory": {
+            const op = String(action.payload.operation || "add");
+            const currentMemories = [...(settingsRef.current.aiMemoryNotes || [])];
+            const undoSnapshot = action.undoSnapshot || { aiMemoryNotes: currentMemories };
+            if (op === "clear") {
+              updateSettings({ aiMemoryNotes: [] });
+              return { ...action, status: "executed", undoSnapshot };
+            }
+            const mem = typeof action.payload.memory === "string" ? action.payload.memory.trim() : "";
+            if (!mem) return { ...action, status: "failed" };
+            if (op === "add") {
+              if (isSecretLikeMemory(mem)) {
+                return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedSecretOrRestricted" };
+              }
+              const next = Array.from(new Set([...currentMemories, mem])).slice(0, 20);
+              updateSettings({ aiMemoryNotes: next });
+              return { ...action, status: "executed", undoSnapshot };
+            }
+            if (op === "remove") {
+              const lower = mem.toLowerCase();
+              const next = currentMemories.filter((m) => !m.toLowerCase().includes(lower));
+              updateSettings({ aiMemoryNotes: next });
+              return { ...action, status: "executed", undoSnapshot };
+            }
+            return { ...action, status: "failed" };
+          }
+
+          case "create_canvas_board":
+          case "create_daily_note":
+          case "create_note_from_template": {
+            const fileName = String(action.payload.fileName || "").trim();
+            const content = typeof action.payload.content === "string" ? action.payload.content : "";
+            const folderPath = typeof action.payload.folderPath === "string" ? action.payload.folderPath : "";
+            if (!fileName) return { ...action, status: "failed" };
+            await h.createNote(fileName, content, folderPath);
+            return { ...action, status: "executed" };
+          }
+
+          case "add_wikilinks_to_note": {
+            const noteId = String(action.payload.noteId || "");
+            const content = typeof action.payload.content === "string" ? action.payload.content : "";
+            const target = liveNotes.find((n) => n.id === noteId);
+            if (!target || !content) return { ...action, status: "failed" };
+            if (isNoteStrictlyLockedForAi(target)) {
+              return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedLockedNote" };
+            }
+            await h.appendToNote(target, content);
+            return { ...action, status: "executed" };
+          }
+
+          case "export_note": {
+            const noteId = String(action.payload.noteId || "");
+            const format = action.payload.format === "doc" ? "doc" : "pdf";
+            const target = liveNotes.find((n) => n.id === noteId);
+            if (!target) return { ...action, status: "failed" };
+            if (isNoteStrictlyLockedForAi(target)) {
+              return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedLockedNote" };
+            }
+            h.openTab(target.id);
+            if (typeof window !== "undefined") {
+              setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent("luno:trigger-note-export", {
+                    detail: { noteId: target.id, format },
+                  })
+                );
+              }, 120);
+            }
+            return { ...action, status: "executed" };
           }
 
           case "open_system_tab": {
@@ -237,6 +765,20 @@ export function LunoAiBridgeProvider({
             // TOCTOU guard: re-verify note was not PIN-locked since proposal
             if (isNoteStrictlyLockedForAi(target)) {
               return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedLockedNote" };
+            }
+            if (agentPolicy === "split-only") {
+              const prevSplitTabId = h.getSplitTabId();
+              h.setSplitTabId(target.id);
+              if (cursorEnabled) {
+                agentCursorController.moveToSelectorAfterPaint({
+                  selector: '[data-agent-scope="split"]',
+                  scope: "split",
+                  label: cursorLabel,
+                  click: true,
+                  delayMs: 140,
+                });
+              }
+              return { ...action, status: "executed", undoSnapshot: { prevSplitTabId, openedInSplit: true } };
             }
             h.openTab(target.id);
             return { ...action, status: "executed" };
@@ -286,6 +828,32 @@ export function LunoAiBridgeProvider({
             }
             await h.appendToNote(target, content);
             return { ...action, status: "executed" };
+          }
+
+          case "propose_note_edit":
+          case "patch_note_section":
+          case "toggle_note_task_item": {
+            const noteId = String(action.payload.noteId || "");
+            const newContent =
+              typeof action.payload.newContent === "string" ? action.payload.newContent : "";
+            const target = liveNotes.find((n) => n.id === noteId);
+            if (!target || typeof h.updateNoteContent !== "function") {
+              return { ...action, status: "failed" };
+            }
+            if (isNoteStrictlyLockedForAi(target)) {
+              return {
+                ...action,
+                tier: 2,
+                status: "blocked",
+                reasonKey: "lunoAi.actionBlockedLockedNote",
+              };
+            }
+            const undoSnapshot = action.undoSnapshot || {
+              noteId: target.id,
+              previousContent: typeof target.content === "string" ? target.content : "",
+            };
+            await h.updateNoteContent(target, newContent);
+            return { ...action, status: "executed", undoSnapshot };
           }
 
           case "rename_note": {
@@ -342,7 +910,19 @@ export function LunoAiBridgeProvider({
             if (!safeUrl) {
               return { ...action, tier: 2, status: "blocked", reasonKey: "lunoAi.actionBlockedUnsafeUrl" };
             }
-            h.openWebTab(safeUrl);
+            const openInSplit = agentPolicy === "split-only";
+            h.openWebTab(safeUrl, { openInSplit });
+            if (cursorEnabled) {
+              agentCursorController.moveToSelectorAfterPaint({
+                selector: '[data-web-viewer-omnibox="true"]',
+                scope: openInSplit ? "split" : "main",
+                mode: "clicking",
+                label: cursorLabel,
+                click: true,
+                delayMs: 200,
+                requireTargetMatch: true,
+              });
+            }
             return { ...action, status: "executed" };
           }
 
@@ -366,9 +946,49 @@ export function LunoAiBridgeProvider({
         if (
           action.kind === "update_settings" ||
           action.kind === "update_sensitive_settings" ||
-          action.kind === "apply_toolbar_preset"
+          action.kind === "apply_toolbar_preset" ||
+          action.kind === "apply_focus_preset" ||
+          action.kind === "manage_ai_memory"
         ) {
-          updateSettings(action.undoSnapshot as Partial<AppSettings>);
+          const { __prevSidebarOpen, ...settingsPatch } = action.undoSnapshot;
+          if (typeof __prevSidebarOpen === "boolean") {
+            handlersRef.current.setSidebarOpen(__prevSidebarOpen);
+          }
+          if (Object.keys(settingsPatch).length > 0) {
+            updateSettings(settingsPatch as Partial<AppSettings>);
+          }
+          return { ...action, status: "undone" };
+        }
+
+        if (action.kind === "open_split_view") {
+          const prevSplit =
+            typeof action.undoSnapshot.prevSplitTabId === "string"
+              ? action.undoSnapshot.prevSplitTabId
+              : null;
+          handlersRef.current.setSplitTabId(prevSplit);
+          return { ...action, status: "undone" };
+        }
+
+        if (
+          action.kind === "propose_note_edit" ||
+          action.kind === "patch_note_section" ||
+          action.kind === "toggle_note_task_item"
+        ) {
+          const noteId = String(action.undoSnapshot.noteId || "");
+          const previousContent =
+            typeof action.undoSnapshot.previousContent === "string"
+              ? action.undoSnapshot.previousContent
+              : null;
+          const target = handlersRef.current.getNotes().find((n) => n.id === noteId);
+          if (
+            !target ||
+            previousContent === null ||
+            isNoteStrictlyLockedForAi(target) ||
+            typeof handlersRef.current.updateNoteContent !== "function"
+          ) {
+            return { ...action, status: "failed" };
+          }
+          await handlersRef.current.updateNoteContent(target, previousContent);
           return { ...action, status: "undone" };
         }
 
@@ -397,6 +1017,19 @@ export function LunoAiBridgeProvider({
       getLiveContextSnapshot,
       getCustomFontNames,
       searchUnlockedNotes,
+      readUnlockedNotes,
+      extractPendingTasks,
+      suggestNoteLinksAndTags,
+      getNoteVersionDiff,
+      getActiveDocumentContext,
+      getFolderProjectContext,
+      openNoteById,
+      openBrowserSearchOrUrl,
+      readBrowserPage,
+      clickBrowserElement: clickBrowser,
+      waitAndClickBrowserElement: waitAndClickBrowser,
+      typeInBrowser,
+      scrollBrowser,
       classifyProposals,
       executeAction,
       undoAction,
@@ -405,6 +1038,18 @@ export function LunoAiBridgeProvider({
       getLiveContextSnapshot,
       getCustomFontNames,
       searchUnlockedNotes,
+      readUnlockedNotes,
+      extractPendingTasks,
+      suggestNoteLinksAndTags,
+      getNoteVersionDiff,
+      getActiveDocumentContext,
+      getFolderProjectContext,
+      openNoteById,
+      openBrowserSearchOrUrl,
+      readBrowserPage,
+      clickBrowser,
+      typeInBrowser,
+      scrollBrowser,
       classifyProposals,
       executeAction,
       undoAction,
@@ -454,6 +1099,68 @@ export function useLunoAiBridge(fallbackProps?: {
           tag: params.tag,
           favoritesOnly: params.favoritesOnly,
         }),
+      readUnlockedNotes: (params) =>
+        readUnlockedNotesExcerpts(fallbackRef.current?.notes || [], params),
+      extractPendingTasks: (params) =>
+        extractPendingTasksAcrossWorkspace(fallbackRef.current?.notes || [], params),
+      suggestNoteLinksAndTags: (params) => {
+        const notes = fallbackRef.current?.notes || [];
+        const target =
+          (params.noteId ? notes.find((n) => n.id === params.noteId) : fallbackRef.current?.activeNote) ?? null;
+        if (!target || isNoteStrictlyLockedForAi(target)) return null;
+        return suggestWikilinksAndTagsForNote(target, notes);
+      },
+      getNoteVersionDiff: (params) => {
+        const notes = fallbackRef.current?.notes || [];
+        const target =
+          (params.noteId ? notes.find((n) => n.id === params.noteId) : fallbackRef.current?.activeNote) ?? null;
+        if (!target || isNoteStrictlyLockedForAi(target)) return null;
+        return summarizeNoteVersionDiff(target, params.revisionOffset ?? 0);
+      },
+      getActiveDocumentContext: (prompt) => {
+        if (settingsRef.current.aiLiveContextAwareness === false) return null;
+        return extractActiveDocumentDeepContext(fallbackRef.current?.activeNote, prompt);
+      },
+      getFolderProjectContext: () => {
+        if (settingsRef.current.aiLiveContextAwareness === false) return null;
+        return extractFolderProjectContext(
+          fallbackRef.current?.notes || [],
+          fallbackRef.current?.activeNote
+        );
+      },
+      openNoteById: () => false,
+      openBrowserSearchOrUrl: async (params) => {
+        const namedSite = !params.url && params.query ? resolveNamedSiteSearch(params.query) : null;
+        const targetUrl = params.url
+          ? params.query
+            ? buildSiteFallbackSearchUrl(params.url, params.query) || validateSafeWebUrl(params.url)
+            : validateSafeWebUrl(params.url)
+          : namedSite
+            ? namedSite.fallbackSearchUrl
+            : params.query
+              ? buildSafeBrowserSearchUrl(params.query, params.engine || "google")
+              : "https://www.google.com";
+        if (!targetUrl) return { ok: false, error: "Unsafe or invalid URL." };
+        fallbackRef.current?.onOpenWebTab?.(targetUrl);
+        return {
+          ok: true,
+          url: targetUrl,
+          openedInSplit: false,
+          searchedInSite: Boolean((params.url && params.query) || namedSite?.siteQuery),
+        };
+      },
+      readBrowserPage: async () => ({
+        ok: false,
+        url: "",
+        title: "",
+        textExcerpt: "",
+        elements: [],
+        error: "Browser bridge unavailable in isolated mode.",
+      }),
+      clickBrowserElement: async () => ({ ok: false, error: "Browser bridge unavailable." }),
+      waitAndClickBrowserElement: async () => ({ ok: false, error: "Browser bridge unavailable." }),
+      typeInBrowser: async () => ({ ok: false, error: "Browser bridge unavailable." }),
+      scrollBrowser: async () => ({ ok: false, error: "Browser bridge unavailable." }),
       classifyProposals: (proposals) =>
         validateAndClassifyAiActions(proposals, {
           settings: settingsRef.current,

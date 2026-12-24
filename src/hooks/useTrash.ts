@@ -4,11 +4,21 @@ import { isEncryptedNote } from "@/lib/noteCrypto";
 import { formatFileSize } from "@/lib/fileIconUtils";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 
+export interface TrashedSharedFolderInfo {
+  folderPath: string;
+  driveId?: string;
+  shareLink?: string;
+}
+
 export interface TrashedNote extends Note {
   deletedAt: number;
   originalFolderPath?: string;
   originalFileName?: string;
   size?: number;
+  /** Folder path granting inherited share when moved to trash. */
+  sharedViaFolder?: string;
+  /** Present when moved to trash because its shared ancestor folder was deleted, so restore can re-enable folder sharing. */
+  trashedSharedFolder?: TrashedSharedFolderInfo;
 }
 
 const TRASH_STORAGE_KEY = "notes-app-trash";
@@ -94,7 +104,7 @@ export function useTrash() {
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  const moveToTrash = useCallback((items: Note | Note[]) => {
+  const moveToTrash = useCallback((items: (Note & Partial<Pick<TrashedNote, "sharedViaFolder" | "trashedSharedFolder">>) | (Note & Partial<Pick<TrashedNote, "sharedViaFolder" | "trashedSharedFolder">>)[]) => {
     const noteArray = Array.isArray(items) ? items : [items];
     if (noteArray.length === 0) return;
 

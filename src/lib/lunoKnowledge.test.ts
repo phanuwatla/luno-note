@@ -66,6 +66,15 @@ describe("lunoKnowledge", () => {
     expect(toolsTh).toContain("PDF reader with color highlights and bookmarks");
     expect(toolsTh).toContain("Calculator");
 
+    const stickersAndAgentTh = getRelevantLunoKnowledge("ติดสติกเกอร์บนโน้ตกับใช้ Agent Mode สั่งเปิดเบราว์เซอร์และแชร์โฟลเดอร์ Google Drive ทำยังไง");
+    expect(stickersAndAgentTh).toContain("Hybrid Sticker Picker");
+    expect(stickersAndAgentTh).toContain("Agent Mode");
+    expect(stickersAndAgentTh).toContain("share individual files or entire folders via Google Drive");
+
+    const plainTextTh = getRelevantLunoKnowledge("ไฟล์ข้อความธรรมดา txt แปลงตัวพิมพ์ใหญ่หรือเลขบรรทัดทำยังไง");
+    expect(plainTextTh).toContain("Plain Text (.txt) Studio Tools");
+    expect(plainTextTh).toContain("Ctrl+H");
+
     const unrelated = getRelevantLunoKnowledge("ช่วยสรุปบทความเรื่องการบริหารเวลาหน่อย");
     expect(unrelated).toBe("");
   });

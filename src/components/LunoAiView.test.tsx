@@ -1405,5 +1405,126 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     });
     expect(screen.getAllByText("Keep Me Chat").length).toBeGreaterThan(0);
   });
+
+  it("displays real-time AI activity status details alongside Thinking while executing tools", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-last-active-session-id", "new");
+
+    let resolveRound1!: (value: unknown) => void;
+    let resolveRound2!: (value: unknown) => void;
+    let chatFetchCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        const bodyStr = String(init?.body || "");
+        // Resolve parallel title generation immediately
+        if (bodyStr.includes("Generate a clear, descriptive, natural chat title")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [{ content: { parts: [{ text: "Theme Switch" }] } }],
+            }),
+          });
+        }
+        chatFetchCount += 1;
+        if (chatFetchCount === 1) {
+          return new Promise((resolve) => {
+            resolveRound1 = resolve;
+          });
+        }
+        return new Promise((resolve) => {
+          resolveRound2 = resolve;
+        });
+      })
+    );
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Switch theme to cyberpunk" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      // Shows both "Thinking..." and live activity detail immediately
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(container.querySelector('[data-luno-ai-status-detail="true"]')?.textContent).toContain(
+          "Analyzing app context and request..."
+        );
+      });
+
+      // Round 1 returns a tool call -> live status records completed tool step & transitions to drafting response
+      await act(async () => {
+        resolveRound1({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "update_app_settings",
+                        args: { updates: { appearanceStyle: "cyberpunk" } },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        });
+      });
+
+      await waitFor(() => {
+        const statusBlock = container.querySelector('[data-luno-ai-live-status="true"]')?.textContent || "";
+        expect(statusBlock).toContain("Updating app settings...");
+        expect(statusBlock).toContain("Drafting response...");
+      });
+
+      // Resolve Round 2 final reply
+      await act(async () => {
+        resolveRound2({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "Switched to Cyberpunk style." }],
+                },
+              },
+            ],
+          }),
+        });
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector(".editor-markdown-content")?.textContent).toContain(
+          "Switched to Cyberpunk style."
+        );
+      });
+      expect(container.querySelector('[data-luno-ai-live-status="true"]')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 

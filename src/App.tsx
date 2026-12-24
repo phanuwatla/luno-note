@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { AppSettingsProvider } from "@/hooks/useAppSettings";
 import { PageLoader } from "@/components/shared/PageLoader";
+import { GlobalTextContextMenu } from "@/components/shared/GlobalTextContextMenu";
 import { translations, type Language } from "@/translation";
 import Index from "./pages/Index.tsx";
 
@@ -102,6 +103,7 @@ const App = () => (
     <AppSettingsProvider>
       <TooltipProvider>
         <Toaster />
+        <GlobalTextContextMenu />
         <HashRouter>
           <Suspense fallback={<PageLoader className="h-screen w-screen" />}>
             <Routes>

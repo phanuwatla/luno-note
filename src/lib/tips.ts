@@ -30,8 +30,8 @@ export const TIPS: TipItem[] = [
   {
     id: "shortcut-find-in-file",
     category: "shortcuts",
-    th: "กด Ctrl + F ขณะเปิดโน้ต Markdown, ข้อความธรรมดา, PDF, โค้ด หรือ Canvas เพื่อค้นหาข้อความและการ์ดภายในไฟล์ได้ทันที",
-    en: "Press Ctrl + F inside Markdown, Plain Text, PDF, Code, or Canvas files to search text and cards within the open file.",
+    th: "กด Ctrl + F เพื่อค้นหา, Ctrl + H เพื่อค้นหาและแทนที่ หรือ Ctrl + G เพื่อข้ามไปยังบรรทัดที่ต้องการภายในโน้ตได้ทันที",
+    en: "Press Ctrl + F to find, Ctrl + H to Find & Replace, or Ctrl + G to Go to Line inside open notes.",
   },
   {
     id: "shortcut-fix-language",
@@ -198,6 +198,24 @@ export const TIPS: TipItem[] = [
     en: "Click any image in a note or Canvas board to open it in full-screen Media Lightbox with smooth zoom.",
   },
   {
+    id: "editor-stickers",
+    category: "editor",
+    th: "ติดสติกเกอร์ลอยตัวแบบไม่มีกรอบบนหน้าโน้ต Markdown หรือกระดาน Canvas พร้อมลากย้าย ย่อขยาย หมุนองศา และนำเข้าสติกเกอร์ของคุณเอง (PNG, WebP, SVG, GIF) ได้",
+    en: "Place borderless, draggable, resizable, and rotatable stickers on Markdown pages or Canvas boards from 3D Emoji, SVG packs, OpenMoji, or your own custom sticker imports.",
+  },
+  {
+    id: "editor-plain-text-studio",
+    category: "editor",
+    th: "ไฟล์ .txt มาพร้อมแถบเครื่องมือข้อความธรรมดา ทั้งเปลี่ยนตัวพิมพ์ใหญ่-เล็ก เรียงบรรทัด ลบบรรทัดซ้ำ แสดงเลขบรรทัด ฟอนต์ Monospace และแปลงเป็น .md ในคลิกเดียว",
+    en: "Plain Text (.txt) notes include a dedicated toolbar for case transforms, sorting/deduplicating lines, line numbers, monospace font, quick snippets, and 1-click conversion to .md.",
+  },
+  {
+    id: "editor-global-text-context",
+    category: "editor",
+    th: "คลิกขวาที่ช่องข้อความใดก็ได้ในแอปเพื่อใช้งานเมนูลัด ตัด คัดลอก วาง แปลข้อความที่เลือก หรือซ่อมภาษาพิมพ์ผิดได้ทันที",
+    en: "Right-click any text input or editable field across the app for quick Cut, Copy, Paste, Select All, Translate Selection, and Fix Language.",
+  },
+  {
     id: "editor-qr-code",
     category: "editor",
     th: "พิมพ์ /qr เพื่อสร้างและแทรก QR Code จากข้อความหรือลิงก์ลงในโน้ต พร้อมคัดลอกรูปภาพไปแชร์ต่อได้ทันที",
@@ -292,8 +310,20 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-gdrive-sync",
     category: "workspace",
-    th: "เชื่อมต่อ Google Drive ใน การตั้งค่า > พื้นที่จัดเก็บข้อมูล เพื่อซิงค์ Workspace ข้ามอุปกรณ์หรือสร้างลิงก์แชร์โน้ตได้สะดวก",
-    en: "Connect Google Drive in Settings > Data & Storage to sync workspaces across devices and share note links.",
+    th: "เชื่อมต่อ Google Drive ใน การตั้งค่า > พื้นที่จัดเก็บข้อมูล เพื่อซิงค์ Workspace ข้ามอุปกรณ์ และคลิกขวาแชร์ได้ทั้งไฟล์เดี่ยวหรือทั้งโฟลเดอร์",
+    en: "Connect Google Drive in Settings > Data & Storage to mirror-sync workspaces across devices and share individual files or entire folders.",
+  },
+  {
+    id: "workspace-drive-share",
+    category: "workspace",
+    th: "ไฟล์และโฟลเดอร์ที่แชร์ผ่าน Google Drive จะแสดงไอคอนสถานะการแชร์ชัดเจนทั่วทั้งแถบข้าง หน้าแรก รายการโปรด แท็ก และถังขยะ พร้อมกู้คืนสิทธิ์แชร์อัตโนมัติ",
+    en: "Shared files and folders show Drive-style shared indicators across Sidebar, Home, Favorites, Tags, Trash, and Breadcrumb, with share state preserved when restoring from Trash.",
+  },
+  {
+    id: "workspace-brand-popover",
+    category: "workspace",
+    th: "คลิกที่โลโก้ Luno ด้านบนแถบข้างเพื่อดูเลขเวอร์ชัน เปิดหน้า 'มีอะไรใหม่' หรือกดตรวจหาอัปเดตได้ทันที",
+    en: "Click the Luno logo at the top of the sidebar to check your version, open What's New, or check for app updates in one click.",
   },
   {
     id: "workspace-zip-backup",
@@ -378,6 +408,24 @@ export const TIPS: TipItem[] = [
     en: "Enable 'Auto-fallback to Ollama' in Settings > AI Assistant so Luno switches seamlessly to local AI if Gemini hits limits or goes offline.",
   },
   {
+    id: "ai-agent-mode",
+    category: "ai",
+    th: "สลับโหมดใน Luno AI เป็นโหมด Agent เพื่อช่วยค้นหาโน้ต เปิดเว็บในเบราว์เซอร์ในตัว หรือจัดการงานหลายขั้นตอนใน Split View พร้อมปุ่มหยุดทันทีด้วย Esc",
+    en: "Switch Luno AI to Agent Mode to run multi-step workspace workflows and safe built-in browser lookups in Split View, with Ghost Cursor feedback and instant Esc stop.",
+  },
+  {
+    id: "ai-personal-memory",
+    category: "ai",
+    th: "บันทึกสไตล์คำตอบที่ชอบไว้ใน 'ความจำส่วนตัวของ Luno AI' ใน การตั้งค่า > ผู้ช่วย AI หรือกดจดจำจากการ์ดแนะนำ โดยเก็บไว้เฉพาะในเครื่องเท่านั้น",
+    en: "Save recurring style preferences in Personal AI Memory under Settings > AI Assistant (or via 1-click Memory Suggestions), stored locally on your device only.",
+  },
+  {
+    id: "ai-canvas-and-citations",
+    category: "ai",
+    th: "คลิกป้ายอ้างอิงท้ายคำตอบของ Luno AI เพื่อเปิดไปยังโน้ตต้นทางทันที หรือสั่งให้ AI ช่วยสร้างกระดาน Infinite Canvas จากสรุปเนื้อหาได้",
+    en: "Click Citation Chips under Luno AI answers to jump straight to source notes, or ask AI to generate a structured Infinite Canvas board from any summary.",
+  },
+  {
     id: "ai-in-app-control",
     category: "ai",
     th: "เปิด 'การรับรู้บริบทและการควบคุมแอป' ใน การตั้งค่า > ผู้ช่วย AI เพื่อให้ Luno AI ช่วยปรับธีม เปิดแท็บ หรือสร้าง/ติดแท็กโน้ตพร้อมปุ่มย้อนกลับและกล่องยืนยันความปลอดภัย",
@@ -418,8 +466,8 @@ export const TIPS: TipItem[] = [
   {
     id: "customization-themes",
     category: "customization",
-    th: "เลือกเปลี่ยนสไตล์ธีมได้ถึง 48 แบบ พร้อมสีเน้น 19 สีหรือสีกำหนดเอง และแยกปรับสีตัวอักษร UI กับตัวอักษรเอดิเตอร์ได้ใน การตั้งค่า",
-    en: "Choose from 48 visual styles paired with 19 preset accents or custom colors, plus independent Interface and Editor text color pickers in Settings.",
+    th: "เลือกสไตล์ธีมได้ถึง 48 แบบ พร้อมปรับ 'โทนสีของธีม' แยกจากสีเน้นได้อย่างอิสระ และกำหนดสีตัวอักษรเมนูกับเอดิเตอร์แยกกันได้ใน การตั้งค่า",
+    en: "Choose from 48 visual styles with an independent per-theme Color Tone picker, 19 preset accents or custom colors, plus separate Interface and Editor text color pickers.",
   },
   {
     id: "customization-wallpapers",

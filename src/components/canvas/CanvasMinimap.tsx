@@ -79,7 +79,7 @@ export const CanvasMinimap = React.memo(function CanvasMinimap({
         data-canvas-minimap-svg="true"
         width={mapW}
         height={mapH}
-        className="block cursor-crosshair bg-transparent"
+        className="block cursor-crosshair bg-transparent touch-none"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           handleMinimapPointer(e);

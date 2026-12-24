@@ -734,7 +734,7 @@ export default function TemplatesView({
                       {copied ? (
                         (() => {
                           const CheckIcon = getToolbarIcon("check", pack);
-                          return <CheckIcon className="h-3.5 w-3.5 text-emerald-500" />;
+                          return <CheckIcon className="h-3.5 w-3.5 text-primary" />;
                         })()
                       ) : (
                         (() => {
@@ -812,7 +812,7 @@ export default function TemplatesView({
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80 inline-block" />
                       </div>
 
-                      <div className="flex items-center gap-2 bg-background/80 border border-border/60 rounded-lg px-3 py-0.5 text-[11px] text-muted-foreground max-w-sm w-full mx-4 justify-center shadow-sm font-mono">
+                      <div className="flex items-center gap-2 bg-background/80 border border-border/60 rounded-lg px-3 py-0.5 text-[11px] text-muted-foreground max-w-sm w-full mx-4 justify-center shadow-sm">
                         <span>https://preview.luno.local/{previewItem.type}.html</span>
                       </div>
 

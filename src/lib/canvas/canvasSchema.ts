@@ -61,8 +61,13 @@ export const MIN_CANVAS_ZOOM = 0.15;
 export const MAX_CANVAS_ZOOM = 3.0;
 export const MIN_NODE_WIDTH = 100;
 export const MIN_NODE_HEIGHT = 44;
+export const MIN_STICKER_DIMENSION = 48;
 export const MAX_NODE_DIMENSION = 20000;
 export const MAX_CANVAS_COORDINATE = 1000000;
+
+export function isCanvasStickerNode(node: CanvasNode | null | undefined): boolean {
+  return Boolean(node && node.type === "file" && node.subpath === "#sticker");
+}
 
 export function createEmptyCanvasDocument(): CanvasDocument {
   return {
@@ -117,12 +122,27 @@ export function sanitizeCanvasLinkUrl(rawUrl: unknown): string {
 }
 
 /**
- * Normalizes workspace-relative paths inside file/group background nodes, rejecting traversal segments.
+ * Normalizes workspace-relative paths (or safe http/https image URLs) inside file/group nodes, rejecting traversal segments.
  */
 export function sanitizeCanvasFilePath(rawPath: unknown): string {
   if (typeof rawPath !== "string") return "";
-  const cleaned = rawPath.replace(/\\/g, "/").replace(/\0/g, "").trim();
-  if (!cleaned) return "";
+  const trimmed = rawPath.replace(/\0/g, "").trim();
+  if (!trimmed) return "";
+  if (/^(javascript|vbscript|data|file):/i.test(trimmed)) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      return "";
+    }
+    return "";
+  }
+  const cleaned = trimmed.replace(/\\/g, "/");
   const segments = cleaned.split("/").filter((seg) => seg !== "" && seg !== ".");
   if (segments.some((seg) => seg === "..")) {
     return "";
@@ -157,12 +177,16 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
   noStroke?: boolean;
   fillColor?: CanvasColor;
   fillOpacity?: number;
+  rotation?: number;
 } {
+  const isStickerRaw = raw.type === "file" && typeof raw.subpath === "string" && raw.subpath.trim() === "#sticker";
+  const minW = isStickerRaw ? MIN_STICKER_DIMENSION : MIN_NODE_WIDTH;
+  const minH = isStickerRaw ? MIN_STICKER_DIMENSION : MIN_NODE_HEIGHT;
   const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `node-${index + 1}`;
   const x = Math.round(clampNumber(raw.x, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE, 0));
   const y = Math.round(clampNumber(raw.y, -MAX_CANVAS_COORDINATE, MAX_CANVAS_COORDINATE, 0));
-  const width = Math.round(clampNumber(raw.width, MIN_NODE_WIDTH, MAX_NODE_DIMENSION, 260));
-  const height = Math.round(clampNumber(raw.height, MIN_NODE_HEIGHT, MAX_NODE_DIMENSION, 140));
+  const width = Math.round(clampNumber(raw.width, minW, MAX_NODE_DIMENSION, isStickerRaw ? 128 : 260));
+  const height = Math.round(clampNumber(raw.height, minH, MAX_NODE_DIMENSION, isStickerRaw ? 128 : 140));
   const color = sanitizeCanvasColor(raw.color);
   const shape =
     typeof raw.shape === "string" && VALID_SHAPES.has(raw.shape as CanvasNodeShape)
@@ -191,6 +215,10 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
     raw.fillColor === "none" ? "none" : sanitizeCanvasColor(raw.fillColor);
   const fillOpacity =
     raw.fillOpacity !== undefined ? Math.round(clampNumber(raw.fillOpacity, 10, 100, 100)) : undefined;
+  const rotation =
+    raw.rotation !== undefined
+      ? Math.round(clampNumber(raw.rotation, -360, 360, 0) * 10) / 10
+      : undefined;
 
   return {
     id,
@@ -210,6 +238,7 @@ function normalizeNodeBase(raw: Record<string, unknown>, index: number): {
     ...(noStroke ? { noStroke } : {}),
     ...(fillColor ? { fillColor } : {}),
     ...(fillOpacity !== undefined ? { fillOpacity } : {}),
+    ...(rotation !== undefined && Math.abs(rotation) > 0.05 ? { rotation } : {}),
   };
 }
 
@@ -559,6 +588,9 @@ export function extractCanvasLinkedTargets(rawContent?: string | null): {
 
   for (const node of doc.nodes) {
     if (node.type === "file" && node.file) {
+      if (node.subpath === "#sticker" && /^https?:\/\//i.test(node.file)) {
+        continue;
+      }
       files.add(node.file);
     } else if (node.type === "text" && node.text) {
       for (const target of extractNoteLinks(node.text)) {

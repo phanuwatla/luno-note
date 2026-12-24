@@ -8,7 +8,9 @@ import { getToolbarIcon, renderCustomIcon, IconPack } from "@/lib/iconPacks";
 import { getDefaultFileIconKey, getNoteDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
-import lunoLogo from "@/assets/luno-logo.png";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
+import { ROOT_SHARED_FOLDER_KEY, areSharedStatesEqual, type WorkspaceSharedState } from "@/lib/workspaceSharedItems";
+import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +27,7 @@ interface BreadcrumbProps {
   onOpenRightPanel?: () => void;
   paneId?: string;
   isCloudWorkspace?: boolean;
+  sharedState?: WorkspaceSharedState;
 }
 
 interface SegmentItem {
@@ -47,7 +50,7 @@ function getFileIcon(fileName?: string, fileType?: Note["fileType"], active = fa
   const cls = `h-3.5 w-3.5 shrink-0 ${active ? "text-primary" : "text-muted-foreground"}`;
   if (fileType === "web-viewer") return <Globe className={cls} />;
   if (fileType === "whats-new") {
-    return <img src={lunoLogo} alt="Luno" className="h-3.5 w-3.5 object-contain select-none shrink-0 luno-app-logo" />;
+    return <LunoLogoIcon aria-label="Luno" className="h-3.5 w-3.5 select-none shrink-0" />;
   }
   const defaultKey = getDefaultFileIconKey(fileName, fileType);
   const IconComp = getToolbarIcon(defaultKey, pack);
@@ -119,11 +122,15 @@ function BreadcrumbTreeView({
   baseFolderPath,
   activeNoteId,
   onSelectNote,
+  sharedState,
+  rootFolderName,
 }: {
   notes: Note[];
   baseFolderPath: string;
   activeNoteId?: string | null;
   onSelectNote?: (id: string) => void;
+  sharedState?: WorkspaceSharedState;
+  rootFolderName?: string | null;
 }) {
   const { settings } = useAppSettings();
   const { t } = useTranslation();
@@ -172,6 +179,13 @@ function BreadcrumbTreeView({
         <NoteIcon note={note} active={isActive} />
         <span className={`truncate flex-1 ${isActive ? "font-semibold text-primary" : "font-normal"}`}>{fileName}</span>
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          <NoteSharedIndicator
+            note={note}
+            sharedState={sharedState}
+            rootFolderName={rootFolderName}
+            tooltipSide="bottom"
+            className="h-3 w-3"
+          />
           <NoteFormatIndicator note={note} active={isActive} tooltipSide="bottom" />
           {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
         </div>
@@ -221,9 +235,18 @@ function BreadcrumbTreeView({
             )
           )}
           <span className="truncate flex-1 text-left font-semibold text-foreground/90">{node.name}</span>
-          {hasContent && (
-            <span className="ml-auto shrink-0 text-[10px] opacity-75">{totalCount}</span>
-          )}
+          <div className="ml-auto flex items-center gap-1.5 shrink-0">
+            <NoteSharedIndicator
+              folderPath={node.path}
+              sharedState={sharedState}
+              rootFolderName={rootFolderName}
+              tooltipSide="bottom"
+              className="h-3 w-3"
+            />
+            {hasContent && (
+              <span className="shrink-0 text-[10px] opacity-75">{totalCount}</span>
+            )}
+          </div>
         </button>
         {isOpen && (
           <div className="relative w-full luno-tree-reveal">
@@ -255,7 +278,7 @@ function BreadcrumbTreeView({
   );
 }
 
-function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, onOpenRightPanel, paneId = "main", isCloudWorkspace = false }: BreadcrumbProps) {
+function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, onOpenRightPanel, paneId = "main", isCloudWorkspace = false, sharedState }: BreadcrumbProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
 
@@ -291,6 +314,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
           <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none flex items-center gap-1.5">
             <NoteIcon note={note} active={false} />
             <span className="truncate">{fileName}</span>
+            <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
           </span>
         ) : (
           <>
@@ -298,6 +322,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
             <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none sm:hidden flex items-center gap-1.5">
               <NoteIcon note={note} active={false} />
               <span className="truncate">{fileName}</span>
+              <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
             </span>
 
             {/* Desktop / Large Screen: Show full breadcrumb path */}
@@ -322,13 +347,21 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                           )
                         )}
                         {rootFolderName && <span className="text-muted-foreground/90 font-normal truncate max-w-[100px]">{rootFolderName}</span>}
+                        <NoteSharedIndicator
+                          folderPath={ROOT_SHARED_FOLDER_KEY}
+                          sharedState={sharedState}
+                          rootFolderName={rootFolderName}
+                          directOnly
+                          showTooltip={false}
+                          className="h-3 w-3"
+                        />
                       </button>
                     </DropdownMenuTrigger>
                   </TooltipTrigger>
                   <TooltipContent>{rootFolderName || t("rightPanel.root")}</TooltipContent>
                 </Tooltip>
                 <DropdownMenuContent align="start" className="w-64 rounded-xl p-1.5 shadow-xl max-h-[28rem] overflow-y-auto z-[60] bg-sidebar text-sidebar-foreground border border-sidebar-border">
-                  <BreadcrumbTreeView notes={notes} baseFolderPath="" activeNoteId={note?.id ?? null} onSelectNote={onSelectNote} />
+                  <BreadcrumbTreeView notes={notes} baseFolderPath="" activeNoteId={note?.id ?? null} onSelectNote={onSelectNote} sharedState={sharedState} rootFolderName={rootFolderName} />
                 </DropdownMenuContent>
               </DropdownMenu>
 
@@ -344,10 +377,18 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                           className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground/90 leading-none max-w-[120px] truncate"
                         >
                           <span className="truncate">{seg.label}</span>
+                          <NoteSharedIndicator
+                            folderPath={seg.path}
+                            sharedState={sharedState}
+                            rootFolderName={rootFolderName}
+                            directOnly
+                            tooltipSide="bottom"
+                            className="h-3 w-3"
+                          />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start" className="w-64 rounded-xl p-1.5 shadow-xl max-h-[28rem] overflow-y-auto z-[60] bg-sidebar text-sidebar-foreground border border-sidebar-border">
-                        <BreadcrumbTreeView notes={notes} baseFolderPath={seg.path} activeNoteId={note?.id ?? null} onSelectNote={onSelectNote} />
+                        <BreadcrumbTreeView notes={notes} baseFolderPath={seg.path} activeNoteId={note?.id ?? null} onSelectNote={onSelectNote} sharedState={sharedState} rootFolderName={rootFolderName} />
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </span>
@@ -361,6 +402,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
               <span className="flex items-center gap-1.5 min-w-[40px] px-0.5 leading-none shrink truncate font-semibold text-foreground">
                 <NoteIcon note={note} active={false} />
                 <span className="truncate">{fileName}</span>
+                <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
               </span>
             </div>
           </>
@@ -402,6 +444,7 @@ function areBreadcrumbPropsEqual(prevProps: BreadcrumbProps, nextProps: Breadcru
   if (prevProps.isCloudWorkspace !== nextProps.isCloudWorkspace) return false;
   if (prevProps.onSelectNote !== nextProps.onSelectNote) return false;
   if (prevProps.onOpenRightPanel !== nextProps.onOpenRightPanel) return false;
+  if (!areSharedStatesEqual(prevProps.sharedState, nextProps.sharedState)) return false;
 
   const pn = prevProps.note;
   const nn = nextProps.note;
@@ -415,7 +458,8 @@ function areBreadcrumbPropsEqual(prevProps: BreadcrumbProps, nextProps: Breadcru
       pn.fileType !== nn.fileType ||
       pn.icon !== nn.icon ||
       pn.iconColor !== nn.iconColor ||
-      pn.isLocked !== nn.isLocked
+      pn.isLocked !== nn.isLocked ||
+      pn.isShared !== nn.isShared
     ) {
       return false;
     }
@@ -432,7 +476,8 @@ function areBreadcrumbPropsEqual(prevProps: BreadcrumbProps, nextProps: Breadcru
         pNotes[i].folderPath !== nNotes[i].folderPath ||
         pNotes[i].title !== nNotes[i].title ||
         pNotes[i].contentFormat !== nNotes[i].contentFormat ||
-        pNotes[i].isFavorite !== nNotes[i].isFavorite
+        pNotes[i].isFavorite !== nNotes[i].isFavorite ||
+        pNotes[i].isShared !== nNotes[i].isShared
       ) {
         return false;
       }

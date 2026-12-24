@@ -311,11 +311,19 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
         setGeometry((prev) => (prev !== null ? null : prev));
       }
     };
+    const handleDragResizeSync = (e: MouseEvent) => {
+      if (e.buttons !== 1) return;
+      if (editor.view?.dom?.classList?.contains("resize-cursor")) {
+        updatePositions();
+      }
+    };
 
     editor.on("selectionUpdate", handleSelectionUpdate);
     editor.on("transaction", handleTransaction);
     window.addEventListener("scroll", handleSelectionUpdate, true);
     window.addEventListener("resize", handleSelectionUpdate);
+    window.addEventListener("mousemove", handleDragResizeSync, true);
+    window.addEventListener("mouseup", handleSelectionUpdate, true);
 
     return () => {
       if (!editor.isDestroyed) {
@@ -324,6 +332,8 @@ export function TableInteractiveOverlay({ editor }: { editor: TiptapEditor }) {
       }
       window.removeEventListener("scroll", handleSelectionUpdate, true);
       window.removeEventListener("resize", handleSelectionUpdate);
+      window.removeEventListener("mousemove", handleDragResizeSync, true);
+      window.removeEventListener("mouseup", handleSelectionUpdate, true);
     };
   }, [editor, updatePositions]);
 

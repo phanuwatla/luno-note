@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence } from "framer-motion";
 import {
   CheckCircle2,
   ChevronDown,
@@ -23,6 +24,7 @@ import {
   FileCode,
   FileText,
   StickyNote,
+  Sticker,
   SquareDashed,
   Shapes,
   Link2,
@@ -97,8 +99,12 @@ import type {
 import {
   CANVAS_MINIMAP_OPEN_STORAGE_KEY,
   CANVAS_MINIMAP_SYNC_EVENT,
+  MAX_CANVAS_ZOOM,
+  MIN_CANVAS_ZOOM,
   MIN_NODE_HEIGHT,
   MIN_NODE_WIDTH,
+  MIN_STICKER_DIMENSION,
+  isCanvasStickerNode,
   loadPersistedCanvasMinimapOpen,
   parseCanvasDocument,
   sanitizeCanvasLinkUrl,
@@ -181,29 +187,25 @@ import {
 } from "./CanvasToolbar";
 import { CanvasMinimap } from "./CanvasMinimap";
 import { CanvasFilePickerDialog } from "./CanvasFilePickerDialog";
+import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePickerDialog";
+import { StickerSidePanel } from "@/components/shared/StickerSidePanel";
+import { imageLocalCache } from "@/components/editor/ImageNodeView";
 import VideoPlayer from "@/components/editor/VideoPlayer";
 import { resolveFilePreviewMeta } from "@/lib/canvas/canvasMediaResolver";
-
-const ROTATE_CURSOR_CACHE = new Map<number, string>();
-
-function getFigmaRotateCursor(angleDeg: number): string {
-  const snapped = (((Math.round(angleDeg / 15) * 15) % 360) + 360) % 360;
-  const cached = ROTATE_CURSOR_CACHE.get(snapped);
-  if (cached) return cached;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 20 20">` +
-    `<g transform="rotate(${snapped} 10 10)">` +
-    `<path d="M17.2 5.5L12.8 2.4V4.6A8.9 8.9 0 0 0 4.6 12.8H2.4L5.5 17.2L8.6 12.8H6.4A7.1 7.1 0 0 1 12.8 6.4V8.6Z" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke"/>` +
-    `</g></svg>`;
-  const value = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 9 9, grab`;
-  ROTATE_CURSOR_CACHE.set(snapped, value);
-  return value;
-}
-
-function getRotateCursorForPoint(center: CanvasPoint, worldPt: CanvasPoint): string {
-  const deg = (Math.atan2(worldPt.y - center.y, worldPt.x - center.x) * 180) / Math.PI + 135;
-  return getFigmaRotateCursor(deg);
-}
+import { compressImageFile } from "@/lib/imageCompressor";
+import { getImageFromIndexedDb, saveImageToIndexedDb } from "@/lib/imageStore";
+import { isKnownStickerCdnUrl, type StickerSelectionPayload } from "@/lib/stickerCatalog";
+import {
+  blobToDataUrl,
+  persistCustomStickerToWorkspace,
+  resolveCachedStickerDataUrl,
+  warmStickerCache,
+} from "@/lib/stickerStore";
+import {
+  computeAnchoredProportionalResize,
+  computeAnchoredRectResize,
+  getRotateCursorForPoint,
+} from "@/lib/selectionCursor";
 
 export type CanvasSaveStatus =
   | "idle"
@@ -257,9 +259,12 @@ interface CanvasEditorViewProps {
   onRequestShare?: () => void;
   isSharingLoading?: boolean;
   onOpenVersionHistory?: () => void;
+  externalRightPanelOpen?: boolean;
+  onWillOpenStickerPanel?: () => void;
   onRelockNote?: (noteId: string) => void;
   onSelectNote?: (noteId: string, split?: boolean) => void;
   onOpenWebTab?: (url: string, title?: string) => void;
+  rootDirHandle?: FileSystemDirectoryHandle | null;
   assetBlobUrlMap?: Map<string, string>;
   resolveAssetDataUrl?: (assetPath: string) => Promise<string | null>;
   onViewerStateChange?: (state: CanvasViewerLiveState) => void;
@@ -275,6 +280,30 @@ function normalizeCanvasContent(content: string | null | undefined): string {
 }
 
 const MAX_PENDING_EMITTED_SNAPSHOTS = 64;
+const PEN_PALM_REJECTION_GRACE_MS = 800;
+const PALM_TOUCH_MAX_DIM_PX = 28;
+const MULTI_TOUCH_COOLDOWN_MS = 260;
+
+function isStylusEraserEvent(e: {
+  pointerType?: string;
+  button?: number;
+  buttons?: number;
+}): boolean {
+  return e.pointerType === "pen" && (e.button === 5 || ((e.buttons ?? 0) & 32) !== 0);
+}
+
+function extractPenPressure(
+  pointerType: string,
+  pressure: number,
+  prevPressure?: number
+): number | undefined {
+  if (pointerType !== "pen" || !Number.isFinite(pressure) || pressure <= 0) {
+    return undefined;
+  }
+  const clamped = Math.max(0.05, Math.min(1, pressure));
+  const smoothed = prevPressure !== undefined ? prevPressure * 0.35 + clamped * 0.65 : clamped;
+  return Math.round(smoothed * 1000) / 1000;
+}
 
 export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorViewProps>(
   function CanvasEditorView(
@@ -293,9 +322,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       onRequestShare,
       isSharingLoading = false,
       onOpenVersionHistory,
+      externalRightPanelOpen = false,
+      onWillOpenStickerPanel,
       onRelockNote,
       onSelectNote,
       onOpenWebTab,
+      rootDirHandle,
       assetBlobUrlMap,
       resolveAssetDataUrl,
       onViewerStateChange,
@@ -765,9 +797,24 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const pendingGuidesRef = useRef<CanvasAlignmentGuide[]>([]);
   const [draftEdge, setDraftEdge] = useState<DraftEdgePreview | null>(null);
   const [activeStroke, setActiveStroke] = useState<CanvasStroke | null>(null);
+  const activeStrokeRef = useRef<CanvasStroke | null>(null);
+  const activeTouchesRef = useRef<Map<number, CanvasPoint>>(new Map());
+  const isPenHoveringRef = useRef<boolean>(false);
+  const lastPenActivityAtRef = useRef<number>(0);
+  const multiTouchCooldownUntilRef = useRef<number>(0);
 
   // Dialogs & Lightbox state
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [workspaceImageDialogOpen, setWorkspaceImageDialogOpen] = useState(false);
+  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
+  const stickerInsertStaggerRef = useRef(0);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const assetBlobUrlMapRef = useRef<Map<string, string>>(assetBlobUrlMap || new Map());
+  if (assetBlobUrlMap && assetBlobUrlMapRef.current !== assetBlobUrlMap) {
+    assetBlobUrlMapRef.current = assetBlobUrlMap;
+  }
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState("");
   const [linkTitleInput, setLinkTitleInput] = useState("");
@@ -984,6 +1031,262 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       setActiveTool("select");
     },
     [addNodeAt, getViewportCenterWorld]
+  );
+
+  const handleAddImageNode = useCallback(
+    (fileOrUrl: string, options?: { worldPos?: CanvasPoint | null; subpath?: string }) => {
+      const center = options?.worldPos || pendingAddWorldPosRef.current || getViewportCenterWorld();
+      const width = 320;
+      const height = 240;
+      const id = `file-${crypto.randomUUID().slice(0, 8)}`;
+      addNodeAt({
+        id,
+        type: "file",
+        x: Math.round(center.x - width / 2),
+        y: Math.round(center.y - height / 2),
+        width,
+        height,
+        file: fileOrUrl,
+        ...(options?.subpath ? { subpath: options.subpath } : {}),
+      });
+      pendingAddWorldPosRef.current = null;
+      setActiveTool("select");
+    },
+    [addNodeAt, getViewportCenterWorld]
+  );
+
+  // Close docked Canvas sticker panel when an external right panel (More / Version History) opens or view becomes read-only
+  useEffect(() => {
+    if ((externalRightPanelOpen || readOnly) && stickerPanelOpen) {
+      setStickerPanelOpen(false);
+      pendingAddWorldPosRef.current = null;
+    }
+  }, [externalRightPanelOpen, readOnly, stickerPanelOpen]);
+
+  const toggleStickerPanel = useCallback(() => {
+    setStickerPanelOpen((prev) => {
+      if (prev) {
+        pendingAddWorldPosRef.current = null;
+        return false;
+      }
+      pendingAddWorldPosRef.current = null;
+      stickerInsertStaggerRef.current = 0;
+      onWillOpenStickerPanel?.();
+      return true;
+    });
+  }, [onWillOpenStickerPanel]);
+
+  const openStickerPanelAt = useCallback(
+    (worldPos?: CanvasPoint | null) => {
+      pendingAddWorldPosRef.current = worldPos ?? null;
+      stickerInsertStaggerRef.current = 0;
+      onWillOpenStickerPanel?.();
+      setStickerPanelOpen(true);
+    },
+    [onWillOpenStickerPanel]
+  );
+
+  const handleInsertSticker = useCallback(
+    async (payload: StickerSelectionPayload, worldPos?: CanvasPoint | null) => {
+      const explicitPos = worldPos || pendingAddWorldPosRef.current;
+      const baseCenter = explicitPos || getViewportCenterWorld();
+      const stagger = explicitPos ? 0 : (stickerInsertStaggerRef.current % 5) * 24;
+      if (!explicitPos) {
+        stickerInsertStaggerRef.current += 1;
+      }
+      const center = { x: baseCenter.x + stagger, y: baseCenter.y + stagger };
+      const size = 128;
+      let targetFile = payload.url;
+
+      if (payload.packId === "custom" && payload.customStickerId) {
+        const persisted = await persistCustomStickerToWorkspace(
+          payload.customStickerId,
+          rootDirHandle
+        );
+        if (!persisted) return;
+        targetFile = persisted.relativePath;
+        imageLocalCache.set(persisted.relativePath, persisted.previewUrl);
+        assetBlobUrlMapRef.current.set(persisted.relativePath, persisted.previewUrl);
+      } else if (payload.url) {
+        warmStickerCache(payload.url);
+      }
+
+      if (!targetFile) return;
+
+      const id = `sticker-${crypto.randomUUID().slice(0, 8)}`;
+      addNodeAt({
+        id,
+        type: "file",
+        x: Math.round(center.x - size / 2),
+        y: Math.round(center.y - size / 2),
+        width: size,
+        height: size,
+        file: targetFile,
+        subpath: "#sticker",
+      });
+      pendingAddWorldPosRef.current = null;
+      setActiveTool("select");
+    },
+    [addNodeAt, getViewportCenterWorld, rootDirHandle]
+  );
+
+  const handleApplyImageUrl = useCallback(() => {
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) return;
+    const normalizedInput =
+      !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && trimmed.includes(".")
+        ? `https://${trimmed}`
+        : trimmed;
+    let safeUrl = "";
+    try {
+      const parsed = new URL(normalizedInput);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        safeUrl = parsed.href;
+      }
+    } catch {
+      safeUrl = "";
+    }
+    if (!safeUrl) {
+      toast({
+        title: t("common.error"),
+        description: t("canvas.invalidLinkUrl"),
+        variant: "destructive",
+      });
+      return;
+    }
+    handleAddImageNode(safeUrl, { subpath: "#image" });
+    setImageUrlInput("");
+    setImageDialogOpen(false);
+  }, [imageUrlInput, handleAddImageNode, t]);
+
+  const handleInsertWorkspaceImage = useCallback(
+    (targetNote: Note, relativePath: string, blobUrl?: string) => {
+      const normalizedRelPath = targetNote.fileName
+        ? targetNote.folderPath
+          ? `${targetNote.folderPath}/${targetNote.fileName}`.replace(/\\/g, "/").replace(/^\/+/, "")
+          : targetNote.fileName.replace(/\\/g, "/").replace(/^\/+/, "")
+        : relativePath.replace(/\\/g, "/").replace(/^(\.\.\/)+/, "").replace(/^\/+/, "");
+
+      let decodedRelPath = normalizedRelPath;
+      try {
+        decodedRelPath = decodeURIComponent(normalizedRelPath);
+      } catch {
+        /* ignore */
+      }
+
+      if (blobUrl) {
+        imageLocalCache.set(normalizedRelPath, blobUrl);
+        imageLocalCache.set(decodedRelPath, blobUrl);
+        assetBlobUrlMapRef.current.set(normalizedRelPath, blobUrl);
+        assetBlobUrlMapRef.current.set(decodedRelPath, blobUrl);
+      }
+
+      handleAddImageNode(decodedRelPath, { subpath: "#image" });
+      setWorkspaceImageDialogOpen(false);
+    },
+    [handleAddImageNode]
+  );
+
+  const handleImageUpload = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+
+      const isImageFile =
+        file.type.startsWith("image/") ||
+        /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$/i.test(file.name || "");
+      if (!isImageFile) {
+        toast({
+          title: t("common.error"),
+          description: t("editor.invalidImageFile"),
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const rawName = (file.name || `image_${Date.now()}.png`).replace(/[\\/:*?"<>|]+/g, "_");
+      let finalBlob: Blob = file;
+      try {
+        const compressed = await compressImageFile(file);
+        if (compressed?.blob) {
+          finalBlob = compressed.blob;
+        }
+      } catch {
+        finalBlob = file;
+      }
+
+      let uniqueTargetName = rawName;
+      const electronAPI = typeof window !== "undefined" ? window.electronAPI : undefined;
+      if (electronAPI?.getSavedWorkspace && electronAPI?.readDirectoryFiles) {
+        try {
+          const saved = await electronAPI.getSavedWorkspace();
+          if (saved?.folderPath) {
+            const attachmentsFolder = `${saved.folderPath}/attachments`;
+            const existingFiles = (await electronAPI.readDirectoryFiles(attachmentsFolder)) || [];
+            const existingNames = new Set(
+              existingFiles.map((f) => (typeof f === "string" ? f : f?.name))
+            );
+            const lastDot = rawName.lastIndexOf(".");
+            const baseName = lastDot > 0 ? rawName.slice(0, lastDot) : rawName;
+            const ext = lastDot > 0 ? rawName.slice(lastDot) : "";
+            let counter = 1;
+            while (existingNames.has(uniqueTargetName)) {
+              uniqueTargetName = `${baseName} ${counter}${ext}`;
+              counter += 1;
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const relPath = `attachments/${uniqueTargetName}`;
+      const blobUrl = URL.createObjectURL(finalBlob);
+      imageLocalCache.set(relPath, blobUrl);
+      imageLocalCache.set(uniqueTargetName, blobUrl);
+      assetBlobUrlMapRef.current.set(relPath, blobUrl);
+      assetBlobUrlMapRef.current.set(uniqueTargetName, blobUrl);
+
+      handleAddImageNode(relPath, { subpath: "#image" });
+
+      void saveImageToIndexedDb(relPath, finalBlob).catch(() => {
+        /* ignore */
+      });
+
+      // Persist to Electron workspace attachments/ folder
+      if (electronAPI?.getSavedWorkspace) {
+        void (async () => {
+          try {
+            const saved = await electronAPI.getSavedWorkspace();
+            if (!saved?.folderPath) return;
+            const fullAttachmentPath = `${saved.folderPath}/attachments/${uniqueTargetName}`;
+            if (electronAPI.writeFileBuffer) {
+              const buffer = await finalBlob.arrayBuffer();
+              await electronAPI.writeFileBuffer({ fullPath: fullAttachmentPath, buffer });
+            }
+          } catch (err) {
+            console.warn("Failed to save canvas image attachment in Electron workspace:", err);
+          }
+        })();
+      }
+
+      // Persist to Web File System Access API attachments/ folder
+      if (rootDirHandle) {
+        void (async () => {
+          try {
+            const attachmentsDir = await rootDirHandle.getDirectoryHandle("attachments", { create: true });
+            const fileHandle = await attachmentsDir.getFileHandle(uniqueTargetName, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(finalBlob);
+            await writable.close();
+          } catch (err) {
+            console.warn("Failed to save canvas image attachment to workspace folder:", err);
+          }
+        })();
+      }
+    },
+    [handleAddImageNode, rootDirHandle, t]
   );
 
   const openAddLinkDialog = useCallback((worldPos?: CanvasPoint | null) => {
@@ -1750,6 +2053,17 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: CanvasPoint;
         startViewport: CanvasViewport;
         pointerId: number;
+        pointerType: string;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "pinch";
+        pointerIds: [number, number];
+        startMidScreen: CanvasPoint;
+        startDist: number;
+        startViewport: CanvasViewport;
+        pointerId: number;
+        pointerType: "touch";
         startedWithButtons: number;
       }
     | {
@@ -1757,6 +2071,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: CanvasPoint;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1764,6 +2079,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: CanvasPoint;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
         captured: boolean;
         startedWithButtons: number;
       }
@@ -1774,6 +2090,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         initialPositions: Map<string, { x: number; y: number }>;
         primaryId: string;
         pointerId: number;
+        pointerType: string;
         moved: boolean;
         startedWithButtons: number;
       }
@@ -1784,6 +2101,17 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startWorld: CanvasPoint;
         initialRect: CanvasRect;
         pointerId: number;
+        pointerType: string;
+        startedWithButtons: number;
+      }
+    | {
+        kind: "rotateNode";
+        nodeId: string;
+        center: CanvasPoint;
+        startMouseDeg: number;
+        baseRot: number;
+        pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1791,6 +2119,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         fromNodeId: string;
         fromSide: CanvasNodeSide;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1798,6 +2127,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         stroke: CanvasStroke;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
+        lastPressure?: number;
         startedWithButtons: number;
       }
     | {
@@ -1806,6 +2137,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: CanvasPoint;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1813,6 +2145,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         lastWorld: CanvasPoint;
         didErase: boolean;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1822,6 +2155,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: CanvasPoint;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
         moved: boolean;
         startedWithButtons: number;
       }
@@ -1832,6 +2166,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         initialStroke: CanvasStroke;
         startWorld: CanvasPoint;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
     | {
@@ -1842,6 +2177,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startMouseDeg: number;
         baseRot: number;
         pointerId: number;
+        pointerType: string;
         startedWithButtons: number;
       }
   >(null);
@@ -1889,8 +2225,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   };
 
   const finishPointerInteraction = useCallback(
-    (options?: { pointerId?: number; cancelConnect?: boolean }) => {
+    (options?: { pointerId?: number; cancelConnect?: boolean; discard?: boolean }) => {
       const current = interactionRef.current;
+      const discard = Boolean(options?.discard);
       const pointerIdToRelease = options?.pointerId ?? current?.pointerId;
       if (pointerIdToRelease != null) {
         try {
@@ -1907,7 +2244,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         return;
       }
 
-      if (current.kind === "pan") {
+      if (current.kind === "pan" || current.kind === "pinch") {
         if (panRafRef.current !== null) {
           window.cancelAnimationFrame(panRafRef.current);
           panRafRef.current = null;
@@ -1923,7 +2260,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         return;
       }
 
-      if (current.kind === "dragNodes" || current.kind === "resizeNode") {
+      if (current.kind === "dragNodes" || current.kind === "resizeNode" || current.kind === "rotateNode") {
         if (dragRafRef.current !== null) {
           window.cancelAnimationFrame(dragRafRef.current);
           dragRafRef.current = null;
@@ -1932,7 +2269,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         const finalNodes = transientNodesRef.current;
         transientNodesRef.current = null;
         setTransientNodes(null);
-        if (finalNodes) {
+        if (!discard && finalNodes) {
           commitDoc((prev) => ({
             ...prev,
             nodes: finalNodes,
@@ -1940,7 +2277,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         }
       }
 
-      if (current.kind === "connect" && !options?.cancelConnect && draftEdge?.snapNodeId && draftEdge.snapSide) {
+      if (
+        current.kind === "connect" &&
+        !discard &&
+        !options?.cancelConnect &&
+        draftEdge?.snapNodeId &&
+        draftEdge.snapSide
+      ) {
         const targetNode = latestDocRef.current.nodes.find((n) => n.id === draftEdge.snapNodeId);
         if (targetNode && current.fromNodeId !== targetNode.id) {
           const edgeId = `edge-${crypto.randomUUID().slice(0, 8)}`;
@@ -1976,7 +2319,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         transientStrokeRef.current = null;
         setTransientStroke(null);
         setHoverCursor(null);
-        if (finalStroke) {
+        if (!discard && finalStroke) {
           commitDoc((prev) => ({
             ...prev,
             luno: {
@@ -1993,7 +2336,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         const finalErased = transientErasedStrokesRef.current;
         transientErasedStrokesRef.current = null;
         setTransientErasedStrokes(null);
-        if (current.didErase && finalErased !== null) {
+        if (!discard && current.didErase && finalErased !== null) {
           commitDoc((prev) => ({
             ...prev,
             luno: {
@@ -2008,7 +2351,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         const finalBox = draftTextRectRef.current;
         draftTextRectRef.current = null;
         setDraftTextRect(null);
-        if (!options?.cancelConnect) {
+        if (!discard && !options?.cancelConnect) {
           if (finalBox && finalBox.width >= MIN_NODE_WIDTH && finalBox.height >= MIN_NODE_HEIGHT) {
             handleAddTextCard(undefined, "card", finalBox);
           } else {
@@ -2019,14 +2362,20 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
       if (current.kind === "draw") {
         const finished = current.stroke;
+        activeStrokeRef.current = null;
         setActiveStroke(null);
+        overlayDrawRef.current?.();
         // Match PDF Editor: Pen allows single-click dots, Highlighter requires drag (> 1 point)
-        if (finished.tool === "pen" || finished.points.length > 1) {
+        if (!discard && (finished.tool === "pen" || finished.points.length > 1)) {
+          const committedStroke: CanvasStroke = {
+            ...finished,
+            points: finished.points.map((pt) => ({ ...pt })),
+          };
           commitDoc((prev) => ({
             ...prev,
             luno: {
               ...(prev.luno || { version: 1 }),
-              strokes: [...(prev.luno?.strokes || []), finished],
+              strokes: [...(prev.luno?.strokes || []), committedStroke],
             },
           }));
         }
@@ -2036,7 +2385,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         const finalDraft = draftShapeRef.current;
         draftShapeRef.current = null;
         setDraftShape(null);
-        if (!options?.cancelConnect) {
+        if (!discard && !options?.cancelConnect) {
           if (finalDraft && (finalDraft.rect.width >= 16 || finalDraft.rect.height >= 16)) {
             handleAddTextCard(undefined, current.shape, finalDraft.rect, {
               enterEdit: false,
@@ -2069,62 +2418,184 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     startedWithButtons: number
   ) =>
     startedWithButtons !== 0 &&
-    (pointerType === "mouse" || pointerType === "") &&
+    (pointerType === "mouse" || pointerType === "pen" || pointerType === "") &&
     (currentButtons & startedWithButtons) === 0;
 
   useEffect(() => {
     if (!isPointerInteracting) return;
 
     const handleGlobalPointerUp = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") {
+        activeTouchesRef.current.delete(ev.pointerId);
+      }
+      const current = interactionRef.current;
+      if (!current) return;
+      if (current.kind === "pinch") {
+        if (activeTouchesRef.current.size < 2) {
+          multiTouchCooldownUntilRef.current = performance.now() + MULTI_TOUCH_COOLDOWN_MS;
+          finishInteractionRef.current({ pointerId: ev.pointerId });
+        }
+        return;
+      }
+      if (ev.pointerId !== current.pointerId) return;
       finishInteractionRef.current({ pointerId: ev.pointerId });
     };
+    const handleGlobalPointerCancel = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") {
+        activeTouchesRef.current.delete(ev.pointerId);
+      }
+      const current = interactionRef.current;
+      if (!current) return;
+      if (current.kind === "pinch") {
+        if (activeTouchesRef.current.size < 2) {
+          multiTouchCooldownUntilRef.current = performance.now() + MULTI_TOUCH_COOLDOWN_MS;
+          finishInteractionRef.current({ pointerId: ev.pointerId, cancelConnect: true });
+        }
+        return;
+      }
+      if (ev.pointerId !== current.pointerId) return;
+      finishInteractionRef.current({ pointerId: ev.pointerId, cancelConnect: true });
+    };
     const handleGlobalMouseUp = (ev: MouseEvent) => {
-      if (interactionRef.current && (ev.button === 0 || ev.button === 1)) {
+      const current = interactionRef.current;
+      if (
+        current &&
+        (current.pointerType === "mouse" || current.pointerType === "") &&
+        (ev.button === 0 || ev.button === 1)
+      ) {
         finishInteractionRef.current();
       }
     };
     const handleGlobalPointerMove = (ev: PointerEvent) => {
       const current = interactionRef.current;
-      if (!current) return;
+      if (!current || current.kind === "pinch") return;
+      if (ev.pointerId !== current.pointerId) return;
       if (hasReleasedMouseButtons(ev.pointerType, ev.buttons, current.startedWithButtons)) {
         finishInteractionRef.current({ pointerId: ev.pointerId, cancelConnect: true });
       }
     };
-    const handleGlobalCancel = () => {
+    const handleGlobalBlur = () => {
+      activeTouchesRef.current.clear();
       finishInteractionRef.current({ cancelConnect: true });
     };
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        activeTouchesRef.current.clear();
         finishInteractionRef.current({ cancelConnect: true });
       }
     };
 
     window.addEventListener("pointerup", handleGlobalPointerUp);
-    window.addEventListener("pointercancel", handleGlobalCancel);
+    window.addEventListener("pointercancel", handleGlobalPointerCancel);
     window.addEventListener("mouseup", handleGlobalMouseUp);
     window.addEventListener("pointermove", handleGlobalPointerMove);
-    window.addEventListener("blur", handleGlobalCancel);
+    window.addEventListener("blur", handleGlobalBlur);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("pointerup", handleGlobalPointerUp);
-      window.removeEventListener("pointercancel", handleGlobalCancel);
+      window.removeEventListener("pointercancel", handleGlobalPointerCancel);
       window.removeEventListener("mouseup", handleGlobalMouseUp);
       window.removeEventListener("pointermove", handleGlobalPointerMove);
-      window.removeEventListener("blur", handleGlobalCancel);
+      window.removeEventListener("blur", handleGlobalBlur);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [isPointerInteracting]);
 
   useEffect(() => {
     if ((!isVisible || readOnly) && interactionRef.current) {
+      activeTouchesRef.current.clear();
       finishInteractionRef.current({ cancelConnect: true });
     }
   }, [isVisible, readOnly]);
 
+  const shouldRejectTouchAsPalm = useCallback(
+    (e: React.PointerEvent, tool: CanvasTool): boolean => {
+      if (e.pointerType !== "touch") return false;
+      const current = interactionRef.current;
+      if (current && current.pointerType === "pen") return true;
+      const isInkTool = tool === "pen" || tool === "highlighter" || tool === "eraser";
+      if (!isInkTool) return false;
+      const now = performance.now();
+      if (
+        isPenHoveringRef.current ||
+        now - lastPenActivityAtRef.current < PEN_PALM_REJECTION_GRACE_MS
+      ) {
+        return true;
+      }
+      const contactW = typeof e.width === "number" ? e.width : 0;
+      const contactH = typeof e.height === "number" ? e.height : 0;
+      if (contactW > PALM_TOUCH_MAX_DIM_PX || contactH > PALM_TOUCH_MAX_DIM_PX) {
+        return true;
+      }
+      return false;
+    },
+    []
+  );
+
   const handleBackgroundPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pointerType = e.pointerType || "mouse";
+    const screenPt = getLocalScreenPoint(e);
+
+    if (pointerType === "pen") {
+      isPenHoveringRef.current = true;
+      lastPenActivityAtRef.current = performance.now();
+    }
+
+    // Active stylus palm rejection: never let stray palm/touch disrupt stylus writing
+    if (shouldRejectTouchAsPalm(e, activeTool)) {
+      return;
+    }
+
+    // Track multi-touch pointers for 2-finger pinch-zoom & pan (matching PDF Editor multi-touch guard)
+    if (pointerType === "touch") {
+      activeTouchesRef.current.set(e.pointerId, screenPt);
+      if (activeTouchesRef.current.size >= 2) {
+        e.preventDefault();
+        const existing = interactionRef.current;
+        if (existing && existing.pointerType === "touch" && existing.kind !== "pinch") {
+          finishPointerInteraction({ cancelConnect: true, discard: true });
+        }
+        if (!interactionRef.current || interactionRef.current.kind === "pinch") {
+          const entries = Array.from(activeTouchesRef.current.entries());
+          const [id1, p1] = entries[0];
+          const [id2, p2] = entries[1];
+          pendingPanViewportRef.current = null;
+          hasUserAdjustedViewportRef.current = true;
+          setIsViewportInteracting(true);
+          setIsPointerInteracting(true);
+          interactionRef.current = {
+            kind: "pinch",
+            pointerIds: [id1, id2],
+            startMidScreen: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 },
+            startDist: Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+            startViewport: { ...viewportRef.current },
+            pointerId: id1,
+            pointerType: "touch",
+            startedWithButtons: 0,
+          };
+        }
+        return;
+      }
+      if (performance.now() < multiTouchCooldownUntilRef.current) {
+        return;
+      }
+    }
+
+    // Ignore secondary non-primary pointers while another interaction is active
+    if (e.isPrimary === false) {
+      return;
+    }
+
     if (interactionRef.current) {
+      if (interactionRef.current.pointerId !== e.pointerId) {
+        // Never allow another pointer to cancel an active stylus stroke
+        if (interactionRef.current.pointerType === "pen") {
+          return;
+        }
+      }
       finishPointerInteraction({ cancelConnect: true });
     }
+
     containerRef.current?.focus({ preventScroll: true });
     if (editingNodeId) {
       setEditingNodeId(null);
@@ -2133,8 +2604,18 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       setEditingEdgeId(null);
     }
 
-    const screenPt = getLocalScreenPoint(e);
     const worldPt = screenToWorld(screenPt, viewportRef.current);
+    const isStylusEraser = isStylusEraserEvent(e);
+
+    // Prevent Radix ContextMenuTrigger's 700ms touch/pen long-press timer and compat mouse events
+    // while keeping mouse right-click context menu 100% functional
+    if (
+      pointerType === "pen" ||
+      (pointerType === "touch" &&
+        (activeTool !== "select" || spacePressed))
+    ) {
+      e.preventDefault();
+    }
 
     // Middle-click, Space+Drag, or Hand tool -> Pan camera
     if (e.button === 1 || spacePressed || activeTool === "hand") {
@@ -2152,14 +2633,40 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: screenPt,
         startViewport: { ...viewportRef.current },
         pointerId: e.pointerId,
+        pointerType,
         startedWithButtons: e.buttons,
       };
       return;
     }
 
-    if (e.button !== 0) return;
+    // Hardware stylus tail eraser (button === 5 / buttons & 32) works from any tool!
+    if (!readOnly && isStylusEraser) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      transientErasedStrokesRef.current = latestDocRef.current.luno?.strokes ?? [];
+      const didErase = eraseWithCapsule(worldPt, worldPt);
+      setIsPointerInteracting(true);
+      interactionRef.current = {
+        kind: "erase",
+        lastWorld: worldPt,
+        didErase,
+        pointerId: e.pointerId,
+        pointerType,
+        startedWithButtons: e.buttons,
+      };
+      return;
+    }
+
+    if (e.button !== 0) {
+      if (pointerType === "touch") activeTouchesRef.current.delete(e.pointerId);
+      return;
+    }
 
     if (!readOnly && activeTool === "sticky") {
+      if (pointerType === "touch") activeTouchesRef.current.delete(e.pointerId);
       handleAddTextCard(worldPt, "sticky");
       return;
     }
@@ -2176,12 +2683,14 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: screenPt,
         startWorld: worldPt,
         pointerId: e.pointerId,
+        pointerType,
         startedWithButtons: e.buttons,
       };
       return;
     }
 
     if (!readOnly && activeTool === "group") {
+      if (pointerType === "touch") activeTouchesRef.current.delete(e.pointerId);
       handleAddGroup(worldPt);
       return;
     }
@@ -2193,23 +2702,35 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         /* ignore */
       }
       const isHighlighter = activeTool === "highlighter";
+      const initialPressure = isHighlighter
+        ? undefined
+        : extractPenPressure(pointerType, e.pressure);
+      const startPoint: CanvasPoint = {
+        x: Math.round(worldPt.x * 100) / 100,
+        y: Math.round(worldPt.y * 100) / 100,
+        ...(initialPressure !== undefined ? { p: initialPressure } : {}),
+      };
       const stroke: CanvasStroke = {
         id: `stroke-${crypto.randomUUID().slice(0, 8)}`,
         tool: activeTool,
         color: isHighlighter ? highlightColor : penColor,
         width: isHighlighter ? highlightWidth : penWidth,
         opacity: isHighlighter ? ANNOTATION_TOOL_DEFAULTS.highlightOpacity : 1,
-        points: [{ x: worldPt.x, y: worldPt.y, p: e.pressure || 0.5 }],
+        points: [startPoint],
       };
+      activeStrokeRef.current = stroke;
       setIsPointerInteracting(true);
       interactionRef.current = {
         kind: "draw",
         stroke,
         startWorld: worldPt,
         pointerId: e.pointerId,
+        pointerType,
+        lastPressure: initialPressure,
         startedWithButtons: e.buttons,
       };
       setActiveStroke(stroke);
+      overlayDrawRef.current?.();
       return;
     }
 
@@ -2226,6 +2747,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startScreen: screenPt,
         startWorld: worldPt,
         pointerId: e.pointerId,
+        pointerType,
         startedWithButtons: e.buttons,
       };
       return;
@@ -2245,6 +2767,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         lastWorld: worldPt,
         didErase,
         pointerId: e.pointerId,
+        pointerType,
         startedWithButtons: e.buttons,
       };
       return;
@@ -2282,6 +2805,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 startMouseDeg,
                 baseRot: currentSelected.rotation || 0,
                 pointerId: e.pointerId,
+                pointerType,
                 startedWithButtons: e.buttons,
               };
             } else {
@@ -2292,6 +2816,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 initialStroke: currentSelected,
                 startWorld: worldPt,
                 pointerId: e.pointerId,
+                pointerType,
                 startedWithButtons: e.buttons,
               };
             }
@@ -2300,7 +2825,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         }
       }
 
-      const hitTolerance = 8 / Math.max(0.3, zoom);
+      const hitTolerance = (pointerType === "touch" ? 14 : 8) / Math.max(0.3, zoom);
       let hitStroke: CanvasStroke | null = null;
       for (let i = existingStrokes.length - 1; i >= 0; i--) {
         if (hitTestStroke(existingStrokes[i], worldPt, hitTolerance)) {
@@ -2327,6 +2852,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             startScreen: screenPt,
             startWorld: worldPt,
             pointerId: e.pointerId,
+            pointerType,
             moved: false,
             startedWithButtons: e.buttons,
           };
@@ -2347,6 +2873,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       startScreen: screenPt,
       startWorld: worldPt,
       pointerId: e.pointerId,
+      pointerType,
       captured: false,
       startedWithButtons: e.buttons,
     };
@@ -2354,7 +2881,36 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
   const handlePointerDownNode = useCallback(
     (e: React.PointerEvent, node: CanvasNode) => {
+      const pointerType = e.pointerType || "mouse";
+      if (pointerType === "pen") {
+        isPenHoveringRef.current = true;
+        lastPenActivityAtRef.current = performance.now();
+      }
+      if (isStylusEraserEvent(e)) {
+        return; // Let background stylus tail eraser work over cards
+      }
+      if (pointerType === "touch") {
+        if (shouldRejectTouchAsPalm(e, activeTool)) {
+          e.stopPropagation();
+          return;
+        }
+        // Let 2nd finger bubble to canvas viewport for seamless 2-finger pinch-zoom over cards
+        if (activeTouchesRef.current.size >= 1) {
+          return;
+        }
+        if (performance.now() < multiTouchCooldownUntilRef.current) {
+          e.stopPropagation();
+          return;
+        }
+      }
+      if (e.isPrimary === false) {
+        return;
+      }
       if (interactionRef.current) {
+        if (interactionRef.current.pointerType === "pen" && pointerType === "touch") {
+          e.stopPropagation();
+          return;
+        }
         finishInteractionRef.current({ cancelConnect: true });
       }
       containerRef.current?.focus({ preventScroll: true });
@@ -2391,6 +2947,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (readOnly || e.button !== 0) return;
 
       const screenPt = getLocalScreenPoint(e);
+      if (pointerType === "touch") {
+        activeTouchesRef.current.set(e.pointerId, screenPt);
+      }
       const worldPt = screenToWorld(screenPt, viewportRef.current);
 
       const initialPositions = new Map<string, { x: number; y: number }>();
@@ -2418,11 +2977,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         initialPositions,
         primaryId: node.id,
         pointerId: e.pointerId,
+        pointerType,
         moved: false,
         startedWithButtons: e.buttons,
       };
     },
-    [spacePressed, activeTool, editingNodeId, selectedNodeIds, readOnly, doc.nodes]
+    [spacePressed, activeTool, editingNodeId, selectedNodeIds, readOnly, doc.nodes, shouldRejectTouchAsPalm]
   );
 
   const handleStartResize = useCallback(
@@ -2447,10 +3007,59 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         startWorld: worldPt,
         initialRect: { x: node.x, y: node.y, width: node.width, height: node.height },
         pointerId: e.pointerId,
+        pointerType: e.pointerType || "mouse",
         startedWithButtons: e.buttons,
       };
     },
     [readOnly]
+  );
+
+  const handleStartRotateNode = useCallback(
+    (e: React.PointerEvent, node: CanvasNode) => {
+      if (readOnly) return;
+      if (interactionRef.current) {
+        finishInteractionRef.current({ cancelConnect: true });
+      }
+      e.stopPropagation();
+      const screenPt = getLocalScreenPoint(e);
+      const worldPt = screenToWorld(screenPt, viewportRef.current);
+      const center = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
+      const startMouseDeg =
+        (Math.atan2(worldPt.y - center.y, worldPt.x - center.x) * 180) / Math.PI;
+      try {
+        containerRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      setHoverCursor(getRotateCursorForPoint(center, worldPt));
+      setIsPointerInteracting(true);
+      interactionRef.current = {
+        kind: "rotateNode",
+        nodeId: node.id,
+        center,
+        startMouseDeg,
+        baseRot: node.rotation || 0,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType || "mouse",
+        startedWithButtons: e.buttons,
+      };
+    },
+    [readOnly]
+  );
+
+  const handleResetNodeRotation = useCallback(
+    (nodeId: string) => {
+      if (readOnly) return;
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => {
+          if (n.id !== nodeId) return n;
+          const { rotation: _removed, ...rest } = n;
+          return rest;
+        }),
+      }));
+    },
+    [commitDoc, readOnly]
   );
 
   const handleStartConnect = useCallback(
@@ -2473,6 +3082,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         fromNodeId: node.id,
         fromSide: side,
         pointerId: e.pointerId,
+        pointerType: e.pointerType || "mouse",
         startedWithButtons: e.buttons,
       };
       setDraftEdge({
@@ -2523,7 +3133,17 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   );
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pointerType = e.pointerType || "mouse";
+    if (pointerType === "pen") {
+      isPenHoveringRef.current = true;
+      lastPenActivityAtRef.current = performance.now();
+    }
+
     const screenPt = getLocalScreenPoint(e);
+    if (pointerType === "touch" && activeTouchesRef.current.has(e.pointerId)) {
+      activeTouchesRef.current.set(e.pointerId, screenPt);
+    }
+
     const current = interactionRef.current;
 
     if (!current) {
@@ -2577,7 +3197,41 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       return;
     }
 
-    if (hasReleasedMouseButtons(e.pointerType, e.buttons, current.startedWithButtons)) {
+    if (current.kind === "pinch") {
+      const p1 = activeTouchesRef.current.get(current.pointerIds[0]);
+      const p2 = activeTouchesRef.current.get(current.pointerIds[1]);
+      if (!p1 || !p2) return;
+      const midScreen: CanvasPoint = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const scale = dist / current.startDist;
+      const nextZoom = Math.min(
+        MAX_CANVAS_ZOOM,
+        Math.max(MIN_CANVAS_ZOOM, current.startViewport.zoom * scale)
+      );
+      const worldAtStartMid = screenToWorld(current.startMidScreen, current.startViewport);
+      const nextVp: CanvasViewport = {
+        zoom: nextZoom,
+        x: midScreen.x - worldAtStartMid.x * nextZoom,
+        y: midScreen.y - worldAtStartMid.y * nextZoom,
+      };
+      pendingPanViewportRef.current = nextVp;
+      if (panRafRef.current === null) {
+        panRafRef.current = window.requestAnimationFrame(() => {
+          panRafRef.current = null;
+          const pending = pendingPanViewportRef.current;
+          if (!pending) return;
+          scheduleViewportSync(pending, 90);
+        });
+      }
+      return;
+    }
+
+    // Strictly isolate the active pointer so stray palm/secondary touches never pollute strokes or drags
+    if (e.pointerId !== current.pointerId) {
+      return;
+    }
+
+    if (hasReleasedMouseButtons(pointerType, e.buttons, current.startedWithButtons)) {
       finishPointerInteraction({ pointerId: e.pointerId, cancelConnect: true });
       return;
     }
@@ -2715,29 +3369,53 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       const dx = worldPt.x - current.startWorld.x;
       const dy = worldPt.y - current.startWorld.y;
       const r = current.initialRect;
+      const targetNode = doc.nodes.find((n) => n.id === current.nodeId);
+      const isSticker = isCanvasStickerNode(targetNode);
+      const minW = isSticker ? MIN_STICKER_DIMENSION : MIN_NODE_WIDTH;
+      const minH = isSticker ? MIN_STICKER_DIMENSION : MIN_NODE_HEIGHT;
       let nextX = r.x;
       let nextY = r.y;
       let nextW = r.width;
       let nextH = r.height;
 
-      if (current.handle.includes("e")) nextW = Math.max(MIN_NODE_WIDTH, r.width + dx);
-      if (current.handle.includes("s")) nextH = Math.max(MIN_NODE_HEIGHT, r.height + dy);
-      if (current.handle.includes("w")) {
-        const w = Math.max(MIN_NODE_WIDTH, r.width - dx);
-        nextX = r.x + (r.width - w);
-        nextW = w;
-      }
-      if (current.handle.includes("n")) {
-        const h = Math.max(MIN_NODE_HEIGHT, r.height - dy);
-        nextY = r.y + (r.height - h);
-        nextH = h;
-      }
-
-      if (snapToGrid) {
-        nextX = Math.round(nextX / 12) * 12;
-        nextY = Math.round(nextY / 12) * 12;
-        nextW = Math.max(MIN_NODE_WIDTH, Math.round(nextW / 12) * 12);
-        nextH = Math.max(MIN_NODE_HEIGHT, Math.round(nextH / 12) * 12);
+      if (isSticker) {
+        const aspect = Math.max(0.1, r.height / Math.max(1, r.width));
+        const effectiveMinW = Math.max(minW, Math.ceil(minH / aspect));
+        const rotDeg = targetNode?.rotation || 0;
+        const resized = computeAnchoredProportionalResize({
+          handle: current.handle,
+          centerX: r.x + r.width / 2,
+          centerY: r.y + r.height / 2,
+          width: r.width,
+          height: r.height,
+          rotationDeg: rotDeg,
+          dx,
+          dy,
+          minWidth: effectiveMinW,
+          snapWidthStep: snapToGrid && Math.abs(rotDeg) < 0.05 ? 12 : undefined,
+        });
+        nextW = resized.width;
+        nextH = resized.height;
+        nextX = resized.centerX - nextW / 2;
+        nextY = resized.centerY - nextH / 2;
+      } else {
+        const resized = computeAnchoredRectResize({
+          handle: current.handle,
+          x: r.x,
+          y: r.y,
+          width: r.width,
+          height: r.height,
+          rotationDeg: 0,
+          dx,
+          dy,
+          minWidth: minW,
+          minHeight: minH,
+          snapGrid: snapToGrid ? 12 : undefined,
+        });
+        nextX = resized.x;
+        nextY = resized.y;
+        nextW = resized.width;
+        nextH = resized.height;
       }
 
       transientNodesRef.current = doc.nodes.map((n) =>
@@ -2749,6 +3427,37 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               width: Math.round(nextW),
               height: Math.round(nextH),
             }
+          : n
+      );
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (transientNodesRef.current) {
+            setTransientNodes(transientNodesRef.current);
+          }
+        });
+      }
+      return;
+    }
+
+    if (current.kind === "rotateNode") {
+      setHoverCursor(getRotateCursorForPoint(current.center, worldPt));
+      const curMouseDeg =
+        (Math.atan2(worldPt.y - current.center.y, worldPt.x - current.center.x) * 180) / Math.PI;
+      const rawTargetDeg = current.baseRot + (curMouseDeg - current.startMouseDeg);
+      const snappedDeg = snapRotationAngle(rawTargetDeg, e.shiftKey);
+      let normalized = ((snappedDeg + 180) % 360 + 360) % 360 - 180;
+      if (normalized === -180) normalized = 180;
+      const finalRot = Math.round(normalized * 10) / 10;
+
+      transientNodesRef.current = doc.nodes.map((n) =>
+        n.id === current.nodeId
+          ? Math.abs(finalRot) > 0.05
+            ? { ...n, rotation: finalRot }
+            : (() => {
+                const { rotation: _r, ...rest } = n;
+                return rest;
+              })()
           : n
       );
       if (dragRafRef.current === null) {
@@ -2853,33 +3562,77 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       const pts = current.stroke.points;
       if (current.stroke.tool === "highlighter" && e.shiftKey) {
         const snappedEnd = constrainDrawPoint(current.startWorld, worldPt, "highlighter", true);
-        const nextStroke: CanvasStroke = {
-          ...current.stroke,
-          points: [
-            { x: Math.round(current.startWorld.x * 100) / 100, y: Math.round(current.startWorld.y * 100) / 100 },
-            { x: Math.round(snappedEnd.x * 100) / 100, y: Math.round(snappedEnd.y * 100) / 100 },
-          ],
-        };
-        current.stroke = nextStroke;
-        setActiveStroke(nextStroke);
+        current.stroke.points = [
+          {
+            x: Math.round(current.startWorld.x * 100) / 100,
+            y: Math.round(current.startWorld.y * 100) / 100,
+          },
+          {
+            x: Math.round(snappedEnd.x * 100) / 100,
+            y: Math.round(snappedEnd.y * 100) / 100,
+          },
+        ];
+        activeStrokeRef.current = current.stroke;
+        overlayDrawRef.current?.();
         return;
       }
-      const last = pts[pts.length - 1];
-      const distSq = (worldPt.x - last.x) ** 2 + (worldPt.y - last.y) ** 2;
-      if (distSq >= 2.25) {
-        const nextStroke: CanvasStroke = {
-          ...current.stroke,
-          points: [
-            ...pts,
-            {
-              x: Math.round(worldPt.x * 100) / 100,
-              y: Math.round(worldPt.y * 100) / 100,
-              p: e.pressure || 0.5,
-            },
-          ],
-        };
-        current.stroke = nextStroke;
-        setActiveStroke(nextStroke);
+
+      const rect = containerRef.current?.getBoundingClientRect();
+      const nativeEv = e.nativeEvent as PointerEvent & {
+        getCoalescedEvents?: () => PointerEvent[];
+      };
+      const coalesced =
+        typeof nativeEv?.getCoalescedEvents === "function"
+          ? nativeEv.getCoalescedEvents()
+          : null;
+      const samples: Array<{
+        clientX: number;
+        clientY: number;
+        pressure: number;
+        pointerType?: string;
+      }> = coalesced && coalesced.length > 0 ? coalesced : [e];
+
+      const safeZoom = Math.max(0.15, viewportRef.current.zoom);
+      const minScreenStep = pointerType === "pen" ? 1.0 : 1.5;
+      const minWorldStep = minScreenStep / safeZoom;
+      const minDistSq = minWorldStep * minWorldStep;
+      const isPenTool = current.stroke.tool === "pen";
+      let appended = false;
+
+      for (let i = 0; i < samples.length; i++) {
+        const sample = samples[i];
+        const sPt: CanvasPoint = rect
+          ? { x: sample.clientX - rect.left, y: sample.clientY - rect.top }
+          : screenPt;
+        const wPt = screenToWorld(sPt, viewportRef.current);
+        const last = pts[pts.length - 1];
+        const distSq = (wPt.x - last.x) ** 2 + (wPt.y - last.y) ** 2;
+        if (distSq >= minDistSq) {
+          const samplePressure = isPenTool
+            ? extractPenPressure(
+                sample.pointerType || pointerType,
+                sample.pressure,
+                current.lastPressure
+              )
+            : undefined;
+          if (samplePressure !== undefined) {
+            current.lastPressure = samplePressure;
+            if (pts.length === 1 && pts[0].p === undefined) {
+              pts[0].p = samplePressure;
+            }
+          }
+          pts.push({
+            x: Math.round(wPt.x * 100) / 100,
+            y: Math.round(wPt.y * 100) / 100,
+            ...(samplePressure !== undefined ? { p: samplePressure } : {}),
+          });
+          appended = true;
+        }
+      }
+
+      if (appended) {
+        activeStrokeRef.current = current.stroke;
+        overlayDrawRef.current?.();
       }
       return;
     }
@@ -2912,14 +3665,49 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     }
 
     if (current.kind === "erase") {
-      if (eraseWithCapsule(current.lastWorld, worldPt)) {
-        current.didErase = true;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const nativeEv = e.nativeEvent as PointerEvent & {
+        getCoalescedEvents?: () => PointerEvent[];
+      };
+      const coalesced =
+        typeof nativeEv?.getCoalescedEvents === "function"
+          ? nativeEv.getCoalescedEvents()
+          : null;
+      const samples: Array<{ clientX: number; clientY: number }> =
+        coalesced && coalesced.length > 0 ? coalesced : [e];
+      for (let i = 0; i < samples.length; i++) {
+        const sample = samples[i];
+        const sPt: CanvasPoint = rect
+          ? { x: sample.clientX - rect.left, y: sample.clientY - rect.top }
+          : screenPt;
+        const wPt = screenToWorld(sPt, viewportRef.current);
+        if (eraseWithCapsule(current.lastWorld, wPt)) {
+          current.didErase = true;
+        }
+        current.lastWorld = wPt;
       }
-      current.lastWorld = worldPt;
     }
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") {
+      activeTouchesRef.current.delete(e.pointerId);
+    } else if (e.pointerType === "pen") {
+      lastPenActivityAtRef.current = performance.now();
+    }
+    const current = interactionRef.current;
+    if (!current) return;
+    if (current.kind === "pinch") {
+      if (activeTouchesRef.current.size < 2) {
+        multiTouchCooldownUntilRef.current = performance.now() + MULTI_TOUCH_COOLDOWN_MS;
+        finishPointerInteraction({
+          pointerId: e.pointerId,
+          cancelConnect: e.type === "pointercancel",
+        });
+      }
+      return;
+    }
+    if (e.pointerId !== current.pointerId) return;
     finishPointerInteraction({
       pointerId: e.pointerId,
       cancelConnect: e.type === "pointercancel",
@@ -3439,21 +4227,44 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             .toLowerCase();
           return rel === cleanFile || item.fileName.toLowerCase() === (cleanFile.split("/").pop() || cleanFile);
         });
-        const { kind } = resolveFilePreviewMeta(node.file, matched);
+        const { kind } = resolveFilePreviewMeta(node.file, matched, node.subpath);
         if (kind !== "image") return;
         if (matched?.content && matched.content.startsWith("data:image/")) {
           imageDataUrls[node.id] = matched.content;
           return;
+        }
+        if (/^https:\/\//i.test(node.file) && (isCanvasStickerNode(node) || isKnownStickerCdnUrl(node.file))) {
+          try {
+            const stickerDataUrl = await resolveCachedStickerDataUrl(node.file);
+            if (stickerDataUrl && stickerDataUrl.startsWith("data:image/")) {
+              imageDataUrls[node.id] = stickerDataUrl;
+              return;
+            }
+          } catch {
+            /* ignore */
+          }
         }
         if (resolveAssetDataUrl) {
           try {
             const dataUrl = await resolveAssetDataUrl(node.file);
             if (dataUrl && dataUrl.startsWith("data:image/")) {
               imageDataUrls[node.id] = dataUrl;
+              return;
             }
           } catch {
             /* ignore */
           }
+        }
+        try {
+          const idbBlob = await getImageFromIndexedDb(node.file);
+          if (idbBlob) {
+            const dataUrl = await blobToDataUrl(idbBlob);
+            if (dataUrl.startsWith("data:image/")) {
+              imageDataUrls[node.id] = dataUrl;
+            }
+          }
+        } catch {
+          /* ignore */
         }
       })
     );
@@ -3566,7 +4377,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     const solidCheckIcon = (
       <CheckCircle2
         key={saveStatus}
-        className={`h-3.5 w-3.5 shrink-0 fill-emerald-600 text-white dark:fill-emerald-400 dark:text-background ${
+        className={`h-3.5 w-3.5 shrink-0 fill-primary text-primary-foreground [&_circle]:stroke-primary ${
           isAnim ? "animate-in zoom-in-75 fade-in duration-300 ease-out" : ""
         }`}
       />
@@ -3574,7 +4385,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
     let icon: React.ReactNode = solidCheckIcon;
     let text = t("saveStatus.saved");
-    let textClass = "text-emerald-600 dark:text-emerald-400 font-medium";
+    let textClass = "text-primary font-medium";
 
     switch (saveStatus) {
       case "saving":
@@ -3923,22 +4734,38 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   return (
     <div
       data-canvas-view="true"
-      className="relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-col overflow-hidden bg-transparent"
+      className="relative flex flex-1 min-h-0 min-w-0 w-full h-full flex-row overflow-hidden bg-transparent"
     >
-      {statusPortalTarget && createPortal(renderSaveStatus(), statusPortalTarget)}
-      {portalTarget && createPortal(renderBreadcrumbActions(), portalTarget)}
+      <div className="relative flex flex-1 min-h-0 min-w-0 h-full flex-col overflow-hidden">
+        {statusPortalTarget && createPortal(renderSaveStatus(), statusPortalTarget)}
+        {portalTarget && createPortal(renderBreadcrumbActions(), portalTarget)}
 
-      {/* Top Editor Toolbar (Matches Markdown & PDF Editor Capsule Bar) */}
-      <CanvasToolbar
-        activeTool={activeTool}
-        activeInsertShape={activeInsertShape}
-        onSelectTool={handleSelectTool}
-        onSelectInsertShape={handleSelectInsertShape}
-        onOpenFilePicker={() => {
-          pendingAddWorldPosRef.current = null;
-          setFilePickerOpen(true);
-        }}
-        onOpenLinkDialog={() => openAddLinkDialog(null)}
+        {/* Top Editor Toolbar (Matches Markdown & PDF Editor Capsule Bar) */}
+        <CanvasToolbar
+          activeTool={activeTool}
+          activeInsertShape={activeInsertShape}
+          onSelectTool={handleSelectTool}
+          onSelectInsertShape={handleSelectInsertShape}
+          onOpenFilePicker={() => {
+            pendingAddWorldPosRef.current = null;
+            setFilePickerOpen(true);
+          }}
+          onOpenImageUrlDialog={() => {
+            pendingAddWorldPosRef.current = null;
+            setImageUrlInput("");
+            setImageDialogOpen(true);
+          }}
+          onOpenWorkspaceImagePicker={() => {
+            pendingAddWorldPosRef.current = null;
+            setWorkspaceImageDialogOpen(true);
+          }}
+          onTriggerUploadImage={() => {
+            pendingAddWorldPosRef.current = null;
+            imageInputRef.current?.click();
+          }}
+          isStickerPanelOpen={stickerPanelOpen}
+          onToggleStickerPanel={toggleStickerPanel}
+          onOpenLinkDialog={() => openAddLinkDialog(null)}
         canUndo={canUndoCanvas(history)}
         canRedo={canRedoCanvas(history)}
         onUndo={handleUndo}
@@ -4065,7 +4892,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           <div
             data-floating-pill="true"
             style={{ fontFamily: "var(--app-font-family, inherit)" }}
-            className="pointer-events-auto absolute left-4 top-3 z-20 flex items-center gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs text-foreground shadow-sm"
+            className="pointer-events-auto absolute left-4 top-14 z-20 flex items-center gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs text-foreground shadow-sm"
           >
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
             <span className="font-medium">
@@ -4081,6 +4908,11 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               tabIndex={0}
               data-canvas-viewport="true"
               onContextMenu={(e) => {
+                const activeKind = interactionRef.current?.kind;
+                if (activeKind === "draw" || activeKind === "erase" || activeKind === "pinch") {
+                  e.preventDefault();
+                  return;
+                }
                 if (interactionRef.current) {
                   finishPointerInteraction({ cancelConnect: true });
                 }
@@ -4097,11 +4929,21 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                   setSelectedStrokeId(null);
                 }
               }}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "pen") {
+                  isPenHoveringRef.current = true;
+                  lastPenActivityAtRef.current = performance.now();
+                }
+              }}
               onPointerDown={handleBackgroundPointerDown}
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
               onPointerCancel={handleCanvasPointerUp}
-              onPointerLeave={() => {
+              onPointerLeave={(e) => {
+                if (e.pointerType === "pen") {
+                  isPenHoveringRef.current = false;
+                  lastPenActivityAtRef.current = performance.now();
+                }
                 if (hoverCursor !== null) {
                   setHoverCursor(null);
                 }
@@ -4123,8 +4965,13 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 if (!readOnly) e.preventDefault();
               }}
               onDrop={handleDropOnCanvas}
-              style={eraserCursorStyle}
-              className={`relative flex-1 h-full w-full overflow-hidden outline-none ${cursorClass}`}
+              style={{
+                ...eraserCursorStyle,
+                touchAction: editingNodeId || editingEdgeId ? "auto" : "none",
+              }}
+              className={`relative flex-1 h-full w-full overflow-hidden outline-none ${
+                editingNodeId || editingEdgeId ? "" : "touch-none select-none"
+              } ${cursorClass}`}
             >
               {/* 1. HTML5 Background Grid */}
               <CanvasBackgroundLayer
@@ -4151,6 +4998,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 editingEdgeId={editingEdgeId}
                 draftEdge={draftEdge}
                 isDark={isDark}
+                interactive={activeTool === "select" && !spacePressed && !isViewportInteracting}
                 onSelectEdge={handleSelectEdge}
                 onDoubleClickEdge={handleDoubleClickEdge}
                 onCommitEdgeLabel={handleCommitEdgeLabel}
@@ -4197,6 +5045,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                       resolveAssetDataUrl={resolveAssetDataUrl}
                       onPointerDownNode={handlePointerDownNode}
                       onStartResize={handleStartResize}
+                      onStartRotate={handleStartRotateNode}
+                      onResetRotation={handleResetNodeRotation}
                       onStartConnect={handleStartConnect}
                       onFinishConnect={handleFinishConnect}
                       isConnectTargetActive={Boolean(draftEdge && draftEdge.snapNodeId === node.id)}
@@ -4222,6 +5072,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 gridStyle="none"
                 strokes={renderStrokes}
                 activeStroke={activeStroke}
+                liveActiveStrokeRef={activeStrokeRef}
                 selectedStrokeId={selectedStrokeId}
                 draftTextRect={draftTextRect}
                 draftShape={draftShape}
@@ -4393,6 +5244,15 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                   <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <span>{t("canvas.toolAddLink")}</span>
                 </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    openStickerPanelAt(contextWorldPosRef.current);
+                  }}
+                  className="gap-2.5 cursor-pointer py-1.5 px-3 rounded-lg text-[13px]"
+                >
+                  <Sticker className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span>{t("sticker.insertSticker")}</span>
+                </ContextMenuItem>
                 <ContextMenuSeparator />
               </>
             )}
@@ -4433,6 +5293,81 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           onPanToWorld={handleMinimapPanToWorld}
         />
       </div>
+      </div>
+
+      {/* Docked Right Slide-In Sticker Panel (Matches Version History / More) */}
+      <AnimatePresence>
+        {stickerPanelOpen && !readOnly && (
+          <StickerSidePanel
+            isOpen={stickerPanelOpen}
+            onClose={() => {
+              setStickerPanelOpen(false);
+              pendingAddWorldPosRef.current = null;
+            }}
+            onSelect={(payload) => {
+              void handleInsertSticker(payload, pendingAddWorldPosRef.current);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Hidden Image Upload Input (Matches Editor) */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        style={{ display: "none" }}
+        onChange={(e) => void handleImageUpload(e)}
+      />
+
+      {/* Insert Image by URL Dialog (Matches Editor) */}
+      <Dialog open={imageDialogOpen} onOpenChange={setImageDialogOpen}>
+        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("editor.insertImageByUrl")}</DialogTitle>
+            <DialogDescription>{t("editor.imageDescription")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <label htmlFor="canvas-image-url" className="block text-xs font-medium text-muted-foreground">
+                {t("editor.imageUrl")}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="canvas-image-url"
+                  type="url"
+                  value={imageUrlInput}
+                  onChange={(event) => setImageUrlInput(event.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleApplyImageUrl();
+                    }
+                  }}
+                  placeholder={t("editor.imageUrlPlaceholder")}
+                  className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus-visible:border-primary focus-visible:ring-0 transition-colors"
+                  autoFocus
+                />
+                <Button type="button" onClick={handleApplyImageUrl} disabled={!imageUrlInput.trim()}>
+                  {t("editor.insertImage")}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Workspace Image Picker Dialog (Matches Editor) */}
+      <WorkspaceImagePickerDialog
+        isOpen={workspaceImageDialogOpen}
+        onClose={() => setWorkspaceImageDialogOpen(false)}
+        notes={notes}
+        currentNote={note}
+        rootDirHandle={rootDirHandle}
+        assetBlobUrlMap={assetBlobUrlMapRef}
+        onSelectImage={handleInsertWorkspaceImage}
+      />
 
       {/* Workspace File Picker Dialog */}
       <CanvasFilePickerDialog

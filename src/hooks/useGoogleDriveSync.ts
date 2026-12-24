@@ -6,6 +6,7 @@ import {
   DriveMoveNoteParams,
   WorkspaceSyncSnapshot,
   SyncAllNotesOptions,
+  OnNotesUpdatedCallback,
 } from "@/lib/googleDriveSync";
 import { Note } from "@/hooks/useNotes";
 
@@ -38,6 +39,21 @@ export function useGoogleDriveSync() {
 
   const createDriveFolder = useCallback((folderPath: string) => {
     return syncEngine.ensureFolderOnDrive(folderPath);
+  }, []);
+
+  const resolveDriveFolderId = useCallback(
+    (folderPath: string, options?: { createIfMissing?: boolean }) => {
+      return syncEngine.resolveDriveFolderId(folderPath, options);
+    },
+    []
+  );
+
+  const fetchDriveShareStatus = useCallback(() => {
+    return syncEngine.fetchDriveShareStatus();
+  }, []);
+
+  const untrashDriveItem = useCallback((driveFileId: string) => {
+    return syncEngine.untrashDriveItem(driveFileId);
   }, []);
 
   const renameDriveNote = useCallback((note: Note, newFileName: string, oldFileName?: string) => {
@@ -101,7 +117,7 @@ export function useGoogleDriveSync() {
   const triggerSync = useCallback(
     (
       notes?: Note[],
-      onNotesUpdated?: (notes: Note[]) => void,
+      onNotesUpdated?: OnNotesUpdatedCallback,
       folderPaths?: string[],
       options?: SyncAllNotesOptions
     ) => {
@@ -129,6 +145,9 @@ export function useGoogleDriveSync() {
     syncNow,
     importDriveNotes,
     createDriveFolder,
+    resolveDriveFolderId,
+    fetchDriveShareStatus,
+    untrashDriveItem,
     renameDriveNote,
     renameDriveFolder,
     moveDriveNote,

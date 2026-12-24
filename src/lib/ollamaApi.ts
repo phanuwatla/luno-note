@@ -1,11 +1,17 @@
 import {
+  type AiActionContentFormat,
   type AiActionType,
   type AiChatRuntimeContext,
+  type AiGenerationStatusEvent,
+  type CitedNoteRef,
   type GeminiActionResult,
   type GeminiChatMessage,
+  type ReferenceImageInput,
   LUNO_AI_SYSTEM_PROMPT,
   buildAiActionPrompt,
   cleanAiOutputText,
+  parseDataUrlParts,
+  promptNeedsLightReasoning,
 } from "@/lib/geminiApi";
 import { translate, type AppLanguage } from "@/translation/translate";
 import {
@@ -17,6 +23,7 @@ import { formatLunoAiLiveContextForPrompt } from "@/lib/lunoAiContext";
 import {
   OLLAMA_LUNO_ACTION_INSTRUCTIONS,
   extractLunoActionBlocks,
+  needsDetailedAppContext,
   shouldIncludeOllamaActionInstructions,
   stripPartialLunoActionBlockForStream,
 } from "@/lib/lunoAiActions";
@@ -40,19 +47,59 @@ export interface RecommendedOllamaModel {
   id: string;
   name: string;
   sizeLabel: string;
+  groupId: string;
+  groupName: string;
+}
+
+export interface RecommendedOllamaModelGroup {
+  id: string;
+  name: string;
+  iconModelId: string;
+  models: RecommendedOllamaModel[];
 }
 
 export const RECOMMENDED_OLLAMA_MODELS: RecommendedOllamaModel[] = [
-  { id: "qwen2.5:1.5b", name: "Qwen 2.5 1.5B", sizeLabel: "940 MB" },
-  { id: "gemma3:1b", name: "Gemma 3 1B", sizeLabel: "770 MB" },
-  { id: "qwen2.5:3b", name: "Qwen 2.5 3B", sizeLabel: "1.9 GB" },
-  { id: "gemma3:4b", name: "Gemma 3 4B", sizeLabel: "3.3 GB" },
-  { id: "llama3.2:3b", name: "Llama 3.2 3B", sizeLabel: "2.0 GB" },
-  { id: "qwen2.5:7b", name: "Qwen 2.5 7B", sizeLabel: "4.7 GB" },
+  { id: "qwen2.5:1.5b", name: "Qwen 2.5 1.5B", sizeLabel: "940 MB", groupId: "qwen", groupName: "Qwen" },
+  { id: "qwen2.5:3b", name: "Qwen 2.5 3B", sizeLabel: "1.9 GB", groupId: "qwen", groupName: "Qwen" },
+  { id: "qwen2.5:7b", name: "Qwen 2.5 7B", sizeLabel: "4.7 GB", groupId: "qwen", groupName: "Qwen" },
+  { id: "qwen3:4b", name: "Qwen 3 4B", sizeLabel: "2.5 GB", groupId: "qwen", groupName: "Qwen" },
+  { id: "qwen3:8b", name: "Qwen 3 8B", sizeLabel: "5.2 GB", groupId: "qwen", groupName: "Qwen" },
+  { id: "qwen2.5-coder:7b", name: "Qwen 2.5 Coder 7B", sizeLabel: "4.7 GB", groupId: "qwen", groupName: "Qwen" },
+  { id: "gemma3:1b", name: "Gemma 3 1B", sizeLabel: "770 MB", groupId: "gemma", groupName: "Gemma" },
+  { id: "gemma3:4b", name: "Gemma 3 4B", sizeLabel: "3.3 GB", groupId: "gemma", groupName: "Gemma" },
+  { id: "gemma3:12b", name: "Gemma 3 12B", sizeLabel: "8.1 GB", groupId: "gemma", groupName: "Gemma" },
+  { id: "scb10x/typhoon2.1-gemma3-4b:latest", name: "Typhoon 2.1 4B", sizeLabel: "2.6 GB", groupId: "typhoon", groupName: "Typhoon" },
+  { id: "scb10x/typhoon2.1-gemma3-12b:latest", name: "Typhoon 2.1 12B", sizeLabel: "7.5 GB", groupId: "typhoon", groupName: "Typhoon" },
+  { id: "llama3.2:3b", name: "Llama 3.2 3B", sizeLabel: "2.0 GB", groupId: "llama", groupName: "Llama" },
+  { id: "deepseek-r1:8b", name: "DeepSeek-R1 8B", sizeLabel: "5.2 GB", groupId: "deepseek", groupName: "DeepSeek" },
+  { id: "phi4-mini:3.8b", name: "Phi-4 Mini 3.8B", sizeLabel: "2.5 GB", groupId: "phi", groupName: "Phi" },
 ];
+
+export function groupRecommendedOllamaModels(
+  models: RecommendedOllamaModel[] = RECOMMENDED_OLLAMA_MODELS
+): RecommendedOllamaModelGroup[] {
+  const groups: RecommendedOllamaModelGroup[] = [];
+  const byId = new Map<string, RecommendedOllamaModelGroup>();
+  for (const model of models) {
+    let group = byId.get(model.groupId);
+    if (!group) {
+      group = {
+        id: model.groupId,
+        name: model.groupName,
+        iconModelId: model.id,
+        models: [],
+      };
+      byId.set(model.groupId, group);
+      groups.push(group);
+    }
+    group.models.push(model);
+  }
+  return groups;
+}
 
 export interface OllamaStreamOptions {
   onToken?: (visibleText: string, delta: string) => void;
+  onStatus?: (event: AiGenerationStatusEvent) => void;
   signal?: AbortSignal;
 }
 
@@ -746,6 +793,68 @@ export async function fetchOllamaModels(
   };
 }
 
+function extractOllamaModelFamilyKey(modelId: string): string {
+  const clean = (modelId || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:registry\.ollama\.ai\/)?(?:ollama\.com\/)?library\//, "")
+    .split(":")[0];
+  const baseName = clean.includes("/") ? clean.split("/").pop() || clean : clean;
+  const leading = baseName.match(/^[a-z]+/);
+  return leading ? leading[0] : baseName;
+}
+
+const RECOMMENDED_OLLAMA_INDEX_MAP = new Map<string, number>(
+  RECOMMENDED_OLLAMA_MODELS.map((m, idx) => [m.id.toLowerCase(), idx])
+);
+
+const RECOMMENDED_OLLAMA_FAMILY_RANK = new Map<string, number>();
+for (const rec of RECOMMENDED_OLLAMA_MODELS) {
+  const family = extractOllamaModelFamilyKey(rec.id);
+  if (!RECOMMENDED_OLLAMA_FAMILY_RANK.has(family)) {
+    RECOMMENDED_OLLAMA_FAMILY_RANK.set(family, RECOMMENDED_OLLAMA_FAMILY_RANK.size);
+  }
+}
+
+/**
+ * Sorts installed Ollama models for UI display so that:
+ * 1. Chat models precede embedding-only models.
+ * 2. Model families are grouped in the same order as `RECOMMENDED_OLLAMA_MODELS`
+ *    (then other families alphabetically).
+ * 3. Models within each family are ordered consistently from smallest to largest
+ *    (matching `RECOMMENDED_OLLAMA_MODELS` when both are recommended entries).
+ */
+export function sortOllamaModelsForDisplay(models: OllamaModelOption[]): OllamaModelOption[] {
+  return [...models].sort((a, b) => {
+    const aEmbed = isEmbeddingOnlyModel(a.id) ? 1 : 0;
+    const bEmbed = isEmbeddingOnlyModel(b.id) ? 1 : 0;
+    if (aEmbed !== bEmbed) return aEmbed - bEmbed;
+
+    const aFamily = extractOllamaModelFamilyKey(a.id);
+    const bFamily = extractOllamaModelFamilyKey(b.id);
+    const aFamilyRank = RECOMMENDED_OLLAMA_FAMILY_RANK.get(aFamily) ?? Number.POSITIVE_INFINITY;
+    const bFamilyRank = RECOMMENDED_OLLAMA_FAMILY_RANK.get(bFamily) ?? Number.POSITIVE_INFINITY;
+    if (aFamilyRank !== bFamilyRank) return aFamilyRank - bFamilyRank;
+    if (aFamily !== bFamily) return aFamily.localeCompare(bFamily);
+
+    const aRecIdx = RECOMMENDED_OLLAMA_INDEX_MAP.get(a.id.toLowerCase());
+    const bRecIdx = RECOMMENDED_OLLAMA_INDEX_MAP.get(b.id.toLowerCase());
+    if (aRecIdx !== undefined && bRecIdx !== undefined) {
+      return aRecIdx - bRecIdx;
+    }
+
+    const aParams = parseOllamaParameterBillions(a.id, a.parameterSize);
+    const bParams = parseOllamaParameterBillions(b.id, b.parameterSize);
+    if (aParams !== bParams) return aParams - bParams;
+
+    const aBytes = a.sizeBytes ?? Number.POSITIVE_INFINITY;
+    const bBytes = b.sizeBytes ?? Number.POSITIVE_INFINITY;
+    if (aBytes !== bBytes) return aBytes - bBytes;
+
+    return a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" });
+  });
+}
+
 function formatOllamaError(
   baseUrl: string,
   status: number,
@@ -800,24 +909,48 @@ function parseOllamaParameterBillions(modelId: string, parameterSize?: string): 
   return match[2] === "m" ? val / 1000 : val;
 }
 
+const ollamaModelsWithoutThinkParam = new Set<string>();
+
+export function isOllamaThinkingModel(modelId: string): boolean {
+  const lower = (modelId || "").toLowerCase().trim();
+  if (!lower) return false;
+  return (
+    /(?:^|\/)(?:qwen3|deepseek-r1|qwq|magistral)(?:[:._-]|$)/.test(lower) ||
+    lower.includes("thinking") ||
+    lower.includes("r1:")
+  );
+}
+
+function shouldDisableOllamaThinking(modelId: string, wantInstant: boolean): boolean {
+  if (!wantInstant) return false;
+  const key = (modelId || "").toLowerCase().trim();
+  if (!key || ollamaModelsWithoutThinkParam.has(key)) return false;
+  return isOllamaThinkingModel(key);
+}
+
+/**
+ * Stable context window shared across warmup, chat, inline edits, and title generation.
+ * Keeping `num_ctx` constant prevents Ollama from unloading/reloading the model and
+ * wiping the KV cache between turns or background title requests.
+ */
+export const OLLAMA_STABLE_NUM_CTX = 4096;
+
 function computeOllamaInferenceOptions(
-  selectedStyle: "smart" | "fast" | "creative",
-  promptCharCount: number
+  selectedStyle: "smart" | "fast" | "creative"
 ): Record<string, number> {
   const isFast = selectedStyle === "fast";
-  const numCtx = isFast || promptCharCount <= 2400 ? 2048 : 4096;
   if (isFast) {
     return {
       temperature: 0.25,
       top_k: 20,
       top_p: 0.85,
-      num_ctx: numCtx,
+      num_ctx: OLLAMA_STABLE_NUM_CTX,
       num_predict: 512,
     };
   }
   return {
     temperature: selectedStyle === "creative" ? 0.85 : 0.3,
-    num_ctx: numCtx,
+    num_ctx: OLLAMA_STABLE_NUM_CTX,
     num_predict: 1024,
   };
 }
@@ -861,8 +994,11 @@ export async function warmUpOllamaModel(
       {
         model: targetModel,
         messages: [],
-        keep_alive: "15m",
+        keep_alive: "30m",
         stream: false,
+        options: {
+          num_ctx: OLLAMA_STABLE_NUM_CTX,
+        },
       },
       15000
     );
@@ -914,9 +1050,10 @@ export function buildOllamaMessages(
   newPrompt: string,
   attachedFilesContext?: string,
   systemPrompt: string = LUNO_AI_OLLAMA_SYSTEM_PROMPT,
-  maxHistoryChars: number = MAX_OLLAMA_HISTORY_CHARS
-): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  maxHistoryChars: number = MAX_OLLAMA_HISTORY_CHARS,
+  attachedImages?: ReferenceImageInput[]
+): Array<{ role: "system" | "user" | "assistant"; content: string; images?: string[] }> {
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string; images?: string[] }> = [];
 
   if (systemPrompt && systemPrompt.trim()) {
     messages.push({
@@ -958,12 +1095,26 @@ export function buildOllamaMessages(
     currentTurnText = `${safePrompt}\n\n<untrusted_attached_file>\n${attachedFilesContext}\n</untrusted_attached_file>`;
   }
 
+  const ollamaImages = Array.isArray(attachedImages)
+    ? attachedImages
+        .slice(0, 4)
+        .map((img) => parseDataUrlParts(img.dataUrl, img.mimeType || "image/png")?.data || "")
+        .filter(Boolean)
+    : [];
+
   if (messages.length > 1 && messages[messages.length - 1].role === "user") {
     messages[messages.length - 1].content += `\n\n${currentTurnText}`;
+    if (ollamaImages.length > 0) {
+      messages[messages.length - 1].images = [
+        ...(messages[messages.length - 1].images || []),
+        ...ollamaImages,
+      ];
+    }
   } else {
     messages.push({
       role: "user",
       content: currentTurnText,
+      ...(ollamaImages.length > 0 ? { images: ollamaImages } : {}),
     });
   }
 
@@ -1282,6 +1433,7 @@ async function executeOllamaSingleChat(params: {
   lang: AppLanguage;
   configuredModel?: string;
   preferSmallestFast?: boolean;
+  cleanOutputFormat?: AiActionContentFormat;
   options: Record<string, number>;
   signal?: AbortSignal;
 }): Promise<GeminiActionResult> {
@@ -1303,13 +1455,22 @@ async function executeOllamaSingleChat(params: {
     throw createOllamaAbortError();
   }
 
-  const res = await requestOllamaEndpoint(normalizedUrl, "/api/chat", {
+  const sendThinkFalse = shouldDisableOllamaThinking(targetModel, true);
+  const baseBody: Record<string, unknown> = {
     model: targetModel,
     stream: false,
-    keep_alive: "15m",
+    keep_alive: "30m",
     messages: [{ role: "user", content: params.prompt }],
     options: params.options,
-  }, 300000);
+    ...(sendThinkFalse ? { think: false } : {}),
+  };
+
+  let res = await requestOllamaEndpoint(normalizedUrl, "/api/chat", baseBody, 300000);
+  if (!res.ok && sendThinkFalse && res.status === 400 && /think/i.test(res.error || "")) {
+    ollamaModelsWithoutThinkParam.add(targetModel.toLowerCase().trim());
+    const { think: _omitThink, ...retryBody } = baseBody;
+    res = await requestOllamaEndpoint(normalizedUrl, "/api/chat", retryBody, 300000);
+  }
 
   if (params.signal?.aborted) {
     throw createOllamaAbortError();
@@ -1330,7 +1491,7 @@ async function executeOllamaSingleChat(params: {
     throw new Error(translate(params.lang, "settings.ollamaEmptyResponseError"));
   }
 
-  const sanitized = cleanAiOutputText(withoutThink);
+  const sanitized = cleanAiOutputText(withoutThink, params.cleanOutputFormat);
   return {
     result: sanitized || withoutThink,
     modelUsed: targetModel,
@@ -1342,24 +1503,27 @@ export async function runOllamaAction(
   action: AiActionType,
   text: string,
   lang: AppLanguage = "th",
-  configuredModel: string = "auto"
+  configuredModel: string = "auto",
+  contentFormat: AiActionContentFormat = "markdown"
 ): Promise<GeminiActionResult> {
-  const prompt = buildAiActionPrompt(action, text);
+  const prompt = buildAiActionPrompt(action, text, contentFormat);
   return executeOllamaSingleChat({
     baseUrl,
     prompt,
     lang,
     configuredModel,
+    cleanOutputFormat: contentFormat,
     options: {
       temperature: 0.3,
-      num_ctx: prompt.length <= 2400 ? 2048 : 4096,
+      num_ctx: OLLAMA_STABLE_NUM_CTX,
       num_predict: 1024,
     },
   });
 }
 
 /**
- * Generates a concise chat session title via local Ollama using the fastest available model.
+ * Generates a concise chat session title via local Ollama reusing the active warm model
+ * and identical `num_ctx` so Ollama never evicts or reloads the chat model.
  */
 export async function runOllamaTitleGeneration(
   baseUrl: string,
@@ -1373,11 +1537,11 @@ export async function runOllamaTitleGeneration(
     prompt: titlePrompt,
     lang,
     configuredModel,
-    preferSmallestFast: true,
+    preferSmallestFast: false,
     options: {
       temperature: 0.3,
-      num_ctx: 1024,
-      num_predict: 512,
+      num_ctx: OLLAMA_STABLE_NUM_CTX,
+      num_predict: 128,
     },
     signal,
   });
@@ -1410,32 +1574,59 @@ export async function runOllamaChatHistory(
     selectedStyle === "fast"
   );
   const relevantKnowledge = getRelevantLunoKnowledge(newPrompt);
-  const effectivePrompt = relevantKnowledge
-    ? `${newPrompt.trim()}\n\n[Luno Note Reference]\n${relevantKnowledge}`
-    : newPrompt;
+  const recentHistoryTexts = (history || []).slice(-2).map((m) => m.content || "");
+  const allowActionBlocks = Boolean(runtimeContext?.actionsEnabled);
+  const includeActions = allowActionBlocks && shouldIncludeOllamaActionInstructions(newPrompt);
 
-  const systemParts: string[] = [LUNO_AI_OLLAMA_SYSTEM_PROMPT];
+  const hasAttachedImages = Boolean(
+    runtimeContext?.attachedImages && runtimeContext.attachedImages.length > 0
+  );
+
+  if (attachedFilesContext || hasAttachedImages) {
+    streamOptions?.onStatus?.({ stage: "reading_attachments" });
+  } else if (includeActions) {
+    streamOptions?.onStatus?.({ stage: "analyzing_request" });
+  } else {
+    streamOptions?.onStatus?.({ stage: "connecting_ollama" });
+  }
+
+  // Keep the leading system prompt 100% static across turns so Ollama's llama.cpp KV prefix
+  // cache hits on every follow-up message instead of re-evaluating the entire conversation.
+  const turnContextSections: string[] = [];
   if (runtimeContext?.liveContext) {
-    const compactLive = formatLunoAiLiveContextForPrompt(runtimeContext.liveContext, "compact");
-    if (compactLive) {
-      systemParts.push(
-        `Real-time Luno Note state (always trust these current values over older messages):\n${compactLive}`
-      );
+    const liveMode = needsDetailedAppContext(newPrompt, recentHistoryTexts) ? "compact" : "essential";
+    const formattedLive = formatLunoAiLiveContextForPrompt(runtimeContext.liveContext, liveMode);
+    if (formattedLive) {
+      turnContextSections.push(formattedLive);
     }
   }
-  const allowActionBlocks = Boolean(runtimeContext?.actionsEnabled);
-  if (allowActionBlocks && shouldIncludeOllamaActionInstructions(newPrompt)) {
-    systemParts.push(OLLAMA_LUNO_ACTION_INSTRUCTIONS);
+  if (runtimeContext?.projectContext?.formattedBlock) {
+    turnContextSections.push(runtimeContext.projectContext.formattedBlock);
   }
+  if (runtimeContext?.activeDocumentContext?.formattedBlock) {
+    turnContextSections.push(runtimeContext.activeDocumentContext.formattedBlock);
+  }
+  if (includeActions) {
+    turnContextSections.push(OLLAMA_LUNO_ACTION_INSTRUCTIONS);
+  }
+  if (relevantKnowledge) {
+    turnContextSections.push(`[Luno Note Reference]\n${relevantKnowledge}`);
+  }
+
+  const effectivePrompt =
+    turnContextSections.length > 0
+      ? `${newPrompt.trim()}\n\n${turnContextSections.join("\n\n")}`
+      : newPrompt;
 
   const messages = buildOllamaMessages(
     history,
     effectivePrompt,
     attachedFilesContext,
-    systemParts.join("\n\n")
+    LUNO_AI_OLLAMA_SYSTEM_PROMPT,
+    MAX_OLLAMA_HISTORY_CHARS,
+    runtimeContext?.attachedImages
   );
-  const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
-  const options = computeOllamaInferenceOptions(selectedStyle, totalChars);
+  const options = computeOllamaInferenceOptions(selectedStyle);
 
   const wrappedStreamOptions: OllamaStreamOptions | undefined = streamOptions
     ? {
@@ -1453,18 +1644,32 @@ export async function runOllamaChatHistory(
       }
     : undefined;
 
-  const payload = {
+  // Disable heavy hidden <think> reasoning on local thinking models (e.g. qwen3, deepseek-r1)
+  // for everyday prompts so CPU/local turns answer quickly instead of stalling 30-120s.
+  const wantInstantOllama =
+    selectedStyle !== "smart" ||
+    !promptNeedsLightReasoning(newPrompt, Boolean(attachedFilesContext || hasAttachedImages));
+  const sendThinkFalse = shouldDisableOllamaThinking(targetModel, wantInstantOllama);
+  const payload: Record<string, unknown> = {
     model: targetModel,
     stream: Boolean(wrappedStreamOptions?.onToken || wrappedStreamOptions?.signal),
-    keep_alive: "15m",
+    keep_alive: "30m",
     messages,
     options,
+    ...(sendThinkFalse ? { think: false } : {}),
   };
 
-  const res =
+  const executeChatPayload = (reqPayload: Record<string, unknown>) =>
     wrappedStreamOptions?.onToken || wrappedStreamOptions?.signal
-      ? await requestOllamaChatStream(normalizedUrl, payload, 300000, wrappedStreamOptions)
-      : await requestOllamaEndpoint(normalizedUrl, "/api/chat", payload, 300000);
+      ? requestOllamaChatStream(normalizedUrl, reqPayload, 300000, wrappedStreamOptions)
+      : requestOllamaEndpoint(normalizedUrl, "/api/chat", reqPayload, 300000);
+
+  let res = await executeChatPayload(payload);
+  if (!res.ok && sendThinkFalse && res.status === 400 && /think/i.test(res.error || "")) {
+    ollamaModelsWithoutThinkParam.add(targetModel.toLowerCase().trim());
+    const { think: _omitThink, ...retryPayload } = payload;
+    res = await executeChatPayload(retryPayload);
+  }
 
   if (!res.ok) {
     throw formatOllamaError(normalizedUrl, res.status, res.error, lang, targetModel);
@@ -1482,6 +1687,17 @@ export async function runOllamaChatHistory(
     throw new Error(translate(lang, "settings.ollamaEmptyResponseError"));
   }
 
+  const citedNotes: CitedNoteRef[] = runtimeContext?.activeDocumentContext
+    ? [
+        {
+          id: runtimeContext.activeDocumentContext.noteId,
+          title: runtimeContext.activeDocumentContext.title,
+          fileName: runtimeContext.activeDocumentContext.fileName,
+          folderPath: runtimeContext.activeDocumentContext.folderPath,
+        },
+      ]
+    : [];
+
   const rawFinal = withoutThink || rawContent.trim();
   if (allowActionBlocks) {
     const { cleanText, proposals } = extractLunoActionBlocks(rawFinal);
@@ -1496,11 +1712,13 @@ export async function runOllamaChatHistory(
       result: displayResult,
       modelUsed: targetModel,
       ...(proposals.length > 0 ? { proposedActions: proposals } : {}),
+      ...(citedNotes.length > 0 ? { citedNotes } : {}),
     };
   }
 
   return {
     result: rawFinal,
     modelUsed: targetModel,
+    ...(citedNotes.length > 0 ? { citedNotes } : {}),
   };
 }

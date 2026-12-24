@@ -6,7 +6,13 @@ import {
   LunoFolderStructure,
 } from "@/lib/googleDriveApi";
 import { syncEngine } from "@/lib/googleDriveSync";
-import { saveTokenInfo, saveUserProfile, clearTokenInfo } from "@/lib/googleDriveAuth";
+import {
+  saveTokenInfo,
+  saveUserProfile,
+  clearTokenInfo,
+  hasFullGoogleDriveScope,
+  isLegacyDriveFileOnlyScope,
+} from "@/lib/googleDriveAuth";
 import type { Note } from "@/hooks/useNotes";
 
 interface MockDriveItem {
@@ -60,7 +66,7 @@ class MockGoogleDriveServer {
   }
 
   public seedWorkspace(workspaceName: string): LunoFolderStructure {
-    const root = this.addFolder("Luno", undefined, "root-luno");
+    const root = this.addFolder("Luno", "root", "root-luno");
     const workspaces = this.addFolder("Workspaces", root.id, "root-workspaces");
     const project = this.addFolder(workspaceName, workspaces.id, "proj-ws");
     const attachments = this.addFolder("attachments", project.id, "proj-attachments");
@@ -240,6 +246,16 @@ class MockGoogleDriveServer {
           parents: Array.isArray(body.parents) ? body.parents : [],
         });
         return jsonResponse(created);
+      }
+
+      // Export endpoint for Google Workspace native files: GET /drive/v3/files/:id/export
+      const exportMatch = pathname.match(/^\/drive\/v3\/files\/([^/]+)\/export$/);
+      if (exportMatch && method === "GET") {
+        const item = this.items.get(exportMatch[1]);
+        if (!item || item.trashed) {
+          return jsonResponse({ error: "Not found" }, 404);
+        }
+        return new Response(item.content || "", { status: 200 });
       }
 
       // Single file ops: /drive/v3/files/:id
@@ -681,5 +697,729 @@ describe("Google Drive workspace mirror & live structural sync", () => {
     window.dispatchEvent(new Event("online"));
     expect(syncSpy).toHaveBeenCalledTimes(1);
     expect(syncSpy).toHaveBeenCalledWith(liveNotes, undefined, ["LiveFolder"]);
+    await syncSpy.mock.results[0]?.value;
+  });
+
+  it("downloads newly added text files, binary images, folders, and attachments from Google Drive to local Electron disk and app state when pullRemote is enabled", async () => {
+    const remoteDir = mockDrive.addFolder("RemoteDir", structure.projectId, "fld-remote-dir");
+    const emptyRemoteDir = mockDrive.addFolder("EmptyRemoteDir", structure.projectId, "fld-empty-remote");
+    const driveRootNote = mockDrive.addItem({
+      id: "drv-added-root",
+      name: "FromDrive.md",
+      mimeType: "text/markdown",
+      parents: [structure.projectId],
+      content: "# Added in Google Drive\nHello from browser!",
+    });
+    const driveSubNote = mockDrive.addItem({
+      id: "drv-added-sub",
+      name: "SubNote.md",
+      mimeType: "text/markdown",
+      parents: [remoteDir.id],
+      content: "# Nested Drive Note",
+    });
+    const driveSubImage = mockDrive.addItem({
+      id: "drv-added-img",
+      name: "photo.png",
+      mimeType: "image/png",
+      parents: [remoteDir.id],
+      content: "fake-png-binary",
+    });
+    const driveAttachment = mockDrive.addItem({
+      id: "drv-added-att",
+      name: "drive-att.png",
+      mimeType: "image/png",
+      parents: [structure.attachmentsId],
+      content: "fake-att-binary",
+    });
+
+    const writtenTextFiles = new Map<string, string>();
+    const writtenBase64Files = new Map<string, string>();
+    const createdFolders: string[] = [];
+
+    window.electronAPI = {
+      fileExists: vi.fn(async () => true),
+      readWorkspaceTree: vi.fn(async () => ({
+        folderPaths: [],
+        entries: [
+          {
+            fileName: "LocalNote.md",
+            folderPath: "",
+            relativePath: "LocalNote.md",
+            fullPath: "/vault/LocalNote.md",
+            content: "# Local Only",
+            contentFormat: "markdown",
+          },
+        ],
+      })),
+      readDirectoryFiles: vi.fn(async (dirPath: string) => {
+        if (dirPath.endsWith("/attachments")) {
+          return Array.from(writtenBase64Files.keys())
+            .filter((p) => p.startsWith("/vault/attachments/"))
+            .map((fullPath) => ({
+              name: fullPath.split("/").pop() || "",
+              fullPath,
+              isDirectory: false,
+            }));
+        }
+        if (dirPath.endsWith("/.luno")) return [];
+        if (dirPath === "/vault") {
+          return [{ name: "LocalNote.md", fullPath: "/vault/LocalNote.md", isDirectory: false }];
+        }
+        return [];
+      }),
+      readFileBase64: vi.fn(async () => btoa("fake-png-binary")),
+      readFileContent: vi.fn(async () => ""),
+      writeFileContent: vi.fn(async (arg: string | { fullPath: string; content: string }, content?: string) => {
+        const fullPath = typeof arg === "string" ? arg : arg.fullPath;
+        const body = typeof arg === "string" ? (content || "") : arg.content;
+        writtenTextFiles.set(fullPath, body);
+        return true;
+      }),
+      writeFileBase64: vi.fn(async (data: { fullPath: string; base64?: string }) => {
+        writtenBase64Files.set(data.fullPath, data.base64 || "");
+        return true;
+      }),
+      createWorkspaceFolder: vi.fn(async (data: { folderPath?: string; folderName: string }) => {
+        const rel = data.folderPath ? `${data.folderPath}/${data.folderName}` : data.folderName;
+        createdFolders.push(rel);
+        return true;
+      }),
+    } as unknown as Window["electronAPI"];
+
+    syncEngine.setElectronWorkspacePath("/vault");
+
+    let updatedNotesResult: Note[] = [];
+    let updatedFoldersResult: string[] = [];
+
+    const localNotes: Note[] = [
+      makeNote({ id: "local-1", fileName: "LocalNote.md", content: "# Local Only" }),
+    ];
+
+    const res = await syncEngine.triggerFullSync(
+      localNotes,
+      (updated) => {
+        updatedNotesResult = updated;
+      },
+      [],
+      {
+        pullRemote: true,
+        onFoldersUpdated: (folders) => {
+          updatedFoldersResult = folders;
+        },
+      }
+    );
+
+    expect(res.status).toBe("synced");
+
+    // 1. Newly added remote text files were written to Electron disk
+    expect(writtenTextFiles.get("/vault/FromDrive.md")).toBe("# Added in Google Drive\nHello from browser!");
+    expect(writtenTextFiles.get("/vault/RemoteDir/SubNote.md")).toBe("# Nested Drive Note");
+
+    // 2. Newly added remote binary image & attachment were written to Electron disk
+    expect(writtenBase64Files.has("/vault/RemoteDir/photo.png")).toBe(true);
+    expect(writtenBase64Files.has("/vault/attachments/drive-att.png")).toBe(true);
+
+    // 3. Newly added remote folders (including empty folder) were created on Electron disk & reported to app
+    expect(createdFolders).toContain("RemoteDir");
+    expect(createdFolders).toContain("EmptyRemoteDir");
+    expect(updatedFoldersResult).toEqual(["EmptyRemoteDir", "RemoteDir"]);
+
+    // 4. App state received both local and pulled remote notes with Drive IDs & fullPath
+    const pulledRoot = updatedNotesResult.find((n) => n.fileName === "FromDrive.md");
+    const pulledSub = updatedNotesResult.find((n) => n.fileName === "SubNote.md" && n.folderPath === "RemoteDir");
+    const pulledImg = updatedNotesResult.find((n) => n.fileName === "photo.png" && n.folderPath === "RemoteDir");
+    const keptLocal = updatedNotesResult.find((n) => n.fileName === "LocalNote.md");
+
+    expect(pulledRoot?.content).toBe("# Added in Google Drive\nHello from browser!");
+    expect(pulledRoot?.driveFileId).toBe(driveRootNote.id);
+    expect((pulledRoot as any)?.fullPath).toBe("/vault/FromDrive.md");
+
+    expect(pulledSub?.content).toBe("# Nested Drive Note");
+    expect(pulledSub?.driveFileId).toBe(driveSubNote.id);
+
+    expect(pulledImg?.fileType).toBe("image");
+    expect(pulledImg?.driveFileId).toBe(driveSubImage.id);
+    expect((pulledImg as any)?.fullPath).toBe("/vault/RemoteDir/photo.png");
+
+    expect(keptLocal?.driveFileId).toBeTruthy();
+
+    // 5. Nothing newly added on Google Drive was trashed, and LocalNote.md was uploaded to Drive
+    expect(mockDrive.items.get(driveRootNote.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(driveSubNote.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(driveSubImage.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(emptyRemoteDir.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(driveAttachment.id)?.trashed).toBe(false);
+
+    const driveTree = mockDrive.getLiveRelativePaths(structure.projectId);
+    expect(driveTree.files).toEqual([
+      "FromDrive.md",
+      "LocalNote.md",
+      "RemoteDir/SubNote.md",
+      "RemoteDir/photo.png",
+    ]);
+    expect(driveTree.folders).toEqual(["EmptyRemoteDir", "RemoteDir"]);
+  });
+
+  it("distinguishes newly added Google Drive files from locally deleted files using the synced baseline", async () => {
+    const keepNote = makeNote({ id: "n-keep", fileName: "Keep.md", content: "# Keep" });
+    const toDeleteNote = makeNote({ id: "n-del", fileName: "ToDelete.md", content: "# Delete me locally" });
+
+    // Sync #1: establish baseline with Keep.md and ToDelete.md
+    let syncedFirst: Note[] = [];
+    const firstRes = await syncEngine.triggerFullSync(
+      [keepNote, toDeleteNote],
+      (updated) => {
+        syncedFirst = updated;
+      },
+      [],
+      { pullRemote: true }
+    );
+    expect(firstRes.status).toBe("synced");
+    const toDeleteDriveId = syncedFirst.find((n) => n.fileName === "ToDelete.md")?.driveFileId;
+    expect(toDeleteDriveId).toBeTruthy();
+
+    // Between sessions: user deletes ToDelete.md locally AND adds NewFromDrive.md directly in Google Drive
+    const addedInDrive = mockDrive.addItem({
+      id: "drv-brand-new",
+      name: "NewFromDrive.md",
+      mimeType: "text/markdown",
+      parents: [structure.projectId],
+      content: "# Created on Drive while app closed",
+    });
+
+    // Sync #2: app reopens with only Keep.md locally
+    let syncedSecond: Note[] = [];
+    const secondRes = await syncEngine.triggerFullSync(
+      [syncedFirst.find((n) => n.fileName === "Keep.md")!],
+      (updated) => {
+        syncedSecond = updated;
+      },
+      [],
+      { pullRemote: true }
+    );
+    expect(secondRes.status).toBe("synced");
+
+    // NewFromDrive.md MUST be downloaded into the app and kept on Drive
+    expect(syncedSecond.map((n) => n.fileName).sort()).toEqual(["Keep.md", "NewFromDrive.md"]);
+    expect(syncedSecond.find((n) => n.fileName === "NewFromDrive.md")?.content).toBe(
+      "# Created on Drive while app closed"
+    );
+    expect(mockDrive.items.get(addedInDrive.id)?.trashed).toBe(false);
+
+    // ToDelete.md WAS previously synced with the same ID and deleted locally -> trashed on Drive, NOT resurrected
+    expect(mockDrive.items.get(toDeleteDriveId!)?.trashed).toBe(true);
+
+    // Sync #3: user later uploads a brand-new ToDelete.md on Google Drive (new Drive ID) -> MUST be downloaded!
+    const readdedInDrive = mockDrive.addItem({
+      id: "drv-reborn",
+      name: "ToDelete.md",
+      mimeType: "text/markdown",
+      parents: [structure.projectId],
+      content: "# Re-created on Drive",
+    });
+
+    let syncedThird: Note[] = [];
+    const thirdRes = await syncEngine.triggerFullSync(
+      syncedSecond,
+      (updated) => {
+        syncedThird = updated;
+      },
+      [],
+      { pullRemote: true }
+    );
+    expect(thirdRes.status).toBe("synced");
+    expect(syncedThird.find((n) => n.fileName === "ToDelete.md")?.content).toBe("# Re-created on Drive");
+    expect(mockDrive.items.get(readdedInDrive.id)?.trashed).toBe(false);
+  });
+
+  it("exports Google Docs copied into nested Thai workspace folders to Markdown and skips non-exportable Google Forms without trashing either", async () => {
+    const parentThai = mockDrive.addFolder(
+      "บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)",
+      structure.projectId,
+      "fld-thai-parent"
+    );
+    const subThai = mockDrive.addFolder("บทบรรยายก่อนปรับปรุง", parentThai.id, "fld-thai-sub");
+    const googleDoc = mockDrive.addItem({
+      id: "drv-gdoc-1",
+      name: "บทที่ 1 รากฐานปรัชญาโบราณ",
+      mimeType: "application/vnd.google-apps.document",
+      parents: [subThai.id],
+      content: "# บทที่ 1 รากฐานปรัชญาโบราณ\nเนื้อหาที่คัดลอกมาจาก Google Drive",
+    });
+    const googleForm = mockDrive.addItem({
+      id: "drv-gform-1",
+      name: "แบบประเมิน",
+      mimeType: "application/vnd.google-apps.form",
+      parents: [subThai.id],
+    });
+    const copiedPdf = mockDrive.addItem({
+      id: "drv-copied-pdf",
+      name: "สไลด์ประกอบ.pdf",
+      mimeType: "application/pdf",
+      parents: [subThai.id],
+      content: "%PDF-1.4 mock",
+    });
+
+    const writtenTextFiles = new Map<string, string>();
+    const writtenBase64Files = new Map<string, string>();
+    const createdFolders: string[] = [];
+
+    window.electronAPI = {
+      fileExists: vi.fn(async () => true),
+      readWorkspaceTree: vi.fn(async () => ({
+        folderPaths: [
+          "บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)",
+          "บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)/บทบรรยายก่อนปรับปรุง",
+        ],
+        entries: [],
+      })),
+      readDirectoryFiles: vi.fn(async () => []),
+      readFileBase64: vi.fn(async () => btoa("%PDF-1.4 mock")),
+      writeFileContent: vi.fn(async (arg: string | { fullPath: string; content: string }, content?: string) => {
+        const fullPath = typeof arg === "string" ? arg : arg.fullPath;
+        const body = typeof arg === "string" ? (content || "") : arg.content;
+        writtenTextFiles.set(fullPath, body);
+        return true;
+      }),
+      writeFileBase64: vi.fn(async (data: { fullPath: string; base64?: string }) => {
+        writtenBase64Files.set(data.fullPath, data.base64 || "");
+        return true;
+      }),
+      createWorkspaceFolder: vi.fn(async (data: { folderPath?: string; folderName: string }) => {
+        const rel = data.folderPath ? `${data.folderPath}/${data.folderName}` : data.folderName;
+        createdFolders.push(rel);
+        return true;
+      }),
+    } as unknown as Window["electronAPI"];
+
+    syncEngine.setElectronWorkspacePath("/vault");
+
+    let updatedNotes: Note[] = [];
+    const res = await syncEngine.triggerFullSync(
+      [],
+      (updated) => {
+        updatedNotes = updated;
+      },
+      [
+        "บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)",
+        "บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)/บทบรรยายก่อนปรับปรุง",
+      ],
+      { pullRemote: true }
+    );
+
+    expect(res.status).toBe("synced");
+    expect(updatedNotes.map((n) => n.fileName).sort()).toEqual([
+      "บทที่ 1 รากฐานปรัชญาโบราณ.md",
+      "สไลด์ประกอบ.pdf",
+    ]);
+    expect(
+      writtenTextFiles.get(
+        "/vault/บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)/บทบรรยายก่อนปรับปรุง/บทที่ 1 รากฐานปรัชญาโบราณ.md"
+      )
+    ).toBe("# บทที่ 1 รากฐานปรัชญาโบราณ\nเนื้อหาที่คัดลอกมาจาก Google Drive");
+    expect(
+      writtenBase64Files.has(
+        "/vault/บทบรรยายประวัติจิตวิทยาฉบับปรับปรุง (PSYC-Explore)/บทบรรยายก่อนปรับปรุง/สไลด์ประกอบ.pdf"
+      )
+    ).toBe(true);
+    expect(mockDrive.items.get(googleDoc.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(googleForm.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(copiedPdf.id)?.trashed).toBe(false);
+  });
+
+  it("updates an existing local note IN PLACE (zero duplicate file) when edited directly on Google Drive or via Google Docs / extensionless copy", async () => {
+    const writtenTextFiles = new Map<string, string>();
+    const diskContent = new Map<string, { content: string; updatedAt: number }>([
+      ["Chapter1.md", { content: "# Original Content", updatedAt: 10000 }],
+    ]);
+
+    window.electronAPI = {
+      fileExists: vi.fn(async () => true),
+      readWorkspaceTree: vi.fn(async () => ({
+        folderPaths: [],
+        entries: [
+          {
+            fileName: "Chapter1.md",
+            folderPath: "",
+            relativePath: "Chapter1.md",
+            fullPath: "/vault/Chapter1.md",
+            content: diskContent.get("Chapter1.md")!.content,
+            contentFormat: "markdown",
+            updatedAt: diskContent.get("Chapter1.md")!.updatedAt,
+          },
+        ],
+      })),
+      readDirectoryFiles: vi.fn(async (dirPath: string) => {
+        if (dirPath === "/vault") {
+          return [{ name: "Chapter1.md", fullPath: "/vault/Chapter1.md", isDirectory: false }];
+        }
+        return [];
+      }),
+      readFileBase64: vi.fn(async () => ""),
+      writeFileContent: vi.fn(async (arg: string | { fullPath: string; content: string }, content?: string) => {
+        const fullPath = typeof arg === "string" ? arg : arg.fullPath;
+        const body = typeof arg === "string" ? (content || "") : arg.content;
+        writtenTextFiles.set(fullPath, body);
+        if (fullPath === "/vault/Chapter1.md") {
+          diskContent.set("Chapter1.md", { content: body, updatedAt: Date.now() });
+        }
+        return true;
+      }),
+      writeFileBase64: vi.fn(async () => true),
+      createWorkspaceFolder: vi.fn(async () => true),
+    } as unknown as Window["electronAPI"];
+
+    syncEngine.setElectronWorkspacePath("/vault");
+
+    // 1. Initial sync to establish baseline
+    const initialLocal = makeNote({
+      id: "note-ch1",
+      fileName: "Chapter1.md",
+      content: "# Original Content",
+      updatedAt: 10000,
+    });
+    let afterFirst: Note[] = [];
+    const firstRes = await syncEngine.triggerFullSync(
+      [initialLocal],
+      (updated) => {
+        afterFirst = updated;
+      },
+      [],
+      { pullRemote: true }
+    );
+    expect(firstRes.status).toBe("synced");
+    expect(afterFirst).toHaveLength(1);
+    const driveId = afterFirst[0].driveFileId!;
+    expect(driveId).toBeTruthy();
+
+    // 2. Simulate editing Chapter1.md directly on Google Drive (newer modifiedTime & content)
+    const driveItem = mockDrive.items.get(driveId)!;
+    driveItem.content = "# Edited on Google Drive v2";
+    driveItem.modifiedTime = new Date(Date.now() + 60000).toISOString();
+
+    let afterSecond: Note[] = [];
+    let secondRemoteUpdatedIds: Set<string> | undefined;
+    const secondRes = await syncEngine.triggerFullSync(
+      afterFirst,
+      (updated, meta) => {
+        afterSecond = updated;
+        secondRemoteUpdatedIds = meta?.remoteUpdatedNoteIds;
+      },
+      [],
+      { pullRemote: true }
+    );
+
+    expect(secondRes.status).toBe("synced");
+    expect(afterSecond).toHaveLength(1); // MUST remain 1 file (no duplicate!)
+    expect(afterSecond[0].id).toBe("note-ch1"); // Exact same note ID updated in-place!
+    expect(afterSecond[0].fileName).toBe("Chapter1.md");
+    expect(afterSecond[0].content).toBe("# Edited on Google Drive v2");
+    expect(secondRemoteUpdatedIds?.has("note-ch1")).toBe(true);
+    expect(writtenTextFiles.get("/vault/Chapter1.md")).toBe("# Edited on Google Drive v2");
+    expect(mockDrive.items.get(driveId)?.content).toBe("# Edited on Google Drive v2");
+
+    // 3. Simulate opening Chapter1.md in Google Docs on Drive -> creates a newer sibling Google Doc "Chapter1"
+    const editedGoogleDoc = mockDrive.addItem({
+      id: "drv-gdoc-edited",
+      name: "Chapter1",
+      mimeType: "application/vnd.google-apps.document",
+      parents: [structure.projectId],
+      content: "# Edited via Google Docs v3",
+      modifiedTime: new Date(Date.now() + 120000).toISOString(),
+    });
+
+    let afterThird: Note[] = [];
+    let thirdRemoteUpdatedIds: Set<string> | undefined;
+    const thirdRes = await syncEngine.triggerFullSync(
+      afterSecond,
+      (updated, meta) => {
+        afterThird = updated;
+        thirdRemoteUpdatedIds = meta?.remoteUpdatedNoteIds;
+      },
+      [],
+      { pullRemote: true }
+    );
+
+    expect(thirdRes.status).toBe("synced");
+    expect(afterThird).toHaveLength(1); // STILL 1 file — merged into Chapter1.md, zero duplicate!
+    expect(afterThird[0].id).toBe("note-ch1");
+    expect(afterThird[0].fileName).toBe("Chapter1.md");
+    expect(afterThird[0].content).toBe("# Edited via Google Docs v3");
+    expect(thirdRemoteUpdatedIds?.has("note-ch1")).toBe(true);
+    expect(writtenTextFiles.get("/vault/Chapter1.md")).toBe("# Edited via Google Docs v3");
+    expect(mockDrive.items.get(editedGoogleDoc.id)?.trashed).toBe(false);
+    // And the .md companion on Drive was also updated with the Google Docs edit!
+    expect(mockDrive.items.get(driveId)?.content).toBe("# Edited via Google Docs v3");
+  });
+
+  it("correctly detects legacy drive.file-only OAuth scope vs full drive scope", () => {
+    saveTokenInfo(
+      "tok-legacy",
+      3600,
+      "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email",
+      "ref-1"
+    );
+    expect(hasFullGoogleDriveScope()).toBe(false);
+    expect(isLegacyDriveFileOnlyScope()).toBe(true);
+
+    saveTokenInfo(
+      "tok-full",
+      3600,
+      "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email",
+      "ref-2"
+    );
+    expect(hasFullGoogleDriveScope()).toBe(true);
+    expect(isLegacyDriveFileOnlyScope()).toBe(false);
+  });
+
+  it("never re-downloads existing local binary/text files on first sync just because Drive upload modifiedTime is later than disk mtime, ignores cache/ folders, uses zero-copy writeFileBuffer, and never loops via scheduleWorkspaceSync", async () => {
+    const audioDir = mockDrive.addFolder("Audio", structure.projectId, "fld-audio");
+    const cacheDir = mockDrive.addFolder("cache", structure.projectId, "fld-cache");
+    const existingWav = mockDrive.addItem({
+      id: "drv-wav-1",
+      name: "narration.wav",
+      mimeType: "audio/wav",
+      parents: [audioDir.id],
+      content: "fake-wav-bytes",
+      modifiedTime: new Date("2026-10-15T10:00:00.000Z").toISOString(),
+    });
+    const remoteCacheHexWav = mockDrive.addItem({
+      id: "drv-cache-hex",
+      name: "5291fe8848ee32ab.wav",
+      mimeType: "audio/wav",
+      parents: [cacheDir.id],
+      content: "heavy-cache-bytes",
+      modifiedTime: new Date("2026-12-24T09:00:00.000Z").toISOString(),
+    });
+    const existingMd = mockDrive.addItem({
+      id: "drv-md-1",
+      name: "ExistingNote.md",
+      mimeType: "text/markdown",
+      parents: [structure.projectId],
+      content: "# Local Existing",
+      modifiedTime: new Date("2026-10-15T10:00:00.000Z").toISOString(),
+    });
+    const brandNewFromDrive = mockDrive.addItem({
+      id: "drv-new-1",
+      name: "BrandNew.md",
+      mimeType: "text/markdown",
+      parents: [structure.projectId],
+      content: "# Brand New From Drive",
+      modifiedTime: new Date("2026-12-24T09:00:00.000Z").toISOString(),
+    });
+    const brandNewImgFromDrive = mockDrive.addItem({
+      id: "drv-new-img",
+      name: "diagram.png",
+      mimeType: "image/png",
+      parents: [structure.projectId],
+      content: "png-raw",
+      modifiedTime: new Date("2026-12-24T09:00:00.000Z").toISOString(),
+    });
+
+    const writeTextSpy = vi.fn(async () => true);
+    const writeBase64Spy = vi.fn(async () => true);
+    const writeBufferSpy = vi.fn(async () => true);
+
+    window.electronAPI = {
+      fileExists: vi.fn(async () => true),
+      readWorkspaceTree: vi.fn(async () => ({
+        folderPaths: ["Audio", "cache"],
+        entries: [
+          {
+            fileName: "narration.wav",
+            folderPath: "Audio",
+            relativePath: "Audio/narration.wav",
+            fullPath: "/vault/Audio/narration.wav",
+            content: "",
+            fileType: "binary",
+            fileSize: 14,
+            // Disk mtime is older than Drive upload modifiedTime (normal for previously uploaded files!)
+            updatedAt: new Date("2026-08-01T10:00:00.000Z").getTime(),
+          },
+          {
+            fileName: "local-temp.peaks",
+            folderPath: "cache",
+            relativePath: "cache/local-temp.peaks",
+            fullPath: "/vault/cache/local-temp.peaks",
+            content: "",
+            fileType: "binary",
+            fileSize: 999,
+            updatedAt: new Date("2026-08-01T10:00:00.000Z").getTime(),
+          },
+          {
+            fileName: "ExistingNote.md",
+            folderPath: "",
+            relativePath: "ExistingNote.md",
+            fullPath: "/vault/ExistingNote.md",
+            content: "# Local Existing",
+            contentFormat: "markdown",
+            updatedAt: new Date("2026-08-01T10:00:00.000Z").getTime(),
+          },
+        ],
+      })),
+      readDirectoryFiles: vi.fn(async (dirPath: string) => {
+        if (dirPath === "/vault") {
+          return [
+            { name: "Audio", fullPath: "/vault/Audio", isDirectory: true },
+            { name: "cache", fullPath: "/vault/cache", isDirectory: true },
+            { name: "ExistingNote.md", fullPath: "/vault/ExistingNote.md", isDirectory: false },
+          ];
+        }
+        if (dirPath === "/vault/Audio") {
+          return [{ name: "narration.wav", fullPath: "/vault/Audio/narration.wav", isDirectory: false }];
+        }
+        if (dirPath === "/vault/cache") {
+          return [{ name: "local-temp.peaks", fullPath: "/vault/cache/local-temp.peaks", isDirectory: false }];
+        }
+        return [];
+      }),
+      readFileBase64: vi.fn(async () => btoa("fake-wav-bytes")),
+      writeFileContent: writeTextSpy,
+      writeFileBase64: writeBase64Spy,
+      writeFileBuffer: writeBufferSpy,
+      createWorkspaceFolder: vi.fn(async () => true),
+    } as unknown as Window["electronAPI"];
+
+    syncEngine.setElectronWorkspacePath("/vault");
+
+    const localNotes: Note[] = [
+      makeNote({
+        id: "n-wav",
+        fileName: "narration.wav",
+        folderPath: "Audio",
+        content: "",
+        fileType: "binary",
+        updatedAt: new Date("2026-08-01T10:00:00.000Z").getTime(),
+      }),
+      makeNote({
+        id: "n-md",
+        fileName: "ExistingNote.md",
+        content: "# Local Existing",
+        updatedAt: new Date("2026-08-01T10:00:00.000Z").getTime(),
+      }),
+    ];
+
+    // Simulate Electron watcher calling scheduleWorkspaceSync when BrandNew.md is written to disk
+    const syncSpy = vi.spyOn(syncEngine, "syncAllNotes");
+    writeTextSpy.mockImplementation(async () => {
+      syncEngine.scheduleWorkspaceSync(10);
+      return true;
+    });
+
+    syncEngine.setWorkspaceSnapshotProvider(() => ({
+      notes: localNotes,
+      folderPaths: ["Audio", "cache"],
+      isAutoSyncEnabled: true,
+      isWorkspaceReady: true,
+    }));
+
+    let resultNotes: Note[] = [];
+    const res = await syncEngine.triggerFullSync(
+      localNotes,
+      (updated) => {
+        resultNotes = updated;
+      },
+      ["Audio", "cache"],
+      { pullRemote: true }
+    );
+
+    expect(res.status).toBe("synced");
+
+    // 1. Existing Audio/narration.wav and ExistingNote.md MUST NOT have been re-downloaded/overwritten
+    // 2. Heavy cache/5291fe8848ee32ab.wav MUST NOT be downloaded, and cache/ MUST NOT be trashed on Drive
+    expect(writeBase64Spy).not.toHaveBeenCalled();
+    expect(writeBufferSpy).toHaveBeenCalledTimes(1); // Only the new diagram.png via zero-copy buffer!
+    expect(writeBufferSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ fullPath: "/vault/diagram.png" })
+    );
+    expect(writeTextSpy).toHaveBeenCalledTimes(1);
+    expect(writeTextSpy).toHaveBeenCalledWith({
+      fullPath: "/vault/BrandNew.md",
+      content: "# Brand New From Drive",
+    });
+
+    // Only BrandNew.md and diagram.png were pulled; cache files were completely ignored
+    expect(resultNotes.map((n) => n.fileName).sort()).toEqual([
+      "BrandNew.md",
+      "ExistingNote.md",
+      "diagram.png",
+      "narration.wav",
+    ]);
+    expect(mockDrive.items.get(existingWav.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(existingMd.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(brandNewFromDrive.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(brandNewImgFromDrive.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(cacheDir.id)?.trashed).toBe(false);
+    expect(mockDrive.items.get(remoteCacheHexWav.id)?.trashed).toBe(false);
+
+    // Wait longer than scheduleWorkspaceSync delay -> MUST NOT have looped into a second syncAllNotes!
+    await new Promise((r) => setTimeout(r, 60));
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("PRIVACY: confines Luno root lookup strictly to My Drive root ('root' in parents) and never touches unrelated folders named Luno elsewhere", async () => {
+    const unrelatedParent = mockDrive.addFolder("PrivatePersonalDocs", "root", "fld-personal");
+    const decoysLuno = mockDrive.addFolder("Luno", unrelatedParent.id, "fld-decoy-luno");
+    mockDrive.addItem({
+      id: "drv-private-secret",
+      name: "SecretTaxReturn.pdf",
+      mimeType: "application/pdf",
+      parents: [decoysLuno.id],
+    });
+
+    clearFolderPathCache();
+    localStorage.clear();
+    saveUserProfile({ email: "user@example.com", name: "User" });
+    saveTokenInfo("valid-access-token", 3600, "https://www.googleapis.com/auth/drive", "valid-refresh-token");
+
+    const resolved = await syncEngine.initializeSync();
+    expect(resolved?.rootId).toBe("root-luno");
+    expect(resolved?.rootId).not.toBe(decoysLuno.id);
+    expect(mockDrive.items.get("drv-private-secret")?.trashed).toBe(false);
+  });
+
+  it("importDriveNotes persists downloaded text notes and nested folders to local Electron disk", async () => {
+    const notesDir = mockDrive.addFolder("ImportedFolder", structure.projectId, "fld-imp");
+    mockDrive.addItem({
+      id: "drv-imp-md",
+      name: "WelcomeRemote.md",
+      mimeType: "text/markdown",
+      parents: [notesDir.id],
+      content: "# Imported from Drive",
+    });
+
+    const writtenTextFiles = new Map<string, string>();
+    const createdFolders: string[] = [];
+    window.electronAPI = {
+      writeFileContent: vi.fn(async (arg: string | { fullPath: string; content: string }, content?: string) => {
+        const fullPath = typeof arg === "string" ? arg : arg.fullPath;
+        const body = typeof arg === "string" ? (content || "") : arg.content;
+        writtenTextFiles.set(fullPath, body);
+        return true;
+      }),
+      createWorkspaceFolder: vi.fn(async (data: { folderPath?: string; folderName: string }) => {
+        const rel = data.folderPath ? `${data.folderPath}/${data.folderName}` : data.folderName;
+        createdFolders.push(rel);
+        return true;
+      }),
+      readDirectoryFiles: vi.fn(async () => []),
+      writeFileBase64: vi.fn(async () => true),
+    } as unknown as Window["electronAPI"];
+
+    syncEngine.setElectronWorkspacePath("/vault");
+
+    let importedNotes: Note[] = [];
+    let importedFolders: string[] = [];
+    await syncEngine.importDriveNotes([], (notes, folderPaths) => {
+      importedNotes = notes;
+      importedFolders = folderPaths || [];
+    });
+
+    expect(createdFolders).toContain("ImportedFolder");
+    expect(writtenTextFiles.get("/vault/ImportedFolder/WelcomeRemote.md")).toBe("# Imported from Drive");
+    expect(importedFolders).toEqual(["ImportedFolder"]);
+    expect(importedNotes).toHaveLength(1);
+    expect(importedNotes[0].fileName).toBe("WelcomeRemote.md");
+    expect(importedNotes[0].content).toBe("# Imported from Drive");
   });
 });

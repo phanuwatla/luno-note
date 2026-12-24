@@ -37,11 +37,19 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 
+export interface FloatingClockExternalCommand {
+  id: number;
+  mode: "timer" | "pomodoro";
+  minutes: number;
+  autoStart?: boolean;
+}
+
 interface FloatingClockProps {
   isOpen: boolean;
   onClose: () => void;
   zIndex?: number;
   onFocusWindow?: () => void;
+  externalCommand?: FloatingClockExternalCommand | null;
 }
 
 type Mode = "stopwatch" | "timer" | "alarm" | "pomodoro";
@@ -53,7 +61,13 @@ interface AlarmItem {
   enabled: boolean;
 }
 
-export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }: FloatingClockProps) {
+export default function FloatingClock({
+  isOpen,
+  onClose,
+  zIndex,
+  onFocusWindow,
+  externalCommand,
+}: FloatingClockProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<Mode>("stopwatch");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
@@ -302,6 +316,29 @@ export default function FloatingClock({ isOpen, onClose, zIndex, onFocusWindow }
       if (pomoRef.current) clearInterval(pomoRef.current);
     };
   }, [pomoRunning]);
+
+  const lastHandledCommandIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!externalCommand || externalCommand.id === lastHandledCommandIdRef.current) return;
+    lastHandledCommandIdRef.current = externalCommand.id;
+    const clampedMinutes = Math.min(180, Math.max(1, Math.round(externalCommand.minutes || 25)));
+    const secs = clampedMinutes * 60;
+    const shouldStart = externalCommand.autoStart !== false;
+
+    setIsMinimized(false);
+    if (externalCommand.mode === "pomodoro") {
+      setActiveTab("pomodoro");
+      setPomoMode("work");
+      setPomoTimeLeft(secs);
+      setPomoRunning(shouldStart);
+    } else {
+      setActiveTab("timer");
+      setTimerInitial(secs);
+      setTimerLeft(secs);
+      setTimerRunning(shouldStart);
+    }
+  }, [externalCommand]);
 
   useEffect(() => {
     if (pomoRunning && pomoTimeLeft === 0) {

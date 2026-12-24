@@ -13,7 +13,20 @@ import TaskItem from "@tiptap/extension-task-item";
 import { createTurndownService, preprocessMarkdownForEditor, normalizeSerializedMarkdown, renderMarkdownToEditorHtml, CustomParagraph, Toggle, noteEditorStateMap, clearNoteEditorHistory, getNoteScrollPosition, setNoteScrollPosition, noteScrollPositionMap, EDITOR_CLASSES, HashtagDecoration, SpellCheckDecoration, collapseBlockWhitespace, findMatchingFontOption, getActiveFontFamily } from "@/components/Editor";
 import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import Link from "@tiptap/extension-link";
-import { Kbd, Highlight, Underline, Superscript, Subscript, TextColor, FontFamily, FontSize, TextAlign } from "@/lib/tiptapCustomMarks";
+import {
+  Kbd,
+  Highlight,
+  Underline,
+  Superscript,
+  Subscript,
+  TextColor,
+  FontFamily,
+  FontSize,
+  TextAlign,
+  normalizeFontSize,
+  normalizeFontFamily,
+  formatFontSizeForDisplay,
+} from "@/lib/tiptapCustomMarks";
 import { VideoExtension } from "@/components/editor/VideoExtension";
 import { AudioExtension } from "@/components/editor/AudioExtension";
 import fs from "fs";
@@ -1777,6 +1790,58 @@ This is HTML with inline styling.
       const html = editor.getHTML();
       expect(html).toContain("font-family");
       expect(html).toContain("font-size");
+
+      editor.destroy();
+    });
+
+    it("rejects CSS custom properties and non-numeric keywords in FontSize and FontFamily marks", () => {
+      expect(normalizeFontSize("var(--cds-font-size-body)")).toBeNull();
+      expect(normalizeFontSize("calc(1rem + 2px)")).toBeNull();
+      expect(normalizeFontSize("inherit")).toBeNull();
+      expect(normalizeFontSize("0px")).toBeNull();
+      expect(normalizeFontSize("20px")).toBe("20px");
+      expect(normalizeFontSize("12pt")).toBe("12pt");
+      expect(normalizeFontSize("1.5rem")).toBe("1.5rem");
+
+      expect(normalizeFontFamily("var(--cds-font-family)")).toBeNull();
+      expect(normalizeFontFamily("inherit")).toBeNull();
+      expect(normalizeFontFamily("'Plus Jakarta Sans', sans-serif")).toBe("'Plus Jakarta Sans', sans-serif");
+
+      expect(formatFontSizeForDisplay("var(--cds-font-size-body)", 15)).toEqual({
+        display: "15",
+        currentPx: "15px",
+      });
+      expect(formatFontSizeForDisplay("14.6667px", 15)).toEqual({
+        display: "15",
+        currentPx: "15px",
+      });
+      expect(formatFontSizeForDisplay("12pt", 15)).toEqual({
+        display: "16",
+        currentPx: "16px",
+      });
+      expect(formatFontSizeForDisplay("24px", 15)).toEqual({
+        display: "24",
+        currentPx: "24px",
+      });
+
+      const editor = new CoreEditor({
+        extensions: [StarterKit.configure({ paragraph: false }), CustomParagraph, FontFamily, FontSize],
+        content:
+          '<p><span style="font-size: var(--cds-font-size-body); font-family: var(--cds-font-family);">Pasted web text</span> and <span style="font-size: 20px;">Valid 20px</span></p>',
+      });
+
+      editor.commands.setTextSelection(4); // inside "Pasted web text"
+      expect((editor as any).getAttributes("fontSize")?.fontSize).toBeUndefined();
+      expect(getActiveFontFamily(editor as any)).toBeUndefined();
+
+      const validPos = editor.state.doc.textContent.indexOf("Valid 20px") + 2;
+      editor.commands.setTextSelection(validPos);
+      expect((editor as any).getAttributes("fontSize")?.fontSize).toBe("20px");
+
+      const html = editor.getHTML();
+      expect(html).not.toContain("var(--cds-font-size-body)");
+      expect(html).not.toContain("var(--cds-font-family)");
+      expect(html).toContain("font-size: 20px");
 
       editor.destroy();
     });

@@ -234,6 +234,26 @@ export function saveUserProfile(profile: GoogleUserProfile): void {
   }
 }
 
+export function hasFullGoogleDriveScope(): boolean {
+  const rawInfo = getStoredRawTokenInfo();
+  const scopeStr = rawInfo?.scope;
+  if (!scopeStr || typeof scopeStr !== "string") return false;
+  const scopes = scopeStr.trim().split(/\s+/).filter(Boolean);
+  return scopes.includes("https://www.googleapis.com/auth/drive");
+}
+
+export function isLegacyDriveFileOnlyScope(): boolean {
+  if (!isGoogleDriveConnected()) return false;
+  const rawInfo = getStoredRawTokenInfo();
+  const scopeStr = rawInfo?.scope;
+  if (!scopeStr || typeof scopeStr !== "string") return false;
+  const scopes = scopeStr.trim().split(/\s+/).filter(Boolean);
+  return (
+    scopes.includes("https://www.googleapis.com/auth/drive.file") &&
+    !scopes.includes("https://www.googleapis.com/auth/drive")
+  );
+}
+
 export function isGoogleDriveConnected(): boolean {
   try {
     const isExplicitlyConnected = localStorage.getItem(CONNECTED_KEY) === "true";
@@ -501,7 +521,7 @@ export async function requestGoogleDriveAuth(customClientId?: string): Promise<{
     try {
       const client = (window as any).google.accounts.oauth2.initTokenClient({
         client_id: clientId,
-        scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email",
+        scope: "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email",
         callback: async (response: any) => {
           if (response.error) {
             if (response.error === "access_denied") {

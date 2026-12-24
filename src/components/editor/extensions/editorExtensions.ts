@@ -386,7 +386,7 @@ export const SpellCheckDecoration = Extension.create({
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const extensionOptions = this.options;
     let deferredSpellRange: {
       blockStart: number;
       blockEnd: number;
@@ -397,13 +397,13 @@ export const SpellCheckDecoration = Extension.create({
 
     const isSpellCheckActive = (meta?: { enabled?: boolean }) => {
       if (typeof meta?.enabled === "boolean") {
-        extension.options.enabled = meta.enabled;
+        extensionOptions.enabled = meta.enabled;
         return meta.enabled;
       }
       if (globalSpellCheckEnabled !== null) {
         return globalSpellCheckEnabled;
       }
-      return Boolean(extension.options.enabled);
+      return Boolean(extensionOptions.enabled);
     };
 
     const recomputeRange = (doc: any, set: DecorationSet, blockStart: number, blockEnd: number): DecorationSet => {
@@ -663,16 +663,16 @@ export const InlineCodeHighlight = Extension.create<InlineCodeHighlightOptions>(
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const extensionOptions = this.options;
     return [
       new Plugin({
         key: inlineCodeHighlightPluginKey,
         state: {
           init(_, { doc }) {
-            return extension.options.enabled ? createInlineCodeDecorations(doc) : DecorationSet.empty;
+            return extensionOptions.enabled ? createInlineCodeDecorations(doc) : DecorationSet.empty;
           },
           apply(tr, oldState) {
-            if (!extension.options.enabled) return DecorationSet.empty;
+            if (!extensionOptions.enabled) return DecorationSet.empty;
             if (tr.getMeta(inlineCodeHighlightPluginKey)?.recompute) {
               return createInlineCodeDecorations(tr.doc);
             }
@@ -825,12 +825,13 @@ export const SmartTypography = Extension.create<SmartTypographyOptions>({
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const extensionOptions = this.options;
+    const extensionEditor = this.editor;
     const rules = buildSmartTypographyRules(() => {
-      const opt = extension.options.enabled;
+      const opt = extensionOptions.enabled;
       if (typeof opt === "function") return Boolean(opt());
-      if (typeof (extension.editor?.storage as any)?.smartTypography?.enabled === "boolean") {
-        return (extension.editor.storage as any).smartTypography.enabled;
+      if (typeof (extensionEditor?.storage as any)?.smartTypography?.enabled === "boolean") {
+        return (extensionEditor.storage as any).smartTypography.enabled;
       }
       return Boolean(opt);
     });
@@ -865,7 +866,7 @@ export const WrongLanguageSuggestion = Extension.create<WrongLanguageSuggestionO
   },
 
   addProseMirrorPlugins() {
-    const extension = this;
+    const extensionOptions = this.options;
 
     return [
       new Plugin({
@@ -875,7 +876,7 @@ export const WrongLanguageSuggestion = Extension.create<WrongLanguageSuggestionO
             return { suggestion: null, dismissedPos: null } as WrongLangPluginState;
           },
           apply(tr, oldState: WrongLangPluginState, _oldEditorState, newEditorState) {
-            if (!extension.options.enabled) {
+            if (!extensionOptions.enabled) {
               return { suggestion: null, dismissedPos: null };
             }
 
@@ -926,7 +927,7 @@ export const WrongLanguageSuggestion = Extension.create<WrongLanguageSuggestionO
         props: {
           decorations(state) {
             try {
-              if (!extension.options.enabled) return DecorationSet.empty;
+              if (!extensionOptions.enabled) return DecorationSet.empty;
               const pluginState = wrongLanguageSuggestionPluginKey.getState(state) as WrongLangPluginState | undefined;
               if (!pluginState || !pluginState.suggestion) return DecorationSet.empty;
 
@@ -946,7 +947,7 @@ export const WrongLanguageSuggestion = Extension.create<WrongLanguageSuggestionO
 
                   const kbd = document.createElement("kbd");
                   kbd.className =
-                    "not-italic text-[0.8em] leading-none px-1.5 py-1 rounded-md bg-muted border border-border/80 text-muted-foreground font-mono font-medium shadow-sm inline-flex items-center justify-center align-middle";
+                    "not-italic text-[0.8em] leading-none px-1.5 py-1 rounded-md bg-muted border border-border/80 text-muted-foreground font-sans font-medium shadow-sm inline-flex items-center justify-center align-middle";
                   kbd.textContent = "Tab ⇥";
                   span.appendChild(kbd);
 

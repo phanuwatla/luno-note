@@ -3,6 +3,23 @@ import { getAllKnownLocalManifests, getLocalWorkspaceManifest } from "./workspac
 import { getWelcomeNoteContent, WELCOME_NOTE_FILENAME } from "./welcomeNote";
 import { safeSetLocalStorageItem } from "./storageUtils";
 
+export interface DrivePermissionDetail {
+  inherited?: boolean;
+  inheritedFrom?: string;
+}
+
+export interface DrivePermission {
+  id: string;
+  type: string;
+  role: string;
+  permissionDetails?: DrivePermissionDetail[];
+}
+
+export interface DriveShortcutDetails {
+  targetId?: string;
+  targetMimeType?: string;
+}
+
 export interface DriveFileItem {
   id: string;
   name: string;
@@ -13,6 +30,9 @@ export interface DriveFileItem {
   trashed?: boolean;
   webContentLink?: string;
   webViewLink?: string;
+  shared?: boolean;
+  permissions?: DrivePermission[];
+  shortcutDetails?: DriveShortcutDetails;
 }
 
 export interface DriveFolderEntry extends DriveFileItem {
@@ -36,6 +56,63 @@ export interface WorkspaceMediaSyncResult {
   folders: string[];
   allFiles: string[];
   uploadedMediaFiles: string[];
+  uploadedMediaIdsByRelLower?: Record<string, string>;
+  folderIdsByRelLower?: Record<string, string>;
+}
+
+export const IGNORED_DRIVE_SYNC_FOLDERS = new Set([
+  "cache",
+  ".cache",
+  "tmp",
+  "temp",
+  "node_modules",
+  ".git",
+  ".github",
+  ".vscode",
+  ".idea",
+  "dist",
+  "dist-desktop",
+  "build",
+  "build-installer",
+  "release",
+  "coverage",
+  "__pycache__",
+  "venv",
+  ".venv",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".turbo",
+  ".svelte-kit",
+  "target",
+  "bin",
+  "obj",
+]);
+
+export function isIgnoredDriveSyncPath(pathStr?: string | null): boolean {
+  const norm = normalizeDriveRelativePath(pathStr);
+  if (!norm) return false;
+  const segments = norm.split("/").filter(Boolean);
+  return segments.some((seg) => {
+    const lower = seg.toLowerCase();
+    return seg.startsWith(".") || IGNORED_DRIVE_SYNC_FOLDERS.has(lower);
+  });
+}
+
+export function isIgnoredDriveSyncFileName(fileName: string): boolean {
+  const lower = (fileName || "").trim().toLowerCase();
+  if (!lower) return true;
+  return (
+    lower.startsWith(".") ||
+    lower.startsWith("~$") ||
+    lower.endsWith(".tmp") ||
+    lower.endsWith(".swp") ||
+    lower.endsWith(".crswap") ||
+    lower.endsWith(".crdownload") ||
+    lower.endsWith(".peaks") ||
+    lower === "thumbs.db" ||
+    lower === "desktop.ini"
+  );
 }
 
 export function normalizeDriveRelativePath(pathStr?: string | null): string {
@@ -43,7 +120,12 @@ export function normalizeDriveRelativePath(pathStr?: string | null): string {
     .replace(/\\/g, "/")
     .replace(/\/+/g, "/")
     .replace(/^\/+|\/+$/g, "")
-    .trim();
+    .trim()
+    .normalize("NFC");
+}
+
+export function normalizeDrivePathKey(pathStr?: string | null): string {
+  return normalizeDriveRelativePath(pathStr).toLowerCase();
 }
 
 export interface LunoFolderStructure {
@@ -265,10 +347,10 @@ export async function ensureLunoFolderStructure(token: string, projectName: stri
       }
     }
 
-    // 1. Root Luno/ folder
-    let rootId = await findFolder(token, "Luno");
+    // 1. Root Luno/ folder — strictly confined to My Drive root ('root' in parents) for privacy
+    let rootId = await findFolder(token, "Luno", "root");
     if (!rootId) {
-      rootId = await createFolder(token, "Luno");
+      rootId = await createFolder(token, "Luno", "root");
     }
 
     // 2. Intermediate Workspaces/ folder inside Luno/ (Luno/Workspaces/)
@@ -333,7 +415,7 @@ export async function ensureLunoFolderStructure(token: string, projectName: stri
     };
     cacheFolderStructure(structure, cleanProjectName);
 
-    // Automatically trash/clean any legacy "My Luno Project" folder inside Luno/, Workspaces/, or in Drive root
+    // Clean any legacy "My Luno Project" folder strictly inside Luno/ or Luno/Workspaces/ (never outside Luno/)
     try {
       const legacyId = await findFolder(token, "My Luno Project", workspacesId);
       if (legacyId && legacyId !== projectId) {
@@ -342,10 +424,6 @@ export async function ensureLunoFolderStructure(token: string, projectName: stri
       const legacyInRootId = await findFolder(token, "My Luno Project", rootId);
       if (legacyInRootId && legacyInRootId !== projectId) {
         void mergeAndTrashDuplicateFolder(token, projectId, legacyInRootId);
-      }
-      const rootLegacyId = await findFolder(token, "My Luno Project");
-      if (rootLegacyId && rootLegacyId !== projectId && rootLegacyId !== rootId && rootLegacyId !== workspacesId) {
-        void mergeAndTrashDuplicateFolder(token, projectId, rootLegacyId);
       }
     } catch {
       // ignore legacy cleanup error
@@ -655,37 +733,47 @@ export async function findDriveFilesByPath(
   return await findDriveFilesByNameInFolder(token, targetParentId, cleanName);
 }
 
-// List all workspace files and folders recursively (excluding root attachments/ and .luno/)
+// List all workspace files and folders recursively (excluding system & cache/temp folders, using parallel batches)
 export async function listDriveWorkspaceTree(
   token: string,
   projectFolderId: string
 ): Promise<DriveWorkspaceTree> {
   const files: (DriveFileItem & { folderPath?: string })[] = [];
   const folders: DriveFolderEntry[] = [];
+  const CONCURRENCY = 6;
 
-  async function scanFolder(folderId: string, currentPath: string) {
+  async function scanFolder(folderId: string, currentPath: string): Promise<void> {
     const items = await listDriveChildren(
       token,
       folderId,
-      "files(id,name,mimeType,modifiedTime,size,parents,webContentLink,webViewLink)"
+      "files(id,name,mimeType,modifiedTime,size,parents,webContentLink,webViewLink,shared,shortcutDetails(targetId,targetMimeType),permissions(id,type,role,permissionDetails(inherited,inheritedFrom)))"
     );
+
+    const childDirs: Array<{ id: string; subPath: string }> = [];
 
     for (const item of items) {
       if (item.mimeType === "application/vnd.google-apps.folder") {
         const lname = item.name.toLowerCase();
         if (!currentPath && (lname === "attachments" || lname === ".luno")) continue;
+        if (item.name.startsWith(".") || IGNORED_DRIVE_SYNC_FOLDERS.has(lname)) continue;
         const subPath = currentPath ? `${currentPath}/${item.name}` : item.name;
         folders.push({
           ...item,
           folderPath: subPath,
         });
-        await scanFolder(item.id, subPath);
+        childDirs.push({ id: item.id, subPath });
       } else {
+        if (isIgnoredDriveSyncFileName(item.name)) continue;
         files.push({
           ...item,
           folderPath: currentPath || undefined,
         });
       }
+    }
+
+    for (let i = 0; i < childDirs.length; i += CONCURRENCY) {
+      const batch = childDirs.slice(i, i + CONCURRENCY);
+      await Promise.all(batch.map((dir) => scanFolder(dir.id, dir.subPath)));
     }
   }
 
@@ -708,7 +796,7 @@ export async function listDriveNoteFiles(
 
 // Read raw file content from Google Drive
 export async function fetchDriveFileContent(token: string, driveFileId: string): Promise<string> {
-  const res = await fetch(`${BASE_URL}/files/${driveFileId}?alt=media`, {
+  const res = await fetchWithRetry(`${BASE_URL}/files/${driveFileId}?alt=media`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -717,6 +805,39 @@ export async function fetchDriveFileContent(token: string, driveFileId: string):
   }
 
   return await res.text();
+}
+
+// Export a native Google Docs/Sheets/Slides/Drawing file as UTF-8 text (e.g. text/markdown or text/plain)
+export async function exportDriveGoogleFileText(
+  token: string,
+  driveFileId: string,
+  exportMimeType: string
+): Promise<string> {
+  const url = `${BASE_URL}/files/${driveFileId}/export?mimeType=${encodeURIComponent(exportMimeType)}`;
+  const res = await fetchWithRetry(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to export Google Workspace file (${res.status})`);
+  }
+  return await res.text();
+}
+
+// Export a native Google Workspace file as raw binary bytes (e.g. .xlsx, .pptx, .png, .pdf)
+export async function exportDriveGoogleFileBytes(
+  token: string,
+  driveFileId: string,
+  exportMimeType: string
+): Promise<Uint8Array<ArrayBuffer>> {
+  const url = `${BASE_URL}/files/${driveFileId}/export?mimeType=${encodeURIComponent(exportMimeType)}`;
+  const res = await fetchWithRetry(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to export Google Workspace file bytes (${res.status})`);
+  }
+  const arrayBuffer = await res.arrayBuffer();
+  return new Uint8Array(arrayBuffer);
 }
 
 export const BINARY_IMAGE_EXT_SET = new Set([
@@ -1173,7 +1294,7 @@ export async function uploadDriveAttachmentFile(
   return uploadedFile;
 }
 
-const PRIVATE_LUNO_META_FILES = new Set(["settings.json", "session.json"]);
+const PRIVATE_LUNO_META_FILES = new Set(["settings.json", "session.json", "recent-files.json"]);
 
 function shouldSkipLunoMetaSync(fileName: string): boolean {
   const lower = (fileName || "").trim().toLowerCase();
@@ -1257,9 +1378,20 @@ export async function syncLocalAttachmentsToDrive(
   attachmentsFolderId: string,
   rootDirHandle?: FileSystemDirectoryHandle | null,
   targetElectronPath?: string | null,
-  options?: { pruneRemote?: boolean }
-): Promise<{ success: boolean; trashedCount: number }> {
+  options?: { pruneRemote?: boolean; protectedLowerNames?: Iterable<string> }
+): Promise<{
+  success: boolean;
+  trashedCount: number;
+  syncedAttachmentsByLowerName: Record<string, string>;
+}> {
   let trashedCount = 0;
+  const syncedAttachmentsByLowerName: Record<string, string> = {};
+  const protectedLowerSet = new Set<string>();
+  if (options?.protectedLowerNames) {
+    for (const name of options.protectedLowerNames) {
+      if (name) protectedLowerSet.add(name.toLowerCase());
+    }
+  }
   try {
     const electronAPI = window.electronAPI;
     const remoteItems = await listDriveChildren(
@@ -1267,7 +1399,14 @@ export async function syncLocalAttachmentsToDrive(
       attachmentsFolderId,
       "files(id,name,mimeType,modifiedTime)"
     );
-    const existingNames = new Set<string>(remoteItems.map((f) => f.name.toLowerCase()));
+    const existingByLower = new Map<string, DriveFileItem>();
+    for (const f of remoteItems) {
+      const lower = f.name.toLowerCase();
+      if (!existingByLower.has(lower)) {
+        existingByLower.set(lower, f);
+      }
+    }
+    const existingNames = new Set<string>(existingByLower.keys());
     const localNames = new Map<string, string>();
     let scannedLocal = false;
     let hadUploadError = false;
@@ -1279,7 +1418,7 @@ export async function syncLocalAttachmentsToDrive(
       if (electronAPI.fileExists) {
         const wsExists = await electronAPI.fileExists(targetElectronPath);
         if (!wsExists) {
-          return { success: false, trashedCount: 0 };
+          return { success: false, trashedCount: 0, syncedAttachmentsByLowerName };
         }
         attachDirExists = Boolean(await electronAPI.fileExists(attachDir));
       }
@@ -1315,11 +1454,17 @@ export async function syncLocalAttachmentsToDrive(
                 }
                 const byteArray = new Uint8Array(byteNumbers);
                 const blob = new Blob([byteArray]);
-                await uploadDriveAttachmentFile(token, attachmentsFolderId, blob, f.name);
+                const uploaded = await uploadDriveAttachmentFile(token, attachmentsFolderId, blob, f.name);
+                syncedAttachmentsByLowerName[lower] = uploaded.id;
               }
             } catch (err) {
               hadUploadError = true;
               console.warn(`Failed to sync Electron attachment ${f.name} to Drive:`, err);
+            }
+          } else {
+            const existing = existingByLower.get(lower);
+            if (existing?.id) {
+              syncedAttachmentsByLowerName[lower] = existing.id;
             }
           }
         }
@@ -1354,10 +1499,16 @@ export async function syncLocalAttachmentsToDrive(
             try {
               const fileHandle = handle as FileSystemFileHandle;
               const file = await fileHandle.getFile();
-              await uploadDriveAttachmentFile(token, attachmentsFolderId, file, name);
+              const uploaded = await uploadDriveAttachmentFile(token, attachmentsFolderId, file, name);
+              syncedAttachmentsByLowerName[lower] = uploaded.id;
             } catch (err) {
               hadUploadError = true;
               console.warn(`Failed to sync attachment ${name} to Drive:`, err);
+            }
+          } else {
+            const existing = existingByLower.get(lower);
+            if (existing?.id) {
+              syncedAttachmentsByLowerName[lower] = existing.id;
             }
           }
         }
@@ -1365,7 +1516,7 @@ export async function syncLocalAttachmentsToDrive(
         if (err?.name === "NotFoundError") {
           scannedLocal = true;
         } else {
-          return { success: false, trashedCount: 0 };
+          return { success: false, trashedCount: 0, syncedAttachmentsByLowerName };
         }
       }
     }
@@ -1379,21 +1530,29 @@ export async function syncLocalAttachmentsToDrive(
       for (const remote of sortedRemote) {
         const lower = remote.name.toLowerCase();
         const desiredName = localNames.get(lower);
-        if (!desiredName || keptLower.has(lower)) {
+        const isProtected = protectedLowerSet.has(lower);
+        if ((!desiredName && !isProtected) || keptLower.has(lower)) {
           await trashDriveFile(token, remote.id);
           trashedCount++;
         } else {
           keptLower.add(lower);
-          if (remote.name !== desiredName) {
+          syncedAttachmentsByLowerName[lower] = remote.id;
+          if (desiredName && remote.name !== desiredName) {
             await renameDriveItemExact(token, remote.id, desiredName);
           }
         }
       }
+    } else {
+      for (const [lower, item] of existingByLower.entries()) {
+        if (!syncedAttachmentsByLowerName[lower]) {
+          syncedAttachmentsByLowerName[lower] = item.id;
+        }
+      }
     }
 
-    return { success: !hadUploadError, trashedCount };
+    return { success: !hadUploadError, trashedCount, syncedAttachmentsByLowerName };
   } catch {
-    return { success: false, trashedCount };
+    return { success: false, trashedCount, syncedAttachmentsByLowerName };
   }
 }
 
@@ -1407,26 +1566,25 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
   token: string,
   projectId: string,
   targetElectronPath?: string | null,
-  rootDirHandle?: FileSystemDirectoryHandle | null
+  rootDirHandle?: FileSystemDirectoryHandle | null,
+  options?: { skipUploadRelPathsLower?: Set<string>; knownFolderIdsByRelLower?: Record<string, string> }
 ): Promise<WorkspaceMediaSyncResult> {
+  const uploadedMediaIdsByRelLower: Record<string, string> = {};
+  const folderIdsByRelLower: Record<string, string> = {};
+  const skipUploadLower = options?.skipUploadRelPathsLower;
+  const knownFolders = options?.knownFolderIdsByRelLower;
   const result: WorkspaceMediaSyncResult = {
     scanned: false,
     hadErrors: false,
     folders: [],
     allFiles: [],
     uploadedMediaFiles: [],
+    uploadedMediaIdsByRelLower,
+    folderIdsByRelLower,
   };
   try {
     const electronAPI = window.electronAPI;
-    const isIgnoredDiskFile = (lowerName: string) =>
-      lowerName.startsWith(".") ||
-      lowerName.startsWith("~$") ||
-      lowerName.endsWith(".tmp") ||
-      lowerName.endsWith(".swp") ||
-      lowerName.endsWith(".crswap") ||
-      lowerName.endsWith(".crdownload") ||
-      lowerName === "thumbs.db" ||
-      lowerName === "desktop.ini";
+    const isIgnoredDiskFile = (lowerName: string) => isIgnoredDriveSyncFileName(lowerName);
 
     // 1. Electron Desktop Environment
     if (electronAPI?.readDirectoryFiles && electronAPI?.readFileBase64 && targetElectronPath) {
@@ -1448,14 +1606,7 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
             await electronAPI.readDirectoryFiles(dir);
           for (const item of items) {
             const lname = item.name.toLowerCase();
-            if (
-              lname.startsWith(".") ||
-              lname === "node_modules" ||
-              lname === "attachments" ||
-              lname === "dist" ||
-              lname === "build" ||
-              lname === ".git"
-            ) {
+            if (lname.startsWith(".") || lname === "attachments" || IGNORED_DRIVE_SYNC_FOLDERS.has(lname)) {
               continue;
             }
 
@@ -1503,9 +1654,16 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
 
       for (const relFp of sortedFolders) {
         try {
+          const lowerKey = normalizeDrivePathKey(relFp);
+          const knownId = knownFolders?.[lowerKey];
+          if (knownId) {
+            folderIdMap.set(relFp, knownId);
+            folderIdsByRelLower[lowerKey] = knownId;
+            continue;
+          }
           const folderId = await ensureDriveFolderPath(token, projectId, relFp);
           folderIdMap.set(relFp, folderId);
-          await new Promise((r) => setTimeout(r, 60));
+          folderIdsByRelLower[lowerKey] = folderId;
         } catch (err) {
           result.hadErrors = true;
           console.warn(`[GDrive] Failed to ensure folder ${relFp}:`, err);
@@ -1519,6 +1677,11 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
         await Promise.all(
           chunk.map(async (fileItem) => {
             try {
+              const lowerRel = normalizeDriveRelativePath(fileItem.relPath).toLowerCase();
+              if (skipUploadLower?.has(lowerRel)) {
+                result.uploadedMediaFiles.push(fileItem.relPath);
+                return;
+              }
               let targetFolderId = folderIdMap.get(fileItem.relFolderPath);
               if (!targetFolderId) {
                 targetFolderId = await ensureDriveFolderPath(token, projectId, fileItem.relFolderPath);
@@ -1536,7 +1699,8 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
               const byteArray = new Uint8Array(byteNumbers);
               const blob = new Blob([byteArray]);
 
-              await uploadDriveAttachmentFile(token, targetFolderId, blob, fileItem.name);
+              const uploaded = await uploadDriveAttachmentFile(token, targetFolderId, blob, fileItem.name);
+              uploadedMediaIdsByRelLower[lowerRel] = uploaded.id;
               result.uploadedMediaFiles.push(fileItem.relPath);
             } catch (fileErr) {
               result.hadErrors = true;
@@ -1566,14 +1730,7 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
 
           for await (const [name, handle] of iterator) {
             const lname = name.toLowerCase();
-            if (
-              lname.startsWith(".") ||
-              lname === "node_modules" ||
-              lname === "attachments" ||
-              lname === "dist" ||
-              lname === "build" ||
-              lname === ".git"
-            ) {
+            if (lname.startsWith(".") || lname === "attachments" || IGNORED_DRIVE_SYNC_FOLDERS.has(lname)) {
               continue;
             }
 
@@ -1621,9 +1778,16 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
 
       for (const relFp of sortedFolders) {
         try {
+          const lowerKey = normalizeDrivePathKey(relFp);
+          const knownId = knownFolders?.[lowerKey];
+          if (knownId) {
+            folderIdMap.set(relFp, knownId);
+            folderIdsByRelLower[lowerKey] = knownId;
+            continue;
+          }
           const folderId = await ensureDriveFolderPath(token, projectId, relFp);
           folderIdMap.set(relFp, folderId);
-          await new Promise((r) => setTimeout(r, 60));
+          folderIdsByRelLower[lowerKey] = folderId;
         } catch (err) {
           result.hadErrors = true;
           console.warn(`[GDrive] Failed to ensure Web FS folder ${relFp}:`, err);
@@ -1632,12 +1796,18 @@ export async function syncWorkspaceMediaAndFoldersToDrive(
 
       for (const fileItem of discoveredFiles) {
         try {
+          const lowerRel = normalizeDriveRelativePath(fileItem.relPath).toLowerCase();
+          if (skipUploadLower?.has(lowerRel)) {
+            result.uploadedMediaFiles.push(fileItem.relPath);
+            continue;
+          }
           let targetFolderId = folderIdMap.get(fileItem.relFolderPath);
           if (!targetFolderId) {
             targetFolderId = await ensureDriveFolderPath(token, projectId, fileItem.relFolderPath);
             folderIdMap.set(fileItem.relFolderPath, targetFolderId);
           }
-          await uploadDriveAttachmentFile(token, targetFolderId, fileItem.file, fileItem.name);
+          const uploaded = await uploadDriveAttachmentFile(token, targetFolderId, fileItem.file, fileItem.name);
+          uploadedMediaIdsByRelLower[lowerRel] = uploaded.id;
           result.uploadedMediaFiles.push(fileItem.relPath);
         } catch (fileErr) {
           result.hadErrors = true;
@@ -1657,49 +1827,80 @@ export async function syncDriveAttachmentsToLocal(
   token: string,
   attachmentsFolderId: string,
   rootDirHandle?: FileSystemDirectoryHandle | null,
-  targetElectronPath?: string | null
-): Promise<void> {
+  targetElectronPath?: string | null,
+  options?: { skipAttachmentIdsByLowerName?: Record<string, string> }
+): Promise<{ downloadedNames: string[]; hadErrors: boolean }> {
+  const downloadedNames: string[] = [];
+  let hadErrors = false;
   try {
     const electronAPI = typeof window !== "undefined" ? window.electronAPI : undefined;
     const electronWsPath = targetElectronPath || null;
 
-    if (!rootDirHandle && !electronWsPath) return;
+    if (!rootDirHandle && !electronWsPath) return { downloadedNames, hadErrors };
 
-    const q = `'${attachmentsFolderId}' in parents and trashed = false`;
-    const res = await fetch(`${BASE_URL}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1000`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const data = await res.json();
-    const driveFiles = (data.files || []) as DriveFileItem[];
+    const driveFiles = await listDriveChildren(
+      token,
+      attachmentsFolderId,
+      "files(id,name,mimeType)"
+    );
+    const skipIds = options?.skipAttachmentIdsByLowerName;
+    const isSafeAttachmentName = (name: string) =>
+      Boolean(name) &&
+      !name.startsWith(".") &&
+      !name.includes("/") &&
+      !name.includes("\\") &&
+      !name.includes("\0") &&
+      name !== "." &&
+      name !== "..";
 
     // 1. Electron Desktop mode
-    if (electronWsPath && electronAPI?.readDirectoryFiles && electronAPI?.writeFileBase64) {
+    if (electronWsPath && electronAPI?.readDirectoryFiles && (electronAPI?.writeFileBase64 || electronAPI?.writeFileBuffer)) {
       const attachmentsPath = `${electronWsPath}/attachments`;
-      const existingEntries = (await electronAPI.readDirectoryFiles(attachmentsPath)) || [];
+      let existingEntries: Array<{ name: string }> = [];
+      try {
+        existingEntries = (await electronAPI.readDirectoryFiles(attachmentsPath)) || [];
+      } catch {
+        existingEntries = [];
+      }
       const existingNames = new Set(existingEntries.map((e) => e.name.toLowerCase()));
 
       for (const item of driveFiles) {
-        if (existingNames.has(item.name.toLowerCase())) continue;
+        if (item.mimeType?.startsWith("application/vnd.google-apps.")) continue;
+        if (!isSafeAttachmentName(item.name)) continue;
+        const lower = item.name.toLowerCase();
+        if (existingNames.has(lower)) continue;
+        if (skipIds && skipIds[lower] === item.id) continue;
         try {
-          const fileRes = await fetch(`${BASE_URL}/files/${item.id}?alt=media`, {
+          const fileRes = await fetchWithRetry(`${BASE_URL}/files/${item.id}?alt=media`, {
             headers: { Authorization: `Bearer ${token}` },
           });
           if (fileRes.ok) {
             const arrayBuffer = await fileRes.arrayBuffer();
             const bytes = new Uint8Array(arrayBuffer);
-            let binaryStr = "";
-            const CHUNK = 8192;
-            for (let i = 0; i < bytes.length; i += CHUNK) {
-              binaryStr += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK) as unknown as number[]);
+            const fullPath = `${attachmentsPath}/${item.name}`;
+            let written = false;
+            if (electronAPI.writeFileBuffer) {
+              written = Boolean(await electronAPI.writeFileBuffer({ fullPath, buffer: bytes }));
+            } else if (bytes.length > 0 && electronAPI.writeFileBase64) {
+              let binaryStr = "";
+              const CHUNK = 8192;
+              for (let i = 0; i < bytes.length; i += CHUNK) {
+                binaryStr += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK) as unknown as number[]);
+              }
+              const b64 = btoa(binaryStr);
+              written = Boolean(await electronAPI.writeFileBase64({ fullPath, base64: b64 }));
+            } else if (electronAPI.writeFileContent) {
+              written = Boolean(await electronAPI.writeFileContent({ fullPath, content: "" }));
             }
-            const b64 = btoa(binaryStr);
-            await electronAPI.writeFileBase64({
-              fullPath: `${attachmentsPath}/${item.name}`,
-              base64: b64,
-            });
+            if (written) {
+              downloadedNames.push(item.name);
+              existingNames.add(lower);
+            }
+          } else {
+            hadErrors = true;
           }
         } catch (err) {
+          hadErrors = true;
           console.warn(`Failed to download attachment ${item.name} from Drive (Electron):`, err);
         }
       }
@@ -1709,11 +1910,15 @@ export async function syncDriveAttachmentsToLocal(
     if (rootDirHandle) {
       const attachmentsDir = await rootDirHandle.getDirectoryHandle("attachments", { create: true });
       for (const item of driveFiles) {
+        if (item.mimeType?.startsWith("application/vnd.google-apps.")) continue;
+        if (!isSafeAttachmentName(item.name)) continue;
+        const lower = item.name.toLowerCase();
+        if (skipIds && skipIds[lower] === item.id) continue;
         try {
           await attachmentsDir.getFileHandle(item.name, { create: false });
         } catch {
           try {
-            const fileRes = await fetch(`${BASE_URL}/files/${item.id}?alt=media`, {
+            const fileRes = await fetchWithRetry(`${BASE_URL}/files/${item.id}?alt=media`, {
               headers: { Authorization: `Bearer ${token}` },
             });
             if (fileRes.ok) {
@@ -1722,16 +1927,21 @@ export async function syncDriveAttachmentsToLocal(
               const writable = await localHandle.createWritable();
               await writable.write(blob);
               await writable.close();
+              downloadedNames.push(item.name);
+            } else {
+              hadErrors = true;
             }
           } catch (err) {
+            hadErrors = true;
             console.warn(`Failed to download attachment ${item.name} from Drive:`, err);
           }
         }
       }
     }
   } catch {
-    // ignore
+    hadErrors = true;
   }
+  return { downloadedNames, hadErrors };
 }
 
 // Rename any Drive file or folder to exactName without forcing a .md suffix
@@ -1837,6 +2047,28 @@ export async function trashDriveFile(token: string, driveFileId: string): Promis
 }
 
 /**
+ * Restores a previously trashed Google Drive file or folder from Trash (`trashed: false`),
+ * keeping its original Drive ID, webViewLink, and sharing permissions intact when still present.
+ */
+export async function untrashDriveFile(token: string, driveFileId: string): Promise<boolean> {
+  if (!driveFileId) return false;
+  try {
+    const res = await fetchWithRetry(`${BASE_URL}/files/${driveFileId}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ trashed: false }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn(`Failed to untrash Drive item ${driveFileId}:`, err);
+    return false;
+  }
+}
+
+/**
  * Reconciles Google Drive workspace folder against the authoritative local workspace tree:
  * - Moves any remote files and folders not present locally to Google Drive Trash
  * - Preserves protected root system folders (`attachments`, `.luno`)
@@ -1911,8 +2143,14 @@ export async function reconcileDriveWorkspace(
       const isFolder = item.mimeType === "application/vnd.google-apps.folder";
       const lname = item.name.toLowerCase();
 
-      // Never delete or rename protected system root folders
+      // Never delete or rename protected system root folders or ignored cache/build folders
       if (!currentPath && isFolder && (lname === "attachments" || lname === ".luno")) {
+        continue;
+      }
+      if (isFolder && (item.name.startsWith(".") || IGNORED_DRIVE_SYNC_FOLDERS.has(lname))) {
+        continue;
+      }
+      if (!isFolder && isIgnoredDriveSyncFileName(item.name)) {
         continue;
       }
 
@@ -2016,7 +2254,8 @@ export async function cleanDriveDuplicates(token: string, notesFolderId: string,
         continue;
       }
 
-      const pathKey = `${(f.folderPath || "").toLowerCase()}/${f.name.toLowerCase()}`;
+      const isGoogleNative = typeof f.mimeType === "string" && f.mimeType.startsWith("application/vnd.google-apps.");
+      const pathKey = `${normalizeDrivePathKey(f.folderPath)}/${normalizeDrivePathKey(f.name)}::${isGoogleNative ? "gapp" : "file"}`;
       if (!filesByPathAndName.has(pathKey)) {
         filesByPathAndName.set(pathKey, []);
       }
@@ -2070,9 +2309,9 @@ export async function cleanDriveDuplicates(token: string, notesFolderId: string,
  * Also cleans any dummy folders named "Default", "Google Drive", or "My Luno Project".
  */
 export async function ensureWorkspacesRootOnly(token: string): Promise<string> {
-  let rootId = await findFolder(token, "Luno");
+  let rootId = await findFolder(token, "Luno", "root");
   if (!rootId) {
-    rootId = await createFolder(token, "Luno");
+    rootId = await createFolder(token, "Luno", "root");
   }
 
   let workspacesId = await findFolder(token, "Workspaces", rootId);
@@ -2255,14 +2494,151 @@ export async function createCloudWorkspace(
   };
 }
 
+export interface DriveItemPublicShareInfo {
+  hasAuthoritativePermissions: boolean;
+  isPubliclyShared: boolean;
+  isDirectlyShared: boolean;
+  shareLink?: string;
+}
+
 /**
- * Enables public view permission (anyone with link can view) and returns the shareable webViewLink for a Google Drive file.
+ * Inspects a Drive item's `permissions` payload to determine whether public link sharing (`type: "anyone"`)
+ * is enabled directly on the item or inherited from a parent folder.
  */
-export async function getDriveFileShareLink(token: string, fileId: string): Promise<string> {
+export function getDriveItemPublicShareInfo(
+  item: Pick<DriveFileItem, "id" | "mimeType" | "webViewLink" | "shared" | "permissions">
+): DriveItemPublicShareInfo {
+  if (!Array.isArray(item.permissions)) {
+    return {
+      hasAuthoritativePermissions: false,
+      isPubliclyShared: false,
+      isDirectlyShared: false,
+    };
+  }
+
+  const anyonePerms = item.permissions.filter((p) => p?.type === "anyone");
+  if (anyonePerms.length === 0) {
+    return {
+      hasAuthoritativePermissions: true,
+      isPubliclyShared: false,
+      isDirectlyShared: false,
+    };
+  }
+
+  const isDirectlyShared = anyonePerms.some((perm) => {
+    if (!Array.isArray(perm.permissionDetails) || perm.permissionDetails.length === 0) {
+      return true;
+    }
+    return perm.permissionDetails.some((detail) => !detail?.inherited);
+  });
+
+  const isFolder = item.mimeType === "application/vnd.google-apps.folder";
+  const shareLink =
+    item.webViewLink ||
+    (isFolder
+      ? `https://drive.google.com/drive/folders/${item.id}?usp=sharing`
+      : `https://drive.google.com/file/d/${item.id}/view?usp=sharing`);
+
+  return {
+    hasAuthoritativePermissions: true,
+    isPubliclyShared: true,
+    isDirectlyShared,
+    shareLink,
+  };
+}
+
+export interface DriveWorkspaceShareSnapshot {
+  hasAuthoritativePermissions: boolean;
+  files: Record<string, { driveId: string; shareLink: string }>;
+  folders: Record<string, { driveId: string; shareLink: string }>;
+}
+
+/**
+ * Queries the workspace Drive tree (including the workspace root folder) to discover
+ * directly publicly shared files and folders.
+ */
+export async function fetchWorkspaceDriveShareStatus(
+  token: string,
+  projectFolderId: string
+): Promise<DriveWorkspaceShareSnapshot> {
+  const files: Record<string, { driveId: string; shareLink: string }> = {};
+  const folders: Record<string, { driveId: string; shareLink: string }> = {};
+  let hasAuthoritativePermissions = false;
+
+  // 1. Check workspace root folder permissions
+  try {
+    const rootRes = await fetchWithRetry(
+      `${BASE_URL}/files/${projectFolderId}?fields=id,mimeType,webViewLink,shared,permissions(id,type,role,permissionDetails(inherited,inheritedFrom))`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (rootRes.ok) {
+      const rootData = (await rootRes.json()) as DriveFileItem;
+      const rootInfo = getDriveItemPublicShareInfo({
+        ...rootData,
+        id: rootData.id || projectFolderId,
+        mimeType: rootData.mimeType || "application/vnd.google-apps.folder",
+      });
+      if (rootInfo.hasAuthoritativePermissions) {
+        hasAuthoritativePermissions = true;
+      }
+      if (rootInfo.isDirectlyShared && rootInfo.shareLink) {
+        folders["__opened_root__"] = {
+          driveId: projectFolderId,
+          shareLink: rootInfo.shareLink,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Could not inspect root workspace folder share status:", err);
+  }
+
+  // 2. Scan workspace files and subfolders
+  const tree = await listDriveWorkspaceTree(token, projectFolderId);
+  for (const folder of tree.folders) {
+    const info = getDriveItemPublicShareInfo(folder);
+    if (info.hasAuthoritativePermissions) {
+      hasAuthoritativePermissions = true;
+    }
+    if (info.isDirectlyShared && info.shareLink) {
+      const normPath = normalizeDriveRelativePath(folder.folderPath);
+      if (normPath) {
+        folders[normPath] = {
+          driveId: folder.id,
+          shareLink: info.shareLink,
+        };
+      }
+    }
+  }
+
+  for (const file of tree.files) {
+    const info = getDriveItemPublicShareInfo(file);
+    if (info.hasAuthoritativePermissions) {
+      hasAuthoritativePermissions = true;
+    }
+    if (info.isDirectlyShared && info.shareLink) {
+      const folderPart = normalizeDriveRelativePath(file.folderPath);
+      const relPath = folderPart ? `${folderPart}/${file.name}` : file.name;
+      if (relPath) {
+        files[relPath] = {
+          driveId: file.id,
+          shareLink: info.shareLink,
+        };
+      }
+    }
+  }
+
+  return { hasAuthoritativePermissions, files, folders };
+}
+
+async function createDrivePublicShareLink(
+  token: string,
+  itemId: string,
+  kind: "file" | "folder"
+): Promise<string> {
   // 1. Create permission 'anyone with link' has 'reader' role
   try {
-    const permUrl = `${BASE_URL}/files/${fileId}/permissions`;
-    await fetchWithRetry(permUrl, {
+    const permUrl = `${BASE_URL}/files/${itemId}/permissions`;
+    const permRes = await fetchWithRetry(permUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -2274,13 +2650,16 @@ export async function getDriveFileShareLink(token: string, fileId: string): Prom
         allowFileDiscovery: false,
       }),
     });
+    if (!permRes.ok && permRes.status !== 409) {
+      console.warn(`Google Drive share permission response (${permRes.status}) for ${kind} ${itemId}`);
+    }
   } catch (err) {
     console.warn("Could not create public reader permission (might already exist):", err);
   }
 
   // 2. Fetch webViewLink
   try {
-    const getUrl = `${BASE_URL}/files/${fileId}?fields=webViewLink,webContentLink,name`;
+    const getUrl = `${BASE_URL}/files/${itemId}?fields=webViewLink,webContentLink,name,mimeType`;
     const res = await fetchWithRetry(getUrl, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -2292,15 +2671,31 @@ export async function getDriveFileShareLink(token: string, fileId: string): Prom
       }
     }
   } catch (err) {
-    console.warn("Could not fetch file webViewLink:", err);
+    console.warn(`Could not fetch ${kind} webViewLink:`, err);
   }
 
   // Default fallback share link
-  return `https://drive.google.com/file/d/${fileId}/view?usp=sharing`;
+  return kind === "folder"
+    ? `https://drive.google.com/drive/folders/${itemId}?usp=sharing`
+    : `https://drive.google.com/file/d/${itemId}/view?usp=sharing`;
 }
 
 /**
- * Checks if a Google Drive file has public view permissions enabled.
+ * Enables public view permission (anyone with link can view) and returns the shareable webViewLink for a Google Drive file.
+ */
+export async function getDriveFileShareLink(token: string, fileId: string): Promise<string> {
+  return createDrivePublicShareLink(token, fileId, "file");
+}
+
+/**
+ * Enables public view permission (anyone with link can view) and returns the shareable webViewLink for a Google Drive folder.
+ */
+export async function getDriveFolderShareLink(token: string, folderId: string): Promise<string> {
+  return createDrivePublicShareLink(token, folderId, "folder");
+}
+
+/**
+ * Checks if a Google Drive file or folder has public view permissions enabled.
  */
 export async function checkDriveFileShareStatus(token: string, fileId: string): Promise<{ isShared: boolean; shareLink?: string; permissionId?: string }> {
   try {
@@ -2323,7 +2718,7 @@ export async function checkDriveFileShareStatus(token: string, fileId: string): 
 }
 
 /**
- * Revokes public view permission for a Google Drive file, making it private again.
+ * Revokes public view permission for a Google Drive file or folder, making it private again.
  */
 export async function revokeDriveFileShare(token: string, fileId: string): Promise<boolean> {
   try {
@@ -2346,4 +2741,11 @@ export async function revokeDriveFileShare(token: string, fileId: string): Promi
     console.warn("Could not revoke drive file permissions:", err);
   }
   return false;
+}
+
+/**
+ * Revokes public view permission for a Google Drive folder, making it private again.
+ */
+export async function revokeDriveFolderShare(token: string, folderId: string): Promise<boolean> {
+  return revokeDriveFileShare(token, folderId);
 }

@@ -35,6 +35,8 @@ export interface Note {
   iconColor?: string;
   driveFileId?: string;
   driveSyncedAt?: number;
+  isShared?: boolean;
+  driveShareLink?: string;
   fileSize?: number;
 }
 
@@ -324,6 +326,8 @@ export function useNotes() {
         iconColor: (item as any).iconColor !== undefined ? (item as any).iconColor : (existingNote?.iconColor ?? fmIconColor),
         driveFileId: (item as any).driveFileId ?? existingNote?.driveFileId,
         driveSyncedAt: (item as any).driveSyncedAt ?? existingNote?.driveSyncedAt,
+        isShared: (item as any).isShared !== undefined ? Boolean((item as any).isShared) : existingNote?.isShared,
+        driveShareLink: (item as any).driveShareLink !== undefined ? (item as any).driveShareLink : existingNote?.driveShareLink,
         fullPath: (item as any).fullPath ?? (existingNote as any)?.fullPath,
         fileSize: (item as any).fileSize ?? (existingNote as any)?.fileSize,
       };
@@ -373,6 +377,8 @@ export function useNotes() {
           a.updatedAt !== b.updatedAt ||
           a.fileType !== b.fileType ||
           a.isFavorite !== b.isFavorite ||
+          a.isShared !== b.isShared ||
+          a.driveShareLink !== b.driveShareLink ||
           a.isLocked !== b.isLocked ||
           a.isDecrypted !== b.isDecrypted ||
           a.icon !== b.icon ||

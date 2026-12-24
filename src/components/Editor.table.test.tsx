@@ -4,11 +4,15 @@ import { render, fireEvent, waitFor } from "@testing-library/react";
 import { Editor as CoreEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
+import { TableView as ProseMirrorTableView, columnResizingPluginKey } from "@tiptap/pm/tables";
+import fs from "node:fs";
+import path from "node:path";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import Editor, {
   CustomParagraph,
+  EDITOR_CLASSES,
   createTurndownService,
   normalizeSerializedMarkdown,
   preprocessMarkdownForEditor,
@@ -19,6 +23,7 @@ import {
   appendColumnToTableEnd,
   appendRowToTableEnd,
   clearActiveTableCellContents,
+  createTableColumnResizeInitializerPlugin,
   duplicateActiveTableColumn,
   duplicateActiveTableRow,
   exitTableBelow,
@@ -510,6 +515,94 @@ describe("Markdown table roundtrip persistence (regression guards)", () => {
 
     const preprocessed = preprocessMarkdownForEditor(stray);
     expect(preprocessed).toContain("<p></p>");
+  });
+});
+
+describe("Table individual column resizing", () => {
+  it("does not block ProseMirror inline table/column widths with !important width or auto table-layout", () => {
+    expect(EDITOR_CLASSES).not.toContain("[&_table]:w-[70%]");
+
+    const css = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    const pmTableBlock = css.match(/\.ProseMirror table\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(pmTableBlock).toContain("table-layout: fixed");
+    expect(pmTableBlock).not.toMatch(/width:\s*\d+%\s*!important/);
+    expect(css).toContain(".ProseMirror.resize-cursor *");
+  });
+
+  it("snapshots un-sized sibling column widths on resize drag start so individual columns resize smoothly", () => {
+    const editor = new CoreEditor({
+      extensions: [
+        StarterKit.configure({ paragraph: false }),
+        CustomParagraph,
+        TextAlign,
+        Table.extend({
+          addProseMirrorPlugins() {
+            const parentPlugins = this.parent?.() ?? [];
+            return [createTableColumnResizeInitializerPlugin(48), ...parentPlugins];
+          },
+        }).configure({
+          resizable: true,
+          handleWidth: 6,
+          cellMinWidth: 48,
+          lastColumnResizable: true,
+          View: ProseMirrorTableView,
+        }),
+        TableRow,
+        AlignedTableHeader,
+        AlignedTableCell,
+      ],
+      content:
+        "<table><tbody><tr><th><p>A</p></th><th><p>B</p></th><th><p>C</p></th></tr><tr><td><p>1</p></td><td><p>2</p></td><td><p>3</p></td></tr></tbody></table>",
+    });
+
+    // Find the first header cell position inside the table
+    let firstCellPos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "tableHeader" && firstCellPos === -1) {
+        firstCellPos = pos;
+        return false;
+      }
+      return true;
+    });
+    expect(firstCellPos).toBeGreaterThan(0);
+
+    // Simulate hovering near the right edge of column 0 so columnResizing sets activeHandle
+    editor.view.dispatch(
+      editor.state.tr.setMeta(columnResizingPluginKey, { setHandle: firstCellPos })
+    );
+
+    // Trigger mousedown to invoke our initializer plugin + prosemirror-tables columnResizing drag
+    const mousedown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 200 });
+    editor.view.dom.dispatchEvent(mousedown);
+
+    // Every cell in the table should now have an explicit colwidth snapshot
+    const tableBlock = getDocBlocks(editor).find((b) => b.type === "table");
+    const headerCells = tableBlock?.content?.[0]?.content ?? [];
+    expect(headerCells.length).toBe(3);
+    for (const cell of headerCells) {
+      const cw = cell.attrs?.colwidth as number[] | undefined;
+      expect(Array.isArray(cw)).toBe(true);
+      expect(cw?.[0]).toBeGreaterThanOrEqual(48);
+    }
+
+    // Drag column 0 wider by +80px and release mouse
+    const mousemove = new MouseEvent("mousemove", { bubbles: true, clientX: 280 });
+    Object.defineProperty(mousemove, "which", { value: 1 });
+    window.dispatchEvent(mousemove);
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 280 }));
+
+    const afterCells = getDocBlocks(editor).find((b) => b.type === "table")?.content?.[0]?.content ?? [];
+    const col0Width = (afterCells[0]?.attrs?.colwidth as number[])?.[0];
+    const col1Width = (afterCells[1]?.attrs?.colwidth as number[])?.[0];
+    const col2Width = (afterCells[2]?.attrs?.colwidth as number[])?.[0];
+    expect(col0Width).toBeGreaterThan(col1Width);
+    expect(col1Width).toBe(col2Width);
+
+    // Rendered table should have explicit inline pixel width equal to the sum of column widths
+    const tableDom = editor.view.dom.querySelector("table") as HTMLTableElement | null;
+    expect(tableDom?.style.width).toBe(`${col0Width + col1Width + col2Width}px`);
+
+    editor.destroy();
   });
 });
 

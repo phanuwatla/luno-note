@@ -18,6 +18,7 @@ import {
   Strikethrough,
   Quote,
   Smile,
+  Sticker,
   Upload,
   Minus,
   ArrowRight,
@@ -78,6 +79,7 @@ export type SlashMenuItem = {
       openAudioRecorder: () => void;
       openQrCodeDialog?: () => void;
       openEmojiPicker?: () => void;
+      openStickerPicker?: () => void;
       handleFixLanguage: () => void;
       openTranslator?: () => void;
       openCalculator?: () => void;
@@ -564,6 +566,14 @@ export const SLASH_ITEMS: SlashMenuItem[] = [
     icon: <Smile className="mr-2 h-4 w-4" />,
     keywords: ["emoji", "smile", "อิโมจิ", "ยิ้ม"],
     action: (_editor, helpers) => helpers.openEmojiPicker?.(),
+  },
+  {
+    id: "sticker",
+    titleKey: "sticker.insertSticker",
+    categoryKey: "settings.toolCategoryMedia",
+    icon: <Sticker className="mr-2 h-4 w-4" />,
+    keywords: ["sticker", "stickers", "fluent", "icon", "สติกเกอร์", "สติ๊กเกอร์", "ตกแต่ง"],
+    action: (_editor, helpers) => helpers.openStickerPicker?.(),
   },
   {
     id: "audio",

@@ -650,7 +650,7 @@ export default function FloatingTranslator({
                           onClick={handleInsert}
                           className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
                         >
-                          {inserted ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <CornerDownLeft className="h-3.5 w-3.5" />}
+                          {inserted ? <Check className="h-3.5 w-3.5 text-primary" /> : <CornerDownLeft className="h-3.5 w-3.5" />}
                           <span>{inserted ? (t("translator.inserted")) : (t("translator.insert"))}</span>
                         </button>
                       )}
@@ -660,7 +660,7 @@ export default function FloatingTranslator({
                         onClick={handleCopy}
                         className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
                       >
-                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
                         <span>{copied ? (t("common.copied")) : (t("common.copy"))}</span>
                       </button>
                     </div>

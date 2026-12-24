@@ -134,6 +134,14 @@ import {
   Video,
   Film,
   Clapperboard,
+  Calendar,
+  ArrowDownAZ,
+  ArrowUpZA,
+  CheckSquare,
+  CaseSensitive,
+  CornerDownRight,
+  Replace,
+  ReplaceAll,
 } from "lucide-react";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { ListTodoIcon } from "@/components/icons/ListTodoIcon";
@@ -147,7 +155,7 @@ import { LayoutGridCirclesIcon } from "@/components/icons/LayoutGridCirclesIcon"
 import { Grid3x3OffIcon } from "@/components/icons/Grid3x3OffIcon";
 import { TextColorIcon } from "@/components/icons/TextColorIcon";
 export { TextColorIcon };
-import AiAssistantPanel from "@/components/AiAssistantPanel";
+import AiAssistantPanel, { type AiDiffState } from "@/components/AiAssistantPanel";
 import QrCodeDialog from "@/components/QrCodeDialog";
 import AudioExtension from "@/components/editor/AudioExtension";
 import AudioPlayer from "@/components/editor/AudioPlayer";
@@ -155,9 +163,35 @@ import { audioLocalCache } from "@/components/editor/AudioNodeView";
 import VideoExtension from "@/components/editor/VideoExtension";
 import VideoPlayer from "@/components/editor/VideoPlayer";
 import EditorEmojiPicker from "@/components/editor/EditorEmojiPicker";
+import { EditorStickerLayer } from "@/components/editor/EditorStickerLayer";
+import { StickerSidePanel } from "@/components/shared/StickerSidePanel";
+import type { StickerSelectionPayload } from "@/lib/stickerCatalog";
+import {
+  blobToDataUrl,
+  persistCustomStickerToWorkspace,
+  resolveCachedStickerDataUrl,
+  warmStickerCache,
+} from "@/lib/stickerStore";
+import {
+  attachPageStickersToMarkdown,
+  clearStickerRedoStack,
+  createEmptyStickerHistory,
+  DEFAULT_PAGE_STICKER_WIDTH,
+  parsePageStickersFromMarkdown,
+  popStickerRedo,
+  popStickerUndo,
+  pushStickerHistoryEntry,
+  shouldRedoStickerNext,
+  shouldUndoStickerNext,
+  stripPageStickersComment,
+  type PageStickerHistoryState,
+  type PageStickerItem,
+} from "@/lib/pageStickers";
+import { closeHistory, undoDepth } from "@tiptap/pm/history";
 import { PageLoader } from "@/components/shared/PageLoader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { NoteIcon } from "@/components/shared/NoteIcon";
+import { DriveShareDialog } from "@/components/shared/DriveShareDialog";
 import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { isAudioMedia, isVideoMedia, probeWebmMediaKind } from "@/lib/webmClassifier";
 import { createPortal } from "react-dom";
@@ -228,7 +262,7 @@ import {
 } from "@/lib/shortcuts";
 import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
 import { formatModelName, type AiActionType } from "@/lib/geminiApi";
-import { executeAiAction, isAiProviderConfigured } from "@/lib/aiProvider";
+import { executeAiAction, isAiProviderConfigured, type AiActionContentFormat } from "@/lib/aiProvider";
 export type { AiActionType };
 import { EditorContent, ReactNodeViewRenderer, useEditor, Editor as TiptapEditor } from "@tiptap/react";
 import { Extension, mergeAttributes, Node as TiptapNode } from "@tiptap/core";
@@ -248,12 +282,31 @@ export { lowlight };
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import { Table } from "@tiptap/extension-table";
+import { TableView as ProseMirrorTableView } from "@tiptap/pm/tables";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { marked } from "marked";
 import { countWords, countCharacters } from "@/lib/wordCount";
-import { formatDateForFileName, formatRelativeDateTime } from "@/lib/dateTimeFormatter";
+import {
+  formatDate,
+  formatDateForFileName,
+  formatDateTime,
+  formatRelativeDateTime,
+  formatTime,
+} from "@/lib/dateTimeFormatter";
+import {
+  PLAIN_TEXT_DIVIDER,
+  applyPlainTextListPrefix,
+  buildConvertedMarkdownFileName,
+  countPlainTextLines,
+  transformPlainTextLines,
+  transformTextCase,
+  type PlainTextCaseMode,
+  type PlainTextLineAction,
+  type PlainTextListStyle,
+} from "@/lib/plainTextUtils";
+import { getScrollBehavior } from "@/lib/motion";
 import HeadingToggle, { headingTogglePluginKey } from "@/lib/headingToggle";
 export { HeadingToggle, headingTogglePluginKey };
 import {
@@ -266,6 +319,8 @@ import {
   FontFamily,
   FontSize,
   TextAlign,
+  formatFontSizeForDisplay,
+  normalizeFontFamily,
   applyEditorHighlightColor,
   removeEditorHighlight,
   toggleEditorHighlight,
@@ -308,7 +363,10 @@ import {
   findNextEditorSearchMatch,
   findPrevEditorSearchMatch,
   getSelectedEditorSearchText,
+  replaceAllEditorSearchMatches,
+  replaceCurrentEditorSearchMatch,
   scrollEditorSearchMatchIntoView,
+  setEditorSearchOptions,
   setEditorSearchQuery as setProseMirrorSearchQuery,
   type EditorSearchStats,
 } from "@/components/editor/extensions/editorSearch";
@@ -323,6 +381,7 @@ import { TableInteractiveOverlay } from "@/components/editor/TableInteractiveOve
 import { TableInsertPicker } from "@/components/editor/TableInsertPicker";
 import {
   clearActiveTableCellContents,
+  createTableColumnResizeInitializerPlugin,
   duplicateActiveTableColumn,
   duplicateActiveTableRow,
   exitTableBelow,
@@ -344,6 +403,7 @@ import { videoLocalCache } from "@/components/editor/VideoNodeView";
 import { LockedNoteViewer } from "@/components/LockedNoteViewer";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
 import { EditorBackgroundLayer } from "@/components/shared/EditorBackgroundLayer";
+import { WorkspaceFolderTree, WorkspacePickerSearchBox } from "@/components/shared/WorkspaceFolderTree";
 import { encryptNoteContent, isEncryptedNote } from "@/lib/noteCrypto";
 import { canUseNativeFileSystem, getStoredFileHandle, removeStoredFileHandle, setStoredFileHandle, requestPermissionIfAvailable, isNoteDeleted, isRelativePathDeleted, type CreateNoteOptions, type OpenFolderPending } from "@/lib/fileHandles";
 import { hasFileNameCollision, isNumberedCollisionVariant } from "@/lib/fileNameCollision";
@@ -357,6 +417,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -500,6 +561,12 @@ export const noteEditorStateMap = new Map<string, EditorState>();
 
 /** Preserves in-memory content for HTML & CSS code editors across tab switching and preview modes */
 export const codeEditorContentMap = new Map<string, string>();
+
+/** Preserves free-placement page stickers per note ID across tab switches, saves, and flushes */
+export const pageStickersByNoteIdMap = new Map<string, PageStickerItem[]>();
+
+/** Preserves per-note page sticker Undo/Redo stacks interleaved with ProseMirror undoDepth */
+export const pageStickerHistoryByNoteIdMap = new Map<string, PageStickerHistoryState>();
 
 /** Set of note IDs that have been explicitly closed and should not be resurrected by transition saves */
 export const closedNoteIds = new Set<string>();
@@ -1175,7 +1242,7 @@ export function hasReadingModeFootnotesDoc(doc: any): boolean {
 export const EDITOR_CLASSES =
   "w-full max-w-full break-words [word-break:normal] outline-none text-editor-foreground cursor-text [&_.is-empty::before]:pointer-events-none [&_.is-empty::before]:float-left [&_.is-empty::before]:h-0 [&_.is-empty::before]:text-editor-muted-foreground/40 [&_.is-empty::before]:content-[attr(data-placeholder)] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>h1:first-child]:text-2xl [&>h1:first-child]:font-semibold [&>h1:first-child]:leading-tight [&>h1:first-child]:md:text-3xl [&>h1:first-child]:mb-6 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_a]:cursor-pointer [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_h1]:text-2xl [&_h1]:font-semibold [&_h1]:md:text-3xl [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-editor-foreground [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:text-base [&_h4]:font-semibold [&_h5]:text-sm [&_h5]:font-semibold [&_h6]:text-xs [&_h6]:font-semibold [&_h6]:text-editor-muted-foreground [&_img]:my-0 [&_img]:h-auto [&_img]:max-w-full [&_ol]:my-0 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-0 [&_ul]:my-0 [&_ul]:list-disc [&_ul]:pl-6 [&_details]:my-0 [&_details]:py-0 [&_details_summary]:my-0 [&_details_summary]:py-0" +
   " [&_ul[data-type='taskList']]:list-none [&_ul[data-type='taskList']]:pl-0 [&_ul[data-type='taskList']_li]:flex [&_ul[data-type='taskList']_li]:items-start [&_ul[data-type='taskList']_li]:gap-0 [&_ul[data-type='taskList']_li_label]:w-6 [&_ul[data-type='taskList']_li_label]:h-7 [&_ul[data-type='taskList']_li_label]:shrink-0 [&_ul[data-type='taskList']_li_label]:flex [&_ul[data-type='taskList']_li_label]:items-center [&_ul[data-type='taskList']_li_label]:justify-center [&_ul[data-type='taskList']_li_label_input]:h-[14px] [&_ul[data-type='taskList']_li_label_input]:w-[14px] [&_ul[data-type='taskList']_li_label_input]:bg-transparent [&_ul[data-type='taskList']_li_label_input]:rounded-[3px] [&_ul[data-type='taskList']_li_label_input]:border [&_ul[data-type='taskList']_li_label_input]:border-muted-foreground/50 [&_ul[data-type='taskList']_li_label_input]:cursor-pointer [&_ul[data-type='taskList']_li_label_input]:accent-primary [&_ul[data-type='taskList']_li_>_div]:flex-1 [&_ul[data-type='taskList']_li_>_div_p]:my-0 [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:line-through [&_ul[data-type='taskList']_li[data-checked='true']_>_div_p]:text-editor-muted-foreground/90" +
-  " [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:max-w-full [&_.tableWrapper]:my-4 [&_table]:my-0 [&_table]:w-[70%] max-md:[&_table]:w-full [&_td]:border [&_td]:border-border/60 [&_td]:py-2 [&_td]:px-3 [&_td]:relative [&_th]:border [&_th]:border-border/60 [&_th]:py-2 [&_th]:px-3 [&_th]:bg-muted [&_th]:font-semibold [&_th]:text-left [&_td_p]:my-0 [&_td_p]:leading-normal [&_th_p]:my-0 [&_th_p]:leading-normal" +
+  " [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:max-w-full [&_.tableWrapper]:my-4 [&_table]:my-0 [&_td]:border [&_td]:border-border/60 [&_td]:py-2 [&_td]:px-3 [&_td]:relative [&_th]:border [&_th]:border-border/60 [&_th]:py-2 [&_th]:px-3 [&_th]:bg-muted [&_th]:font-semibold [&_th]:text-left [&_td_p]:my-0 [&_td_p]:leading-normal [&_th_p]:my-0 [&_th_p]:leading-normal" +
   " [&_.footnote-ref]:text-primary [&_.footnote-ref]:no-underline hover:[&_.footnote-ref]:underline [&_.footnote-ref]:font-medium [&_.footnote-ref]:cursor-pointer [&_sup]:text-[0.75em] [&_sup]:leading-none [&_sup]:align-super [&_sub]:text-[0.75em] [&_sub]:leading-none [&_sub]:align-sub [&_.footnote-def]:text-sm [&_.footnote-def]:text-editor-muted-foreground [&_.footnote-def]:my-1 [&_.footnote-backref]:text-primary [&_.footnote-backref]:no-underline hover:[&_.footnote-backref]:underline [&_.footnote-backref]:font-medium [&_.footnote-backref]:cursor-pointer";
 
 // escapeHtml is re-exported from @/lib/htmlUtils
@@ -1613,8 +1680,9 @@ export function renderMarkdownToEditorHtml(
     return clean;
   }
   if (format === "plain") {
-    const lines = markdown.split("\n");
-    return lines.map((l) => `<p>${l ? escapeHtml(l) : "<br>"}</p>`).join("");
+    const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+    const emptyLineInner = options?.forStaticHtmlPreview ? "<br>" : "";
+    return lines.map((l) => `<p>${l ? escapeHtml(l) : emptyLineInner}</p>`).join("");
   }
 
   const isReading = Boolean(options?.isReadingMode);
@@ -2061,6 +2129,151 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   });
   const slashEmojiRef = useRef<HTMLDivElement>(null);
 
+  // Docked Right Slide-In Sticker Panel State
+  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
+  const pendingStickerCoordsRef = useRef<{ top: number; left: number } | null>(null);
+  const editorPageContainerRef = useRef<HTMLDivElement | null>(null);
+  const editorContentAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  const openStickerPanel = useCallback(
+    (coords?: { top: number; left: number } | null) => {
+      pendingStickerCoordsRef.current = coords ?? null;
+      setVersionHistoryOpen(false);
+      if (rightPanelOpen) {
+        onCloseRightPanel?.();
+      }
+      setStickerPanelOpen(true);
+    },
+    [rightPanelOpen, onCloseRightPanel]
+  );
+
+  const toggleStickerPanel = useCallback(() => {
+    setStickerPanelOpen((prev) => {
+      if (prev) {
+        pendingStickerCoordsRef.current = null;
+        return false;
+      }
+      pendingStickerCoordsRef.current = null;
+      setVersionHistoryOpen(false);
+      if (rightPanelOpen) {
+        onCloseRightPanel?.();
+      }
+      return true;
+    });
+  }, [rightPanelOpen, onCloseRightPanel]);
+
+  // Free-placement page stickers persisted inside the Markdown note (isolated per noteId with stale-echo guard)
+  const pendingEmittedStickerContentsRef = useRef<Map<string, string[]>>(new Map());
+  const lastEmittedStickerContentRef = useRef<Map<string, string>>(new Map());
+
+  const recordEmittedStickerContent = useCallback((noteId: string, content: string) => {
+    const normalized = (content || "").replace(/\r\n/g, "\n");
+    lastEmittedStickerContentRef.current.set(noteId, normalized);
+    const prevQueue = pendingEmittedStickerContentsRef.current.get(noteId) || [];
+    const nextQueue =
+      prevQueue.length >= 32
+        ? [...prevQueue.slice(prevQueue.length - 31), normalized]
+        : [...prevQueue, normalized];
+    pendingEmittedStickerContentsRef.current.set(noteId, nextQueue);
+  }, []);
+
+  const getEffectivePageStickers = useCallback((targetNote: Note | null | undefined): PageStickerItem[] => {
+    if (!targetNote || !isMarkdownNote(targetNote)) return [];
+    if ((targetNote.isLocked && !targetNote.isDecrypted) || isEncryptedNote(targetNote.content)) {
+      return [];
+    }
+    const mapped = pageStickersByNoteIdMap.get(targetNote.id);
+    if (mapped !== undefined) {
+      return mapped;
+    }
+    const sourceContent =
+      noteRef.current?.id === targetNote.id
+        ? (noteRef.current.content ?? targetNote.content ?? "")
+        : (targetNote.content ?? "");
+    return parsePageStickersFromMarkdown(sourceContent).stickers;
+  }, []);
+
+  const [pageStickers, setPageStickers] = useState<PageStickerItem[]>(() => {
+    if (!note || !isMarkdownNote(note) || (note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content)) {
+      return [];
+    }
+    const existing = pageStickersByNoteIdMap.get(note.id);
+    if (existing !== undefined) return existing;
+    const initial = parsePageStickersFromMarkdown(note.content).stickers;
+    pageStickersByNoteIdMap.set(note.id, initial);
+    return initial;
+  });
+  const pageStickersRef = useRef<PageStickerItem[]>(pageStickers);
+  pageStickersRef.current = pageStickers;
+  const [selectedPageStickerId, setSelectedPageStickerId] = useState<string | null>(null);
+  const prevStickerNoteIdRef = useRef<string | null>(note?.id ?? null);
+
+  useEffect(() => {
+    const currentId = note?.id ?? null;
+    const switchedNote = prevStickerNoteIdRef.current !== currentId;
+    if (switchedNote) {
+      prevStickerNoteIdRef.current = currentId;
+      setSelectedPageStickerId(null);
+    }
+    if (!note || (note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content)) {
+      if (note?.id) {
+        pageStickersByNoteIdMap.delete(note.id);
+        pageStickerHistoryByNoteIdMap.delete(note.id);
+        pendingEmittedStickerContentsRef.current.delete(note.id);
+        lastEmittedStickerContentRef.current.delete(note.id);
+      }
+      if (pageStickersRef.current.length > 0) {
+        pageStickersRef.current = [];
+        setPageStickers([]);
+      }
+      return;
+    }
+    if (!isMarkdownNote(note)) {
+      if (pageStickersRef.current.length > 0) {
+        pageStickersRef.current = [];
+        setPageStickers([]);
+      }
+      return;
+    }
+
+    const incomingNormalized = (note.content || "").replace(/\r\n/g, "\n");
+    if (!switchedNote) {
+      if (lastEmittedStickerContentRef.current.get(note.id) === incomingNormalized) {
+        pendingEmittedStickerContentsRef.current.set(note.id, []);
+        return;
+      }
+      const queue = pendingEmittedStickerContentsRef.current.get(note.id) || [];
+      const staleIdx = queue.indexOf(incomingNormalized);
+      if (staleIdx !== -1) {
+        pendingEmittedStickerContentsRef.current.set(note.id, queue.slice(staleIdx + 1));
+        return;
+      }
+    }
+
+    let rawForStickers = note.content || "";
+    if (!rawForStickers.trim() && !note.isLocked) {
+      try {
+        const backup =
+          localStorage.getItem(`luno_backup_${note.id}`) ||
+          (note.fileName ? localStorage.getItem(`luno_backup_fn_${note.fileName}`) : null);
+        if (backup && backup.trim() && !isEncryptedNote(backup)) {
+          rawForStickers = backup;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const parsed = parsePageStickersFromMarkdown(rawForStickers).stickers;
+    pageStickersByNoteIdMap.set(note.id, parsed);
+    lastEmittedStickerContentRef.current.set(note.id, incomingNormalized);
+    pendingEmittedStickerContentsRef.current.set(note.id, []);
+    if (switchedNote || JSON.stringify(parsed) !== JSON.stringify(pageStickersRef.current)) {
+      pageStickersRef.current = parsed;
+      setPageStickers(parsed);
+    }
+  }, [note?.id, note?.content, note?.isLocked, note?.isDecrypted]);
+
   useEffect(() => {
     if (!slashEmojiState.open) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -2080,6 +2293,31 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [slashEmojiState.open]);
+
+  // Auto-close Sticker right panel when another right drawer opens or when switching out of editable Markdown
+  useEffect(() => {
+    if (!stickerPanelOpen) return;
+    const locked = Boolean(
+      (note?.isLocked && !note?.isDecrypted) || (note?.content && isEncryptedNote(note.content))
+    );
+    if (
+      rightPanelOpen ||
+      versionHistoryOpen ||
+      isReadingMode ||
+      locked ||
+      !note ||
+      !isMarkdownNote(note)
+    ) {
+      setStickerPanelOpen(false);
+      pendingStickerCoordsRef.current = null;
+    }
+  }, [
+    stickerPanelOpen,
+    rightPanelOpen,
+    versionHistoryOpen,
+    isReadingMode,
+    note,
+  ]);
 
   // Share via Google Drive State
   const [shareSyncDialogOpen, setShareSyncDialogOpen] = useState(false);
@@ -2160,6 +2398,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         const accessToken = await getValidAccessToken();
         if (accessToken) {
           const link = await getDriveFileShareLink(accessToken, note.driveFileId);
+          onUpdate(note.id, { isShared: true, driveShareLink: link });
           await presentShareSuccess(link);
           return;
         }
@@ -2200,7 +2439,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       // 3. Sync note / workspace to Google Drive to ensure it has driveFileId
       let targetFileId = note.driveFileId;
-      if (!targetFileId) {
+      const isBinaryNote =
+        note.fileType === "image" ||
+        note.fileType === "binary" ||
+        note.fileType === "video" ||
+        note.fileType === "audio" ||
+        note.fileType === "other";
+
+      if (!targetFileId && !isBinaryNote) {
         await new Promise<void>((resolve) => {
           syncEngine.queueNoteSync(
             note,
@@ -2225,16 +2471,33 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       // If we now have a driveFileId:
       if (targetFileId) {
         const link = await getDriveFileShareLink(accessToken, targetFileId);
+        onUpdate(note.id, {
+          driveFileId: targetFileId,
+          isShared: true,
+          driveShareLink: link,
+        });
         await presentShareSuccess(link, { closeSyncDialog: true });
       } else {
-        // Fallback: full sync and get structure
-        await syncEngine.syncAllNotes(notes || [note], undefined, undefined, {
-          pruneRemote: Boolean(notes),
-        });
-        const updated = (notes || []).find((n) => n.id === note.id);
+        // Fallback (including binary/media notes): full sync and retrieve driveFileId
+        let syncedNotesSnapshot: Note[] = notes || [note];
+        await syncEngine.syncAllNotes(
+          notes || [note],
+          (updatedList) => {
+            syncedNotesSnapshot = updatedList;
+          },
+          undefined,
+          { pruneRemote: Boolean(notes) }
+        );
+        const updated = syncedNotesSnapshot.find((n) => n.id === note.id);
         const finalId = updated?.driveFileId || note.driveFileId;
         if (finalId) {
           const link = await getDriveFileShareLink(accessToken, finalId);
+          onUpdate(note.id, {
+            driveFileId: finalId,
+            driveSyncedAt: updated?.driveSyncedAt ?? note.driveSyncedAt,
+            isShared: true,
+            driveShareLink: link,
+          });
           await presentShareSuccess(link, { closeSyncDialog: true });
         }
       }
@@ -2266,6 +2529,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (success) {
         setShareLink("");
         setShareSuccessDialogOpen(false);
+        onUpdate(note.id, { isShared: false, driveShareLink: undefined });
         toast({
           title: t("shareDialog.revokeSuccessTitle"),
           description: t("shareDialog.revokeSuccessDesc"),
@@ -2474,17 +2738,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [workspaceVideoDialogOpen, setWorkspaceVideoDialogOpen] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
 
-  const filteredWorkspaceNotes = useMemo(() => {
+  const linkableWorkspaceNotes = useMemo(() => {
     if (!notes || notes.length === 0) return [];
-    const query = workspaceSearchQuery.trim().toLowerCase();
-    return notes.filter((n) => {
-      if (n.fileType === "image" || n.fileType === "binary") return false;
-      if (!query) return true;
-      const title = (n.fileName || n.title || "").toLowerCase();
-      const folder = (n.folderPath || "").toLowerCase();
-      return title.includes(query) || folder.includes(query);
-    });
-  }, [notes, workspaceSearchQuery]);
+    return notes.filter((n) => n.fileType !== "image" && n.fileType !== "binary");
+  }, [notes]);
   const [savedSnapshotByNoteId, setSavedSnapshotByNoteId] = useState<Record<string, SaveSnapshot>>({});
   const [pendingSaveAction, setPendingSaveAction] = useState<"save" | "saveas" | null>(null);
   const [internalSettingsOpen, setInternalSettingsOpen] = useState(false);
@@ -3161,7 +3418,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return isTxt ? "<p></p>" : (baseTitle ? `<h1>${escHtml(baseTitle)}</h1><p></p>` : "<h1></h1><p></p>");
     }
 
-    let cleanText = text;
+    let cleanText = stripPageStickersComment(text);
 
     // Auto-recover if JSON string is embedded after Frontmatter
     if (isTiptapJson(cleanText)) {
@@ -3312,6 +3569,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const openAudioRecorderRef = useRef<(() => void) | null>(null);
   const openQrCodeDialogRef = useRef<(() => void) | null>(null);
   const openEmojiPickerRef = useRef<(() => void) | null>(null);
+  const openStickerPickerRef = useRef<((coords?: { top: number; left: number } | null) => void) | null>(null);
+  const handleUnifiedEditorUndoRef = useRef<(() => void) | null>(null);
+  const handleUnifiedEditorRedoRef = useRef<(() => void) | null>(null);
   const handleFixLanguageRef = useRef<(() => void) | null>(null);
   const openTranslatorRef = useRef<(() => void) | null>(null);
   const openCalculatorRef = useRef<(() => void) | null>(null);
@@ -3370,6 +3630,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             open: true,
             coords: savedCoords || { top: 200, left: 200 },
           });
+        },
+        openStickerPicker: () => {
+          openStickerPickerRef.current?.(savedCoords || null);
         },
         handleFixLanguage: () => handleFixLanguageRef.current?.(),
         openTranslator: () => openTranslatorRef.current?.(),
@@ -3571,9 +3834,18 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const editorScrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const editorSearchInputRef = useRef<HTMLInputElement>(null);
+  const editorReplaceInputRef = useRef<HTMLInputElement>(null);
+  const goToLineInputRef = useRef<HTMLInputElement>(null);
   const [isEditorSearchOpen, setIsEditorSearchOpen] = useState(false);
+  const [isEditorReplaceOpen, setIsEditorReplaceOpen] = useState(false);
   const [editorSearchQuery, setEditorSearchQuery] = useState("");
+  const [editorReplaceQuery, setEditorReplaceQuery] = useState("");
+  const [editorSearchMatchCase, setEditorSearchMatchCase] = useState(false);
+  const [editorSearchWholeWord, setEditorSearchWholeWord] = useState(false);
   const [editorSearchStats, setEditorSearchStats] = useState<EditorSearchStats>({ total: 0, current: -1 });
+  const [isGoToLineOpen, setIsGoToLineOpen] = useState(false);
+  const [goToLineInput, setGoToLineInput] = useState("");
+  const [convertToMdConfirmOpen, setConvertToMdConfirmOpen] = useState(false);
 
   const isRichTextNote = useCallback(
     (targetNote: Note | null): boolean => {
@@ -3613,8 +3885,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   );
 
   const handleOpenEditorSearch = useCallback(
-    (selectedText?: string) => {
+    (selectedText?: string, openReplace: boolean = false) => {
       setIsEditorSearchOpen(true);
+      if (openReplace && !isStrictReadingMode) {
+        setIsEditorReplaceOpen(true);
+      }
       const selected =
         selectedText !== undefined
           ? selectedText.trim()
@@ -3622,7 +3897,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       const queryToUse = selected || editorSearchQuery;
       if (queryToUse) {
         setEditorSearchQuery(queryToUse);
-        const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse);
+        const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse, {
+          matchCase: editorSearchMatchCase,
+          wholeWord: editorSearchWholeWord,
+        });
         setEditorSearchStats(stats);
         scrollEditorSearchMatchIntoView(
           editorInstanceRef.current,
@@ -3631,26 +3909,35 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         );
       }
       setTimeout(() => {
-        editorSearchInputRef.current?.focus();
-        if (queryToUse) {
-          editorSearchInputRef.current?.select();
+        if (openReplace && !isStrictReadingMode && queryToUse) {
+          editorReplaceInputRef.current?.focus();
+          editorReplaceInputRef.current?.select();
+        } else {
+          editorSearchInputRef.current?.focus();
+          if (queryToUse) {
+            editorSearchInputRef.current?.select();
+          }
         }
       }, 60);
     },
-    [editorSearchQuery]
+    [editorSearchQuery, editorSearchMatchCase, editorSearchWholeWord, isStrictReadingMode]
   );
 
   const handleEditorSearchOpenChange = useCallback(
     (open: boolean) => {
       setIsEditorSearchOpen(open);
       if (!open) {
+        setIsEditorReplaceOpen(false);
         clearEditorSearch(editorInstanceRef.current);
       } else {
         const selected = getSelectedEditorSearchText(editorInstanceRef.current);
         const queryToUse = selected || editorSearchQuery;
         if (queryToUse) {
           setEditorSearchQuery(queryToUse);
-          const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse);
+          const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, queryToUse, {
+            matchCase: editorSearchMatchCase,
+            wholeWord: editorSearchWholeWord,
+          });
           setEditorSearchStats(stats);
           scrollEditorSearchMatchIntoView(
             editorInstanceRef.current,
@@ -3666,24 +3953,92 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }, 60);
       }
     },
-    [editorSearchQuery]
+    [editorSearchQuery, editorSearchMatchCase, editorSearchWholeWord]
   );
 
-  const handleEditorSearchQueryChange = useCallback((query: string) => {
-    setEditorSearchQuery(query);
-    if (!query.trim()) {
-      setEditorSearchStats({ total: 0, current: -1 });
-      clearEditorSearch(editorInstanceRef.current);
-      return;
-    }
-    const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, query);
+  const handleEditorSearchQueryChange = useCallback(
+    (query: string) => {
+      setEditorSearchQuery(query);
+      if (!query.trim()) {
+        setEditorSearchStats({ total: 0, current: -1 });
+        clearEditorSearch(editorInstanceRef.current);
+        return;
+      }
+      const { stats, activeMatch } = setProseMirrorSearchQuery(editorInstanceRef.current, query, {
+        matchCase: editorSearchMatchCase,
+        wholeWord: editorSearchWholeWord,
+      });
+      setEditorSearchStats(stats);
+      scrollEditorSearchMatchIntoView(
+        editorInstanceRef.current,
+        editorScrollContainerRef.current,
+        activeMatch
+      );
+    },
+    [editorSearchMatchCase, editorSearchWholeWord]
+  );
+
+  const handleToggleEditorSearchMatchCase = useCallback(() => {
+    const next = !editorSearchMatchCase;
+    setEditorSearchMatchCase(next);
+    const { stats, activeMatch } = setEditorSearchOptions(editorInstanceRef.current, {
+      matchCase: next,
+      wholeWord: editorSearchWholeWord,
+    });
     setEditorSearchStats(stats);
     scrollEditorSearchMatchIntoView(
       editorInstanceRef.current,
       editorScrollContainerRef.current,
       activeMatch
     );
-  }, []);
+  }, [editorSearchMatchCase, editorSearchWholeWord]);
+
+  const handleToggleEditorSearchWholeWord = useCallback(() => {
+    const next = !editorSearchWholeWord;
+    setEditorSearchWholeWord(next);
+    const { stats, activeMatch } = setEditorSearchOptions(editorInstanceRef.current, {
+      matchCase: editorSearchMatchCase,
+      wholeWord: next,
+    });
+    setEditorSearchStats(stats);
+    scrollEditorSearchMatchIntoView(
+      editorInstanceRef.current,
+      editorScrollContainerRef.current,
+      activeMatch
+    );
+  }, [editorSearchMatchCase, editorSearchWholeWord]);
+
+  const handleEditorReplaceCurrent = useCallback(() => {
+    if (isStrictReadingMode) return;
+    const { replaced, stats, activeMatch } = replaceCurrentEditorSearchMatch(
+      editorInstanceRef.current,
+      editorReplaceQuery
+    );
+    if (!replaced) return;
+    setEditorSearchStats(stats);
+    scrollEditorSearchMatchIntoView(
+      editorInstanceRef.current,
+      editorScrollContainerRef.current,
+      activeMatch
+    );
+  }, [editorReplaceQuery, isStrictReadingMode]);
+
+  const handleEditorReplaceAll = useCallback(() => {
+    if (isStrictReadingMode) return;
+    const { replacedCount, stats } = replaceAllEditorSearchMatches(
+      editorInstanceRef.current,
+      editorReplaceQuery
+    );
+    setEditorSearchStats(stats);
+    if (replacedCount > 0) {
+      toast({
+        title: t("editor.findAndReplace"),
+        description: t(replacedCount === 1 ? "editor.replacedOneMatch" : "editor.replacedManyMatches", {
+          count: replacedCount.toLocaleString(),
+        }),
+      });
+    }
+  }, [editorReplaceQuery, isStrictReadingMode, t]);
 
   const handleEditorSearchNext = useCallback(() => {
     const { stats, activeMatch } = findNextEditorSearchMatch(editorInstanceRef.current);
@@ -3707,19 +4062,24 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   useEffect(() => {
     setIsEditorSearchOpen(false);
+    setIsEditorReplaceOpen(false);
     setEditorSearchQuery("");
+    setEditorReplaceQuery("");
     setEditorSearchStats({ total: 0, current: -1 });
+    setIsGoToLineOpen(false);
+    setGoToLineInput("");
+    setConvertToMdConfirmOpen(false);
     clearEditorSearch(editorInstanceRef.current);
   }, [note?.id, isNoteCurrentlyLocked]);
 
   useEffect(() => {
     const handleFocusEditorSearchEvent = (ev: Event) => {
       if (!isVisible || !note || isNoteCurrentlyLocked || !isRichTextNote(note)) return;
-      const detail = (ev as CustomEvent<{ paneId?: string }>).detail;
+      const detail = (ev as CustomEvent<{ paneId?: string; openReplace?: boolean }>).detail;
       const targetPaneId = detail?.paneId || "main";
       if (targetPaneId !== paneId) return;
       ev.preventDefault();
-      handleOpenEditorSearch();
+      handleOpenEditorSearch(undefined, Boolean(detail?.openReplace));
     };
     window.addEventListener("luno:focus-editor-search", handleFocusEditorSearchEvent);
     return () => {
@@ -3878,10 +4238,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (targetNote.isFavorite !== undefined) {
         serialized = updateFrontmatterFavorite(serialized, targetNote.isFavorite);
       }
+      const noteStickers = getEffectivePageStickers(targetNote);
+      serialized = attachPageStickersToMarkdown(serialized, noteStickers);
       return serialized;
     }
     return bodyMd;
-  }, [isTxtFile, turndown]);
+  }, [isTxtFile, turndown, getEffectivePageStickers]);
 
   const flushDebouncedContentSave = useCallback((targetNote?: Note): string | undefined => {
     if (debouncedContentSaveTimeoutRef.current) {
@@ -3925,6 +4287,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
         if (!currentNote.isLocked) {
           saveNoteRecoveryBackup(currentNote, contentToSave);
+        }
+        if (isMarkdownNote(currentNote)) {
+          recordEmittedStickerContent(currentNote.id, contentToSave);
         }
         onUpdate(currentNote.id, { content: contentToSave });
 
@@ -4179,8 +4544,22 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             },
           };
         },
+        addProseMirrorPlugins() {
+          const parentPlugins = this.parent?.() ?? [];
+          if (!this.options.resizable) {
+            return parentPlugins;
+          }
+          return [
+            createTableColumnResizeInitializerPlugin(this.options.cellMinWidth),
+            ...parentPlugins,
+          ];
+        },
       }).configure({
         resizable: true,
+        handleWidth: 6,
+        cellMinWidth: 48,
+        lastColumnResizable: true,
+        View: ProseMirrorTableView,
       }),
       TableRow,
       TableHeader.extend({
@@ -4417,6 +4796,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 };
               },
             },
+            "data-sticker": {
+              default: null,
+              parseHTML: (element) => element.getAttribute("data-sticker"),
+              renderHTML: (attributes) => {
+                if (!attributes["data-sticker"]) return {};
+                return {
+                  "data-sticker": attributes["data-sticker"],
+                };
+              },
+            },
           };
         },
         addNodeView() {
@@ -4432,6 +4821,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 oldAttrs.width !== newAttrs.width ||
                 oldAttrs["data-relative-src"] !== newAttrs["data-relative-src"] ||
                 oldAttrs["data-wikilink-embed"] !== newAttrs["data-wikilink-embed"] ||
+                oldAttrs["data-sticker"] !== newAttrs["data-sticker"] ||
                 oldAttrs.alt !== newAttrs.alt ||
                 oldAttrs.title !== newAttrs.title ||
                 oldAttrs["data-qr-code"] !== newAttrs["data-qr-code"] ||
@@ -5045,6 +5435,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (transaction?.getMeta("isSync")) return;
       if (isLiveToggleOnly) return;
       if (transaction && !transaction.docChanged) return;
+      if (!isHistoryOp && isMarkdownNote(currentNote)) {
+        const curStickerHist = pageStickerHistoryByNoteIdMap.get(currentNote.id);
+        if (curStickerHist && curStickerHist.future.length > 0) {
+          pageStickerHistoryByNoteIdMap.set(currentNote.id, clearStickerRedoStack(curStickerHist));
+        }
+      }
       userEditedRef.current = true;
       hasPendingDiskSaveRef.current = true;
       if (editorActiveNoteIdRef.current && editorActiveNoteIdRef.current !== currentNote.id) return;
@@ -5106,6 +5502,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           }
           pendingSaveContentRef.current = null;
           setLastEditedTime(Date.now());
+          if (isMarkdownNote(currentNote)) {
+            recordEmittedStickerContent(currentNote.id, savedContent);
+          }
           onUpdate(currentNote.id, { content: savedContent });
           if (!instance.isFocused) {
             userEditedRef.current = false;
@@ -5416,6 +5815,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return {
         line: 1,
         col: 1,
+        lineCount: 1,
         charCount: cachedCounts.charCount,
         wordCount: cachedCounts.wordCount,
         readingTime: cachedCounts.readingTime,
@@ -5427,6 +5827,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return {
         line: htmlCursor.line,
         col: htmlCursor.col,
+        lineCount: countPlainTextLines(codeEditorContentMap.get(note.id) ?? note.content ?? ""),
         charCount: cachedCounts.charCount,
         wordCount: cachedCounts.wordCount,
         readingTime: cachedCounts.readingTime,
@@ -5439,6 +5840,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return {
         line: 1,
         col: 1,
+        lineCount: countPlainTextLines(note?.content ?? ""),
         charCount: cachedCounts.charCount,
         wordCount: cachedCounts.wordCount,
         readingTime: cachedCounts.readingTime,
@@ -5453,10 +5855,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const subLines = currentBlockText.split("\n");
     const col = (subLines[subLines.length - 1]?.length ?? 0) + 1;
     const line = $from.index(0) + subLines.length;
+    const lineCount = Math.max(1, editor.state.doc.childCount);
 
     return {
       line,
       col,
+      lineCount,
       charCount: cachedCounts.charCount,
       wordCount: cachedCounts.wordCount,
       readingTime: cachedCounts.readingTime,
@@ -5794,6 +6198,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       if (!targetId) return;
 
       closedNoteIds.add(targetId);
+      pageStickersByNoteIdMap.delete(targetId);
+      pageStickerHistoryByNoteIdMap.delete(targetId);
+      pendingEmittedStickerContentsRef.current.delete(targetId);
+      lastEmittedStickerContentRef.current.delete(targetId);
       if (editorActiveNoteIdRef.current === targetId || activeNoteRef.current?.id === targetId) {
         editorActiveNoteIdRef.current = null;
         activeNoteRef.current = null;
@@ -6006,9 +6414,53 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       }
     };
 
+    const handleReplaceNoteContent = (event: Event) => {
+      const custom = event as CustomEvent<{ noteId?: string; content?: string }>;
+      const detail = custom.detail;
+      if (!detail || !note || !editor || editor.isDestroyed) return;
+      if (detail.noteId !== note.id || typeof detail.content !== "string") return;
+      if (note.isLocked) return;
+
+      try {
+        if (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note)) {
+          codeEditorContentMap.set(note.id, detail.content);
+        } else {
+          const restoredStickers = isMarkdownNote(note)
+            ? parsePageStickersFromMarkdown(detail.content).stickers
+            : [];
+          if (isMarkdownNote(note)) {
+            pageStickersByNoteIdMap.set(note.id, restoredStickers);
+            pageStickerHistoryByNoteIdMap.delete(note.id);
+            pageStickersRef.current = restoredStickers;
+            setPageStickers(restoredStickers);
+            lastEmittedStickerContentRef.current.set(note.id, detail.content.replace(/\r\n/g, "\n"));
+            pendingEmittedStickerContentsRef.current.set(note.id, []);
+          }
+          const baseTitle = getBaseTitle(note);
+          const parsed = parseEditorContent(detail.content, baseTitle, isTxtFile(note), isHtmlFile(note));
+          const container = editorScrollContainerRef.current;
+          const prevScrollTop = container?.scrollTop ?? 0;
+          syncingFromNote.current = true;
+          try {
+            syncEditorContentWithoutScroll(editor, parsed as string, { preserveSelection: true });
+            noteEditorStateMap.set(note.id, editor.state);
+          } finally {
+            syncingFromNote.current = false;
+          }
+          if (container) {
+            container.scrollTop = prevScrollTop;
+          }
+        }
+      } catch (err) {
+        console.warn("Failed replacing content in active editor:", err);
+      }
+    };
+
     window.addEventListener("luno:insert-to-active-editor", handleInsertToActiveEditor);
+    window.addEventListener("luno:replace-note-content", handleReplaceNoteContent);
     return () => {
       window.removeEventListener("luno:insert-to-active-editor", handleInsertToActiveEditor);
+      window.removeEventListener("luno:replace-note-content", handleReplaceNoteContent);
     };
   }, [editor, note, flushDebouncedContentSave, saveLinkedFileToDisk, settings.autoSave]);
 
@@ -6128,6 +6580,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       hasPendingDiskSaveRef.current = false;
       noteEditorStateMap.delete(note.id);
       codeEditorContentMap.delete(note.id);
+      pageStickersByNoteIdMap.delete(note.id);
+      pageStickerHistoryByNoteIdMap.delete(note.id);
       clearCanvasHistorySession(note.id);
       setCanvasViewerState(null);
       try {
@@ -6911,6 +7365,63 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         }
       }
 
+      // Markdown Editor unified Undo / Redo shortcuts (interleaves free-placement stickers with TipTap text history across Latin & Thai layouts)
+      if (isVisible && note && isMarkdownNote(note) && !isNoteCurrentlyLocked && !isStrictReadingMode) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const targetPaneEl = target?.closest?.("[data-editor-pane]");
+        const activePaneEl = activeEl?.closest?.("[data-editor-pane]");
+        const activeInDifferentPane =
+          Boolean(targetPaneEl && targetPaneEl.getAttribute("data-editor-pane") !== paneId) ||
+          Boolean(activePaneEl && activePaneEl.getAttribute("data-editor-pane") !== paneId);
+        const isInProseMirror = Boolean(target?.closest?.(".ProseMirror"));
+        const isInNonProseEditable = Boolean(
+          target &&
+            (target.tagName === "INPUT" ||
+              target.tagName === "TEXTAREA" ||
+              target.closest("input, textarea, dialog[open], [role='dialog'], [role='alertdialog']") ||
+              (target.isContentEditable && !isInProseMirror))
+        );
+
+        if (!activeInDifferentPane && ctrl && !e.altKey && !isInNonProseEditable) {
+          const isUndoKey = !e.shiftKey && (key === "z" || code === "KeyZ" || key === "ผ");
+          const isRedoKey =
+            (!e.shiftKey && (key === "y" || code === "KeyY" || key === "ั")) ||
+            (e.shiftKey && (key === "z" || code === "KeyZ" || key === "ผ"));
+
+          if (isUndoKey) {
+            const pmDepth = editor && !editor.isDestroyed ? undoDepth(editor.state) : 0;
+            const stickerUndoFirst = shouldUndoStickerNext(
+              pageStickerHistoryByNoteIdMap.get(note.id),
+              pmDepth
+            );
+            const canAnyUndo = stickerUndoFirst || Boolean(editor?.can().undo());
+            if (stickerUndoFirst || (!isInProseMirror && canAnyUndo) || (isInProseMirror && key === "ผ")) {
+              e.preventDefault();
+              e.stopPropagation();
+              handleUnifiedEditorUndoRef.current?.();
+              return;
+            }
+          } else if (isRedoKey) {
+            const pmDepth = editor && !editor.isDestroyed ? undoDepth(editor.state) : 0;
+            const stickerRedoFirst = shouldRedoStickerNext(
+              pageStickerHistoryByNoteIdMap.get(note.id),
+              pmDepth
+            );
+            const canAnyRedo = stickerRedoFirst || Boolean(editor?.can().redo());
+            if (
+              stickerRedoFirst ||
+              (!isInProseMirror && canAnyRedo) ||
+              (isInProseMirror && (key === "ั" || key === "ผ"))
+            ) {
+              e.preventDefault();
+              e.stopPropagation();
+              handleUnifiedEditorRedoRef.current?.();
+              return;
+            }
+          }
+        }
+      }
+
       // Find in Note Editor (Ctrl + F / Cmd + F, including Thai keyboard layout 'ด')
       if (
         isVisible &&
@@ -6945,6 +7456,70 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           } else {
             handleOpenEditorSearch();
           }
+          return;
+        }
+      }
+
+      // Find & Replace (Ctrl+H) inside Markdown / Plain Text editor
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "h" &&
+        note &&
+        isRichTextNote(note) &&
+        !isStrictReadingMode
+      ) {
+        const isInThisEditorSearchInput =
+          Boolean(target?.closest?.('[data-editor-search-popover="true"]')) &&
+          isEditorSearchOpen;
+        const activeInThisEditor =
+          isInThisEditorSearchInput ||
+          Boolean(editor && !editor.isDestroyed && editor.isFocused) ||
+          Boolean(target?.closest?.(`[data-editor-pane="${paneId}"]`));
+        const activeInAnyEditorPane = Boolean(target?.closest?.("[data-editor-pane]"));
+        const isInsideAsideOrDialog = Boolean(
+          target?.closest?.('aside, [role="dialog"], [role="alertdialog"], dialog[open]')
+        );
+        if (
+          !isInsideAsideOrDialog &&
+          (activeInThisEditor || (!activeInAnyEditorPane && paneId === "main" && !isTyping))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleOpenEditorSearch(undefined, true);
+          return;
+        }
+      }
+
+      // Go to Line (Ctrl+G) inside Markdown / Plain Text editor
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "g" &&
+        note &&
+        isRichTextNote(note)
+      ) {
+        const activeInThisEditor =
+          Boolean(editor && !editor.isDestroyed && editor.isFocused) ||
+          Boolean(target?.closest?.(`[data-editor-pane="${paneId}"]`));
+        const activeInAnyEditorPane = Boolean(target?.closest?.("[data-editor-pane]"));
+        const isInsideAsideOrDialog = Boolean(
+          target?.closest?.('aside, [role="dialog"], [role="alertdialog"], dialog[open]')
+        );
+        if (
+          !isInsideAsideOrDialog &&
+          (activeInThisEditor || (!activeInAnyEditorPane && paneId === "main" && !isTyping))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          setGoToLineInput(String(editorStats.line || 1));
+          setIsGoToLineOpen(true);
+          setTimeout(() => {
+            goToLineInputRef.current?.focus();
+            goToLineInputRef.current?.select();
+          }, 50);
           return;
         }
       }
@@ -7140,6 +7715,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     isNoteCurrentlyLocked,
     isRichTextNote,
     isEditorSearchOpen,
+    isStrictReadingMode,
+    editorStats.line,
     settings.customShortcuts,
   ]);
   const showUiAlert = (message: string) => setAlertMessage(message);
@@ -7571,6 +8148,295 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
   };
 
+  const replacePlainTextBlockRange = useCallback(
+    (rangeFrom: number, rangeTo: number, nextLinesText: string) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return;
+      const paragraphType = editor.schema.nodes.paragraph;
+      if (!paragraphType) return;
+      const lines = nextLinesText.split("\n");
+      const nodes = lines.map((line) =>
+        paragraphType.create(null, line ? editor.schema.text(line) : undefined)
+      );
+      const tr = editor.state.tr.replaceWith(rangeFrom, rangeTo, nodes);
+      const newEndPos = Math.min(
+        Math.max(1, rangeFrom + nodes.reduce((sum, n) => sum + n.nodeSize, 0) - 1),
+        tr.doc.content.size
+      );
+      try {
+        tr.setSelection(TextSelection.near(tr.doc.resolve(newEndPos), -1));
+      } catch {
+        /* ignore selection adjustment failure */
+      }
+      editor.view.dispatch(tr);
+      editor.commands.focus(undefined, { scrollIntoView: false });
+    },
+    [editor]
+  );
+
+  const getPlainTextBlockRange = useCallback(
+    (fallbackToWholeDoc: boolean): { from: number; to: number; text: string } | null => {
+      if (!editor || editor.isDestroyed) return null;
+      const { doc, selection } = editor.state;
+      if (selection.empty && fallbackToWholeDoc) {
+        const lines: string[] = [];
+        doc.forEach((child) => {
+          lines.push(child.textContent);
+        });
+        return { from: 0, to: doc.content.size, text: lines.join("\n") };
+      }
+      const startIndex = selection.$from.index(0);
+      const endIndex = selection.$to.index(0);
+      let blockStart = 0;
+      let rangeFrom = 0;
+      let rangeTo = doc.content.size;
+      const lines: string[] = [];
+      for (let i = 0; i < doc.childCount; i++) {
+        const child = doc.child(i);
+        const blockEnd = blockStart + child.nodeSize;
+        if (i === startIndex) {
+          rangeFrom = blockStart;
+        }
+        if (i >= startIndex && i <= endIndex) {
+          lines.push(child.textContent);
+          rangeTo = blockEnd;
+        }
+        blockStart = blockEnd;
+      }
+      return { from: rangeFrom, to: rangeTo, text: lines.join("\n") };
+    },
+    [editor]
+  );
+
+  const handlePlainTextCaseTransform = useCallback(
+    (mode: PlainTextCaseMode) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return;
+      const { doc, selection } = editor.state;
+      if (!selection.empty && selection.$from.sameParent(selection.$to)) {
+        const selected = doc.textBetween(selection.from, selection.to, "\n", "\n");
+        const transformed = transformTextCase(selected, mode);
+        if (transformed === selected) return;
+        const tr = editor.state.tr.insertText(transformed, selection.from, selection.to);
+        editor.view.dispatch(tr);
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        return;
+      }
+
+      if (!selection.empty) {
+        const startIdx = selection.$from.index(0);
+        const endIdx = selection.$to.index(0);
+        const range = getPlainTextBlockRange(false);
+        if (!range) return;
+        const firstChild = doc.child(startIdx);
+        const lastChild = doc.child(endIdx);
+        const prefix = firstChild.textContent.slice(0, selection.$from.parentOffset);
+        const suffix = lastChild.textContent.slice(selection.$to.parentOffset);
+        const selected = doc.textBetween(selection.from, selection.to, "\n", "\n");
+        const transformed = transformTextCase(selected, mode);
+        if (transformed === selected) return;
+        replacePlainTextBlockRange(range.from, range.to, `${prefix}${transformed}${suffix}`);
+        return;
+      }
+
+      const range = getPlainTextBlockRange(true);
+      if (!range) return;
+      const transformed = transformTextCase(range.text, mode);
+      if (transformed === range.text) return;
+      replacePlainTextBlockRange(range.from, range.to, transformed);
+    },
+    [editor, getPlainTextBlockRange, replacePlainTextBlockRange]
+  );
+
+  const handlePlainTextLineTransform = useCallback(
+    (action: PlainTextLineAction) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return;
+      const range = getPlainTextBlockRange(true);
+      if (!range) return;
+      const transformed = transformPlainTextLines(range.text, action);
+      if (transformed === range.text) return;
+      replacePlainTextBlockRange(range.from, range.to, transformed);
+    },
+    [editor, getPlainTextBlockRange, replacePlainTextBlockRange]
+  );
+
+  const handlePlainTextListPrefix = useCallback(
+    (style: PlainTextListStyle) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return;
+      const range = getPlainTextBlockRange(false);
+      if (!range) return;
+      const transformed = applyPlainTextListPrefix(range.text, style);
+      if (transformed === range.text) return;
+      replacePlainTextBlockRange(range.from, range.to, transformed);
+    },
+    [editor, getPlainTextBlockRange, replacePlainTextBlockRange]
+  );
+
+  const handlePlainTextInsertSnippet = useCallback(
+    (kind: "date" | "time" | "datetime" | "divider") => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return;
+      const now = new Date();
+      if (kind === "divider") {
+        const { selection } = editor.state;
+        const paragraphType = editor.schema.nodes.paragraph;
+        if (!paragraphType) return;
+        const currentBlock = selection.$from.parent;
+        const blockIndex = selection.$from.index(0);
+        let blockStart = 0;
+        for (let i = 0; i < blockIndex; i++) {
+          blockStart += editor.state.doc.child(i).nodeSize;
+        }
+        const blockEnd = blockStart + currentBlock.nodeSize;
+        const dividerNode = paragraphType.create(null, editor.schema.text(PLAIN_TEXT_DIVIDER));
+        const emptyNode = paragraphType.create();
+        const tr =
+          currentBlock.textContent.trim().length === 0
+            ? editor.state.tr.replaceWith(blockStart, blockEnd, [dividerNode, emptyNode])
+            : editor.state.tr.insert(blockEnd, [dividerNode, emptyNode]);
+        const targetPos =
+          currentBlock.textContent.trim().length === 0
+            ? blockStart + dividerNode.nodeSize + 1
+            : blockEnd + dividerNode.nodeSize + 1;
+        try {
+          tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size))));
+        } catch {
+          /* ignore */
+        }
+        editor.view.dispatch(tr);
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        return;
+      }
+
+      const snippet =
+        kind === "date"
+          ? formatDate(now, settings.dateFormat, settings.language)
+          : kind === "time"
+          ? formatTime(now, settings.timeFormat, settings.language)
+          : formatDateTime(now, settings.dateFormat, settings.timeFormat, settings.language);
+      const { from, to } = editor.state.selection;
+      const tr = editor.state.tr.insertText(snippet, from, to);
+      editor.view.dispatch(tr);
+      editor.commands.focus(undefined, { scrollIntoView: false });
+    },
+    [editor, settings.dateFormat, settings.timeFormat, settings.language]
+  );
+
+  const handlePlainTextCopyAll = useCallback(async () => {
+    if (!note) return;
+    const fullText =
+      editor && !editor.isDestroyed ? serializeEditorContent(note, editor) : note.content || "";
+    try {
+      await navigator.clipboard.writeText(fullText);
+      toast({
+        title: t("editor.plainCopyAllSuccessTitle"),
+        description: t("editor.plainCopyAllSuccessDesc"),
+      });
+    } catch {
+      toast({
+        title: t("editor.plainCopyAllFailedTitle"),
+        description: t("editor.plainCopyAllFailedDesc"),
+        variant: "destructive",
+      });
+    }
+  }, [editor, note, serializeEditorContent, t]);
+
+  const handleGoToLineSubmit = useCallback(
+    (rawLine: string) => {
+      if (!editor || editor.isDestroyed) return;
+      const parsed = Number.parseInt(rawLine.trim(), 10);
+      if (!Number.isFinite(parsed)) return;
+      const totalBlocks = Math.max(1, editor.state.doc.childCount);
+      const targetLine = Math.min(totalBlocks, Math.max(1, parsed));
+      let blockPos = 0;
+      for (let i = 0; i < targetLine - 1; i++) {
+        blockPos += editor.state.doc.child(i).nodeSize;
+      }
+      const targetPos = Math.min(blockPos + 1, editor.state.doc.content.size);
+      const tr = editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(targetPos)));
+      editor.view.dispatch(tr);
+      setIsGoToLineOpen(false);
+      editor.commands.focus(undefined, { scrollIntoView: false });
+
+      requestAnimationFrame(() => {
+        if (!editor || editor.isDestroyed) return;
+        try {
+          const coords = editor.view.coordsAtPos(targetPos);
+          const scrollContainer = editorScrollContainerRef.current;
+          if (scrollContainer && coords) {
+            const rect = scrollContainer.getBoundingClientRect();
+            if (rect.height > 0) {
+              const targetTop = Math.max(
+                0,
+                scrollContainer.scrollTop + (coords.top - rect.top) - rect.height / 2
+              );
+              if (typeof scrollContainer.scrollTo === "function") {
+                scrollContainer.scrollTo({ top: targetTop, behavior: getScrollBehavior() });
+              } else {
+                scrollContainer.scrollTop = targetTop;
+              }
+            }
+          }
+        } catch {
+          /* ignore layout errors in jsdom */
+        }
+      });
+    },
+    [editor]
+  );
+
+  const handleConfirmConvertToMarkdown = useCallback(async () => {
+    if (!note || !isTxtFile(note)) return;
+    setConvertToMdConfirmOpen(false);
+    const plainText =
+      editor && !editor.isDestroyed
+        ? serializeEditorContent(note, editor)
+        : flushDebouncedContentSave(note) ?? note.content ?? "";
+
+    const nextFileName = buildConvertedMarkdownFileName(note.fileName, note.title);
+    const nextTitle = extractBaseTitleFromFileName(nextFileName);
+
+    if (note.fileName && onRenameFile) {
+      flushDebouncedContentSave(note);
+      onUpdate(note.id, { content: plainText, contentFormat: "markdown", title: nextTitle });
+      await onRenameFile(note, nextFileName);
+    } else {
+      onUpdate(note.id, {
+        fileName: nextFileName,
+        title: nextTitle,
+        content: plainText,
+        contentFormat: "markdown",
+      });
+    }
+
+    if (editor && !editor.isDestroyed) {
+      const parsedMd = parseEditorContent(
+        plainText,
+        nextTitle,
+        false,
+        false,
+        Boolean(isStrictReadingMode)
+      );
+      syncingFromNote.current = true;
+      syncEditorContentWithoutScroll(editor, parsedMd as string, { preserveSelection: false });
+      syncingFromNote.current = false;
+    }
+
+    toast({
+      title: t("editor.convertToMarkdownSuccessTitle"),
+      description: t("editor.convertToMarkdownSuccessDesc", { fileName: nextFileName }),
+    });
+  }, [
+    note,
+    isTxtFile,
+    editor,
+    serializeEditorContent,
+    flushDebouncedContentSave,
+    onRenameFile,
+    onUpdate,
+    parseEditorContent,
+    isStrictReadingMode,
+    syncEditorContentWithoutScroll,
+    t,
+  ]);
+
   const handleFixLanguage = () => {
     if (!editor || editor.isDestroyed || !editor.isEditable) return;
     const {
@@ -7631,15 +8497,6 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   // AI Assistant states & handlers
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiOutputText, setAiOutputText] = useState("");
-  interface AiDiffState {
-    from: number;
-    to: number;
-    originalText: string;
-    proposedText: string;
-    action: AiActionType;
-    modelUsed?: string;
-  }
-
   const [aiDiffState, setAiDiffState] = useState<AiDiffState | null>(null);
 
   useEffect(() => {
@@ -7660,6 +8517,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
   const getSelectionMarkdown = useCallback((from: number, to: number): string => {
     if (!editor) return "";
+    if (isTxtFile(note)) {
+      return editor.state.doc.textBetween(from, to, "\n", "\n");
+    }
     try {
       const slice = editor.state.doc.slice(from, to);
       const fragment = DOMSerializer.fromSchema(editor.schema).serializeFragment(slice.content);
@@ -7683,12 +8543,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       console.warn("Failed to get markdown slice", e);
     }
     return editor.state.doc.textBetween(from, to, "\n", "\n");
-  }, [editor, turndown]);
+  }, [editor, isTxtFile, note, turndown]);
 
   const getFullEditorMarkdown = useCallback((): string => {
     if (!editor) return "";
     if (isTxtFile(note)) {
-      return (editor.getText() || "").trim();
+      return (editor.getText({ blockSeparator: "\n" }) || "").trim();
     }
     try {
       const temp = document.createElement("div");
@@ -7750,6 +8610,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           }
         });
       }
+    } else if (isTxtFile(note)) {
+      let html = toEditorHtml(proposedText, true, false);
+      const trimmed = html.trim();
+      if (
+        !proposedText.includes("\n") &&
+        trimmed.startsWith("<p>") &&
+        trimmed.endsWith("</p>")
+      ) {
+        html = trimmed.slice(3, -4);
+      }
+      editor.chain().focus().insertContentAt({ from: safeFrom, to: safeTo }, html).run();
     } else {
       const isRich =
         proposedText.includes("\n") ||
@@ -7757,7 +8628,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         /(\*\*|__|\*|_|~~|==|`|<[a-z][\s\S]*>)/i.test(proposedText);
 
       if (isRich) {
-        let html = toEditorHtml(proposedText, isTxtFile(note), false);
+        let html = toEditorHtml(proposedText, false, false);
         const trimmed = html.trim();
         // If proposedText has no newlines and html is wrapped in a single <p>...</p>,
         // unwrap <p> so inline HTML/spans can replace inline selections without inserting block breaks
@@ -7791,8 +8662,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       /(?:[ \t]*(?:[-*+]|\d+\.)?[ \t]*\[[ xX]\]|[ \t]*[-*+]\s|[ \t]*\d+\.\s|#{1,6}\s|>\s|```|\|)/.test(proposedText) ||
       /(\*\*|__|\*|_|~~|==|`|<[a-z][\s\S]*>)/i.test(proposedText);
 
-    if (isRich) {
-      const html = toEditorHtml(proposedText, isTxtFile(note), false);
+    if (isTxtFile(note)) {
+      const html = toEditorHtml(proposedText, true, false);
+      editor.chain().focus().insertContentAt(safeTo, html).run();
+    } else if (isRich) {
+      const html = toEditorHtml(proposedText, false, false);
       editor.chain().focus().insertContentAt(safeTo, html).run();
     } else {
       editor.chain().focus().insertContentAt(safeTo, `\n\n${proposedText}`).run();
@@ -7830,8 +8704,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     setAiGenerating(true);
 
+    const aiContentFormat: AiActionContentFormat = isTxtFile(note) ? "plain" : "markdown";
+
     try {
-      const { result, modelUsed, fallbackFrom, fallbackReason, downgradedFrom, downgradeReason } = await executeAiAction(settings, action, trimmedTargetText, lang);
+      const { result, modelUsed, fallbackFrom, fallbackReason, downgradedFrom, downgradeReason } = await executeAiAction(
+        settings,
+        action,
+        trimmedTargetText,
+        lang,
+        aiContentFormat
+      );
       const cleanResult = result.trim();
       setAiOutputText(cleanResult);
 
@@ -7864,6 +8746,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         proposedText: cleanResult,
         action: action,
         modelUsed: modelUsed,
+        contentFormat: aiContentFormat,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -8176,6 +9059,229 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     imageInputRef.current?.click();
   }, [rememberSelection]);
 
+  const commitPageStickersChange = useCallback(
+    (nextStickers: PageStickerItem[], options?: { recordHistory?: boolean }) => {
+      const currentNote = noteRef.current;
+      if (!currentNote || !isMarkdownNote(currentNote)) return;
+      if ((currentNote.isLocked && !currentNote.isDecrypted) || isEncryptedNote(currentNote.content)) {
+        return;
+      }
+
+      if (options?.recordHistory !== false) {
+        const prevStickers = getEffectivePageStickers(currentNote);
+        if (JSON.stringify(prevStickers) !== JSON.stringify(nextStickers)) {
+          let pmDepth = 0;
+          if (editor && !editor.isDestroyed) {
+            try {
+              editor.view.dispatch(closeHistory(editor.state.tr));
+            } catch {
+              /* ignore */
+            }
+            pmDepth = undoDepth(editor.state);
+          }
+          const prevHist =
+            pageStickerHistoryByNoteIdMap.get(currentNote.id) ?? createEmptyStickerHistory();
+          pageStickerHistoryByNoteIdMap.set(
+            currentNote.id,
+            pushStickerHistoryEntry(prevHist, prevStickers, nextStickers, pmDepth)
+          );
+        }
+      }
+
+      // Invalidate any superseded in-flight disk save or stale debounced text save
+      saveOpIdRef.current += 1;
+      if (debouncedContentSaveTimeoutRef.current) {
+        clearTimeout(debouncedContentSaveTimeoutRef.current);
+        debouncedContentSaveTimeoutRef.current = null;
+      }
+      if (autoSaveDiskTimeoutRef.current) {
+        clearTimeout(autoSaveDiskTimeoutRef.current);
+        autoSaveDiskTimeoutRef.current = null;
+      }
+
+      pageStickersByNoteIdMap.set(currentNote.id, nextStickers);
+      pageStickersRef.current = nextStickers;
+      setPageStickers(nextStickers);
+      setEditorTick((v) => (v + 1) % 1000000);
+
+      const savedContent =
+        editor && !editor.isDestroyed && !isStrictReadingModeRef.current
+          ? serializeEditorContent(currentNote, editor)
+          : attachPageStickersToMarkdown(currentNote.content || "", nextStickers);
+
+      pendingSaveContentRef.current = null;
+      recordEmittedStickerContent(currentNote.id, savedContent);
+
+      if (!currentNote.isLocked) {
+        saveNoteRecoveryBackup(currentNote, savedContent);
+      }
+
+      userEditedRef.current = true;
+      hasPendingDiskSaveRef.current = true;
+      setLastEditedTime(Date.now());
+      onUpdate(currentNote.id, { content: savedContent });
+
+      if (settingsRef.current?.autoSave !== false) {
+        autoSavingStartTimeRef.current = Date.now();
+        setSaveStatus("auto_saving");
+        scheduleAutoSaveDiskRef.current?.();
+      } else {
+        setSaveStatus("unsaved");
+      }
+    },
+    [editor, getEffectivePageStickers, onUpdate, recordEmittedStickerContent, serializeEditorContent]
+  );
+
+  const handleUnifiedEditorUndo = useCallback(() => {
+    const currentNote = noteRef.current;
+    if (
+      currentNote &&
+      isMarkdownNote(currentNote) &&
+      !isStrictReadingModeRef.current &&
+      !((currentNote.isLocked && !currentNote.isDecrypted) || isEncryptedNote(currentNote.content))
+    ) {
+      const pmDepth = editor && !editor.isDestroyed ? undoDepth(editor.state) : 0;
+      const hist = pageStickerHistoryByNoteIdMap.get(currentNote.id);
+      const popped = hist ? popStickerUndo(hist, pmDepth) : null;
+      if (popped) {
+        pageStickerHistoryByNoteIdMap.set(currentNote.id, popped.nextState);
+        setSelectedPageStickerId((prevId) =>
+          prevId && popped.restoredStickers.some((s) => s.id === prevId) ? prevId : null
+        );
+        commitPageStickersChange(popped.restoredStickers, { recordHistory: false });
+        return;
+      }
+    }
+    editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run();
+  }, [editor, commitPageStickersChange]);
+
+  const handleUnifiedEditorRedo = useCallback(() => {
+    const currentNote = noteRef.current;
+    if (
+      currentNote &&
+      isMarkdownNote(currentNote) &&
+      !isStrictReadingModeRef.current &&
+      !((currentNote.isLocked && !currentNote.isDecrypted) || isEncryptedNote(currentNote.content))
+    ) {
+      const pmDepth = editor && !editor.isDestroyed ? undoDepth(editor.state) : 0;
+      const hist = pageStickerHistoryByNoteIdMap.get(currentNote.id);
+      const popped = hist ? popStickerRedo(hist, pmDepth) : null;
+      if (popped) {
+        pageStickerHistoryByNoteIdMap.set(currentNote.id, popped.nextState);
+        setSelectedPageStickerId((prevId) =>
+          prevId && popped.restoredStickers.some((s) => s.id === prevId) ? prevId : null
+        );
+        commitPageStickersChange(popped.restoredStickers, { recordHistory: false });
+        return;
+      }
+    }
+    editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run();
+  }, [editor, commitPageStickersChange]);
+
+  handleUnifiedEditorUndoRef.current = handleUnifiedEditorUndo;
+  handleUnifiedEditorRedoRef.current = handleUnifiedEditorRedo;
+
+  const activeNoteStickerHistory =
+    note && isMarkdownNote(note) ? pageStickerHistoryByNoteIdMap.get(note.id) : undefined;
+  const canUnifiedEditorUndo = Boolean(
+    editor &&
+      (editor.can().undo() || Boolean(activeNoteStickerHistory && activeNoteStickerHistory.past.length > 0))
+  );
+  const canUnifiedEditorRedo = Boolean(
+    editor &&
+      (editor.can().redo() || Boolean(activeNoteStickerHistory && activeNoteStickerHistory.future.length > 0))
+  );
+
+  const handleInsertStickerInEditor = useCallback(
+    async (
+      payload: StickerSelectionPayload,
+      dropCoords?: { top: number; left: number } | null
+    ) => {
+      const currentNote = noteRef.current;
+      if (!currentNote || !isMarkdownNote(currentNote)) return;
+
+      let stickerSrc = "";
+      let stickerAlt = payload.label || "Sticker";
+
+      if (payload.packId === "custom" && payload.customStickerId) {
+        const persisted = await persistCustomStickerToWorkspace(
+          payload.customStickerId,
+          rootDirHandle
+        );
+        if (!persisted) return;
+
+        imageLocalCache.set(persisted.relativePath, persisted.previewUrl);
+        assetBlobUrlMap.current.set(persisted.relativePath, persisted.previewUrl);
+        assetBlobUrlMap.current.set(persisted.previewUrl, persisted.relativePath);
+        stickerSrc = persisted.relativePath;
+        stickerAlt = persisted.label || stickerAlt;
+      } else if (payload.url) {
+        warmStickerCache(payload.url);
+        stickerSrc = payload.url;
+      }
+
+      if (!stickerSrc) return;
+
+      const anchorEl = editorContentAnchorRef.current || editorPageContainerRef.current;
+      const scrollEl = editorScrollContainerRef.current;
+      const existing = getEffectivePageStickers(currentNote);
+      const nextZ = existing.reduce((max, s) => Math.max(max, s.z ?? 0), 0) + 1;
+
+      const anchorRect = anchorEl?.getBoundingClientRect();
+      const contentW = Math.max(240, anchorRect?.width || 720);
+      const staggerX = ((existing.length % 4) - 1.5) * 28;
+      const staggerY = (existing.length % 5) * 24;
+
+      let xPx = Math.round(Math.min(contentW - 64, Math.max(80, contentW * 0.68 + staggerX)));
+      let y = Math.round(48 + staggerY);
+
+      if (dropCoords && anchorRect) {
+        xPx = Math.max(
+          -80,
+          Math.min(Math.round(contentW + 24), Math.round(dropCoords.left - anchorRect.left))
+        );
+        y = Math.max(
+          -48,
+          Math.round(dropCoords.top - anchorRect.top - DEFAULT_PAGE_STICKER_WIDTH / 2)
+        );
+      } else if (scrollEl && anchorRect) {
+        const scrollRect = scrollEl.getBoundingClientRect();
+        const visibleTopInAnchor = Math.max(0, scrollRect.top - anchorRect.top);
+        const viewH = scrollRect.height || scrollEl.clientHeight || 500;
+        y = Math.max(16, Math.round(visibleTopInAnchor + Math.min(180, viewH * 0.26) + staggerY));
+      } else if (scrollEl) {
+        const scrollTop = scrollEl.scrollTop || 0;
+        const viewH = scrollEl.clientHeight || 500;
+        y = Math.max(16, Math.round(scrollTop + Math.min(180, viewH * 0.26) + staggerY));
+      }
+
+      const xPercent = Math.max(
+        -20,
+        Math.min(120, Math.round((xPx / contentW) * 100 * 100) / 100)
+      );
+
+      const newId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `st-${crypto.randomUUID().slice(0, 8)}`
+          : `st-${Date.now().toString(36)}`;
+
+      const newSticker: PageStickerItem = {
+        id: newId,
+        src: stickerSrc,
+        alt: stickerAlt,
+        x: xPercent,
+        xPx,
+        y,
+        width: DEFAULT_PAGE_STICKER_WIDTH,
+        z: nextZ,
+      };
+
+      commitPageStickersChange([...existing, newSticker]);
+      setSelectedPageStickerId(newId);
+    },
+    [commitPageStickersChange, getEffectivePageStickers, rootDirHandle]
+  );
+
   useEffect(() => {
     openLinkDialogRef.current = openLinkDialog;
     openFootnoteDialogRef.current = openFootnoteDialog;
@@ -8188,6 +9294,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     openAudioRecorderRef.current = openAudioRecorder;
     openQrCodeDialogRef.current = () => setQrCodeDialogOpen(true);
     openEmojiPickerRef.current = () => setSlashEmojiState({ open: true, coords: { top: 200, left: 200 } });
+    openStickerPickerRef.current = (coords) => openStickerPanel(coords ?? null);
     handleFixLanguageRef.current = handleFixLanguage;
     openTranslatorRef.current = toggleTranslator;
     openCalculatorRef.current = toggleCalculator;
@@ -8989,20 +10096,37 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     const blockTags = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "tr"]);
 
+    const isTrailingBreak = (node: Node): boolean =>
+      node.nodeType === Node.ELEMENT_NODE &&
+      (node as Element).tagName.toLowerCase() === "br" &&
+      (node as Element).classList.contains("ProseMirror-trailingBreak");
+
     const walk = (node: Node): string => {
       if (node.nodeType === Node.TEXT_NODE) return node.textContent || "";
       if (node.nodeType !== Node.ELEMENT_NODE) return "";
       const el = node as Element;
       const tag = el.tagName.toLowerCase();
-      if (tag === "br") return "\n";
-      const inner = Array.from(el.childNodes).map(walk).join("");
+      if (tag === "br") {
+        return el.classList.contains("ProseMirror-trailingBreak") ? "" : "\n";
+      }
+      const meaningfulChildren = Array.from(el.childNodes).filter((child) => !isTrailingBreak(child));
+      if (
+        blockTags.has(tag) &&
+        meaningfulChildren.length === 1 &&
+        meaningfulChildren[0].nodeType === Node.ELEMENT_NODE &&
+        (meaningfulChildren[0] as Element).tagName.toLowerCase() === "br"
+      ) {
+        return "\n";
+      }
+      const inner = meaningfulChildren.map(walk).join("");
       return blockTags.has(tag) ? inner + "\n" : inner;
     };
 
     return Array.from(temp.childNodes)
       .map(walk)
       .join("")
-      .trimEnd();
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n$/, "");
   };
 
   const resolveAssetPath = (baseFolderPath: string, assetPath: string) => {
@@ -9347,6 +10471,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
 
     // 3. Update React Note state with full properties
+    if (isMarkdownNote(note)) {
+      const restoredStickers = parsePageStickersFromMarkdown(ver.content).stickers;
+      pageStickersByNoteIdMap.set(note.id, restoredStickers);
+      pageStickerHistoryByNoteIdMap.delete(note.id);
+      pageStickersRef.current = restoredStickers;
+      setPageStickers(restoredStickers);
+      lastEmittedStickerContentRef.current.set(note.id, (ver.content || "").replace(/\r\n/g, "\n"));
+      pendingEmittedStickerContentsRef.current.set(note.id, []);
+    }
     const patch: Partial<Note> = {
       content: ver.content,
       tags: restoredTags ?? [],
@@ -9764,22 +10897,29 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         .replace(/<ol\b[^>]*class="[^"]*footnotes-list[^"]*"[^>]*>[\s\S]*?<\/ol>/gi, "");
     }
 
+    const noteStickers = isMarkdownNote(n) ? getEffectivePageStickers(n) : [];
+
     const isBlank = !htmlContent || htmlContent.trim() === "<p></p>" || htmlContent.trim() === "<h1></h1><p></p>";
     if (isBlank && n.content && n.content.trim() !== "<p></p>") {
-      if (isTiptapJson(n.content)) {
-        try {
-          const parsed = JSON.parse(n.content);
-          const extracted = extractTextFromTiptapJson(parsed);
-          htmlContent = extracted ? `<p>${extracted}</p>` : n.content;
-        } catch {
-          htmlContent = n.content;
+      const contentBodyOnly = isMarkdownNote(n) ? stripPageStickersComment(n.content) : n.content;
+      if (contentBodyOnly.trim()) {
+        if (isTiptapJson(contentBodyOnly)) {
+          try {
+            const parsed = JSON.parse(contentBodyOnly);
+            const extracted = extractTextFromTiptapJson(parsed);
+            htmlContent = extracted ? `<p>${extracted}</p>` : contentBodyOnly;
+          } catch {
+            htmlContent = contentBodyOnly;
+          }
+        } else {
+          htmlContent = contentBodyOnly;
         }
-      } else {
-        htmlContent = n.content;
       }
     }
 
-    if (!htmlContent) return "";
+    if (!htmlContent && !(format === "markdown" && isMarkdownNote(n) && noteStickers.length > 0)) {
+      return "";
+    }
 
     if (format === "html") {
       return isLikelyHtml(htmlContent) ? htmlContent : `<p>${htmlContent}</p>`;
@@ -9796,8 +10936,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return stripped;
     } else {
       // For markdown, convert HTML back to markdown using turndown rules
-      let mdText = isLikelyHtml(htmlContent) ? getMarkdownFromHtml(htmlContent) : htmlContent;
+      let mdText = htmlContent
+        ? isLikelyHtml(htmlContent)
+          ? getMarkdownFromHtml(htmlContent)
+          : htmlContent
+        : "";
       if (isMarkdownNote(n)) {
+        mdText = stripPageStickersComment(mdText);
         const sourceContent = noteRef.current?.id === n.id ? (noteRef.current?.content ?? n.content ?? "") : (n.content ?? "");
         const parsedOriginal = parseFrontmatterAndTags(sourceContent);
         if (parsedOriginal.hasFrontmatter) {
@@ -9814,6 +10959,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         if (n.isFavorite !== undefined) {
           mdText = updateFrontmatterFavorite(mdText, n.isFavorite);
         }
+        mdText = attachPageStickersToMarkdown(mdText, noteStickers);
       }
       return mdText;
     }
@@ -9962,11 +11108,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               codeEditorContentMap.set(n.id, normalizedContent);
             }
             if (n.isLocked) {
+              if (n.content !== normalizedContent && (!userEditedRef.current || !isSilent) && isMarkdownNote(n)) {
+                recordEmittedStickerContent(n.id, normalizedContent);
+              }
               onUpdate(n.id, {
                 ...(n.content !== normalizedContent && (!userEditedRef.current || !isSilent) ? { content: normalizedContent } : {}),
                 encryptedContent: finalPayloadToDisk,
               });
             } else if (n.content !== normalizedContent && (!userEditedRef.current || !isSilent)) {
+              if (isMarkdownNote(n)) {
+                recordEmittedStickerContent(n.id, normalizedContent);
+              }
               onUpdate(n.id, { content: normalizedContent });
             }
           }
@@ -9994,11 +11146,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
         if (n.isLocked) {
+          if (n.content !== normalizedContent && !userEditedRef.current && isMarkdownNote(n)) {
+            recordEmittedStickerContent(n.id, normalizedContent);
+          }
           onUpdate(n.id, {
             ...(n.content !== normalizedContent && !userEditedRef.current ? { content: normalizedContent } : {}),
             encryptedContent: finalPayloadToDisk,
           });
         } else if (n.content !== normalizedContent && !userEditedRef.current) {
+          if (isMarkdownNote(n)) {
+            recordEmittedStickerContent(n.id, normalizedContent);
+          }
           onUpdate(n.id, { content: normalizedContent });
         }
         setSavedSnapshot(n.id, ext, normalizedContent);
@@ -10035,11 +11193,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           codeEditorContentMap.set(n.id, normalizedContent);
         }
         if (n.isLocked) {
+          if (n.content !== normalizedContent && !userEditedRef.current && isMarkdownNote(n)) {
+            recordEmittedStickerContent(n.id, normalizedContent);
+          }
           onUpdate(n.id, {
             ...(n.content !== normalizedContent && !userEditedRef.current ? { content: normalizedContent } : {}),
             encryptedContent: finalPayloadToDisk,
           });
         } else if (n.content !== normalizedContent && !userEditedRef.current) {
+          if (isMarkdownNote(n)) {
+            recordEmittedStickerContent(n.id, normalizedContent);
+          }
           onUpdate(n.id, { content: normalizedContent });
         }
       }
@@ -11090,6 +12254,31 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       FONT_FAMILY_CSS[activeEditorFontId as keyof typeof FONT_FAMILY_CSS] ||
       "";
 
+    // Resolve free-placement page stickers as data URLs for offline PDF parity
+    const resolvedExportStickers: PageStickerItem[] = await Promise.all(
+      getEffectivePageStickers(note).map(async (st) => {
+        if (/^https:\/\//i.test(st.src)) {
+          const dataUrl = await resolveCachedStickerDataUrl(st.src);
+          return dataUrl ? { ...st, src: dataUrl } : st;
+        }
+        const cleanRel = st.src.replace(/\\/g, "/").replace(/^(\.\.\/|\.\/)+/, "");
+        if (electronAPI?.readImageDataUrl && workspacePath) {
+          try {
+            const dataUrl = await electronAPI.readImageDataUrl(`${workspacePath}/${cleanRel}`);
+            if (dataUrl) return { ...st, src: dataUrl };
+          } catch { /* ignore */ }
+        }
+        try {
+          const blob = await getImageFromIndexedDb(cleanRel);
+          if (blob) {
+            const dataUrl = await blobToDataUrl(blob);
+            return { ...st, src: dataUrl };
+          }
+        } catch { /* ignore */ }
+        return st;
+      })
+    );
+
     // Generate editor-parity PDF HTML
     const fullHtml = isHtmlFile(note) && content.includes("<html")
       ? content
@@ -11108,6 +12297,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           customAccentColor: settings.customAccentColor,
           customFontsCss,
           lang: settings.language || "th",
+          pageStickers: resolvedExportStickers,
         });
 
     if (electronAPI?.exportPdf) {
@@ -11153,6 +12343,26 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       printHtmlInBrowser(fullHtml);
     }
   }
+
+  const exportHandlersRef = useRef({ handleExportPdf, handleExportWord });
+  exportHandlersRef.current = { handleExportPdf, handleExportWord };
+
+  useEffect(() => {
+    const handleTriggerExport = (e: Event) => {
+      const detail = (e as CustomEvent<{ noteId?: string; format?: "pdf" | "doc" }>).detail;
+      if (!detail || !note || note.isLocked) return;
+      if (detail.noteId && detail.noteId !== note.id) return;
+      if (detail.format === "doc") {
+        void exportHandlersRef.current.handleExportWord();
+      } else {
+        void exportHandlersRef.current.handleExportPdf();
+      }
+    };
+    window.addEventListener("luno:trigger-note-export", handleTriggerExport);
+    return () => {
+      window.removeEventListener("luno:trigger-note-export", handleTriggerExport);
+    };
+  }, [note]);
 
   async function handleExportWord() {
     if (!note) return;
@@ -11315,6 +12525,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     if (!note) return;
 
     deletedNoteIdsRef.current.add(note.id);
+    pageStickersByNoteIdMap.delete(note.id);
+    pageStickerHistoryByNoteIdMap.delete(note.id);
+    pendingEmittedStickerContentsRef.current.delete(note.id);
+    lastEmittedStickerContentRef.current.delete(note.id);
     if (autoSaveDiskTimeoutRef.current) {
       clearTimeout(autoSaveDiskTimeoutRef.current);
     }
@@ -11349,7 +12563,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const solidCheckIcon = (
       <CheckCircle2
         key={saveStatus}
-        className={`h-3.5 w-3.5 shrink-0 fill-emerald-600 text-white dark:fill-emerald-400 dark:text-background ${
+        className={`h-3.5 w-3.5 shrink-0 fill-primary text-primary-foreground [&_circle]:stroke-primary ${
           isAnim ? "animate-in zoom-in-75 fade-in duration-300 ease-out" : ""
         }`}
       />
@@ -11357,7 +12571,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
     let icon = solidCheckIcon;
     let text = t("saveStatus.saved");
-    let textClass = "text-emerald-600 dark:text-emerald-400 font-medium";
+    let textClass = "text-primary font-medium";
 
     switch (saveStatus) {
       case "saving":
@@ -11373,17 +12587,17 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       case "auto_saved":
         icon = solidCheckIcon;
         text = t("saveStatus.autoSaved");
-        textClass = "text-emerald-600 dark:text-emerald-400 font-medium";
+        textClass = "text-primary font-medium";
         break;
       case "manually_saved":
         icon = solidCheckIcon;
         text = t("saveStatus.manuallySaved");
-        textClass = "text-emerald-600 dark:text-emerald-400 font-medium";
+        textClass = "text-primary font-medium";
         break;
       case "saved":
         icon = solidCheckIcon;
         text = t("saveStatus.saved");
-        textClass = "text-emerald-600 dark:text-emerald-400 font-medium";
+        textClass = "text-primary font-medium";
         break;
       case "unsaved":
         icon = <CircleDotDashedIcon className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />;
@@ -12147,65 +13361,232 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
               }}
-              className="w-64 sm:w-72 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
+              className="w-72 sm:w-80 p-2 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md select-text"
             >
-              <div data-search-box="true" className="flex items-center gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
-                {(() => {
-                  const SearchIconComp = getToolbarIcon("search", settings.iconPack);
-                  return <SearchIconComp className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />;
-                })()}
-                <input
-                  ref={editorSearchInputRef}
-                  data-editor-search="true"
-                  data-testid="editor-search-input"
-                  type="text"
-                  value={editorSearchQuery}
-                  onChange={(e) => handleEditorSearchQueryChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (e.shiftKey) {
-                        handleEditorSearchPrev();
-                      } else {
-                        handleEditorSearchNext();
-                      }
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (editorSearchQuery) {
-                        handleEditorSearchQueryChange("");
-                      } else {
-                        handleEditorSearchOpenChange(false);
-                        if (editor && !editor.isDestroyed && !isStrictReadingMode) {
-                          editor.commands.focus(null, { scrollIntoView: false });
-                        }
-                      }
-                    }
-                  }}
-                  placeholder={t("editor.findInNote")}
-                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
-                  autoFocus
-                />
-                {editorSearchQuery && (
+              <div
+                className={`grid items-center gap-x-1.5 gap-y-1.5 ${
+                  !isStrictReadingMode ? "grid-cols-[20px_minmax(0,1fr)]" : "grid-cols-1"
+                }`}
+              >
+                {!isStrictReadingMode && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        data-testid="editor-search-clear"
+                        data-testid="editor-search-toggle-replace"
+                        aria-expanded={isEditorReplaceOpen}
                         onClick={() => {
-                          handleEditorSearchQueryChange("");
-                          editorSearchInputRef.current?.focus();
+                          setIsEditorReplaceOpen((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setTimeout(() => editorReplaceInputRef.current?.focus(), 40);
+                            }
+                            return next;
+                          });
                         }}
-                        className="p-0.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                        className="h-5 w-5 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus:outline-none"
                       >
-                        <X className="h-3 w-3" />
-                        <span className="sr-only">{t("editor.clearSearch")}</span>
+                        {isEditorReplaceOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                        <span className="sr-only">{t("editor.toggleReplace")}</span>
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="top">
-                      {t("editor.clearSearch")}
+                      {t("editor.toggleReplace")}
                     </TooltipContent>
                   </Tooltip>
+                )}
+                <div data-search-box="true" className="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
+                  {(() => {
+                    const SearchIconComp = getToolbarIcon("search", settings.iconPack);
+                    return <SearchIconComp className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />;
+                  })()}
+                  <input
+                    ref={editorSearchInputRef}
+                    data-editor-search="true"
+                    data-testid="editor-search-input"
+                    type="text"
+                    value={editorSearchQuery}
+                    onChange={(e) => handleEditorSearchQueryChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (e.shiftKey) {
+                          handleEditorSearchPrev();
+                        } else {
+                          handleEditorSearchNext();
+                        }
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (editorSearchQuery) {
+                          handleEditorSearchQueryChange("");
+                        } else {
+                          handleEditorSearchOpenChange(false);
+                          if (editor && !editor.isDestroyed && !isStrictReadingMode) {
+                            editor.commands.focus(null, { scrollIntoView: false });
+                          }
+                        }
+                      }
+                    }}
+                    placeholder={t("editor.findInNote")}
+                    className="w-full min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
+                    autoFocus
+                  />
+                  {editorSearchQuery && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          data-testid="editor-search-clear"
+                          onClick={() => {
+                            handleEditorSearchQueryChange("");
+                            editorSearchInputRef.current?.focus();
+                          }}
+                          className="h-4 w-5 flex items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus:outline-none"
+                        >
+                          <X className="h-3 w-3" />
+                          <span className="sr-only">{t("editor.clearSearch")}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">
+                        {t("editor.clearSearch")}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        data-testid="editor-search-match-case"
+                        aria-pressed={editorSearchMatchCase}
+                        onClick={handleToggleEditorSearchMatchCase}
+                        className={`h-4 w-5 flex items-center justify-center text-[10px] leading-none transition-colors cursor-pointer shrink-0 focus:outline-none ${
+                          editorSearchMatchCase
+                            ? "text-primary font-semibold"
+                            : "text-muted-foreground font-medium hover:text-foreground"
+                        }`}
+                      >
+                        Aa
+                        <span className="sr-only">{t("editor.matchCase")}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                      {t("editor.matchCase")}
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        data-testid="editor-search-whole-word"
+                        aria-pressed={editorSearchWholeWord}
+                        onClick={handleToggleEditorSearchWholeWord}
+                        className={`h-4 w-5 flex items-center justify-center text-[10px] leading-none transition-colors cursor-pointer shrink-0 underline decoration-1 underline-offset-2 focus:outline-none ${
+                          editorSearchWholeWord
+                            ? "text-primary font-semibold"
+                            : "text-muted-foreground font-medium hover:text-foreground"
+                        }`}
+                      >
+                        W
+                        <span className="sr-only">{t("editor.wholeWord")}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                      {t("editor.wholeWord")}
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+
+                {isEditorReplaceOpen && !isStrictReadingMode && (
+                  <>
+                    <span aria-hidden="true" />
+                    <div data-search-box="true" className="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
+                      <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
+                      <input
+                        ref={editorReplaceInputRef}
+                        data-editor-replace="true"
+                        data-testid="editor-replace-input"
+                        type="text"
+                        value={editorReplaceQuery}
+                        onChange={(e) => setEditorReplaceQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (e.ctrlKey || e.metaKey) {
+                              handleEditorReplaceAll();
+                            } else {
+                              handleEditorReplaceCurrent();
+                            }
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsEditorReplaceOpen(false);
+                            editorSearchInputRef.current?.focus();
+                          }
+                        }}
+                        placeholder={t("editor.replaceWith")}
+                        className="w-full min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none font-normal"
+                      />
+                      {editorReplaceQuery && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditorReplaceQuery("");
+                                editorReplaceInputRef.current?.focus();
+                              }}
+                              className="h-4 w-5 flex items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus:outline-none"
+                            >
+                              <X className="h-3 w-3" />
+                              <span className="sr-only">{t("editor.clearSearch")}</span>
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {t("editor.clearSearch")}
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            data-testid="editor-replace-one"
+                            disabled={!editorSearchQuery.trim() || editorSearchStats.total === 0}
+                            onClick={handleEditorReplaceCurrent}
+                            className="h-4 w-5 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer shrink-0 focus:outline-none"
+                          >
+                            <Replace className="h-3.5 w-3.5" />
+                            <span className="sr-only">{t("editor.replace")}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.replaceEnter")}
+                        </TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            data-testid="editor-replace-all"
+                            disabled={!editorSearchQuery.trim() || editorSearchStats.total === 0}
+                            onClick={handleEditorReplaceAll}
+                            className="h-4 w-5 flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer shrink-0 focus:outline-none"
+                          >
+                            <ReplaceAll className="h-3.5 w-3.5" />
+                            <span className="sr-only">{t("editor.replaceAll")}</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {t("editor.replaceAllCtrlEnter")}
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -12605,39 +13986,39 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             <div className="my-2 max-h-[60vh] overflow-y-auto space-y-2.5 pr-1 no-scrollbar text-sm">
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutTabDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutTab")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutTab")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutBoldDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutBold")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutBold")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutItalicDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutItalic")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutItalic")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutStrikeDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutStrike")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutStrike")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutSuperscriptDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSuperscript")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSuperscript")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutSubscriptDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSubscript")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSubscript")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutToggleDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutToggle")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutToggle")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutFixLangDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutFixLang")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutFixLang")}</kbd>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-border/50">
                 <span className="text-muted-foreground">{t("editor.shortcutSaveDesc")}</span>
-                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSave")}</kbd>
+                <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSave")}</kbd>
               </div>
             </div>
 
@@ -13960,6 +15341,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               { id: "footnote", group: "block", labelKey: "editor.footnote" },
               { id: "table", group: "block", labelKey: "editor.insertTable" },
               { id: "emoji", group: "media", labelKey: "editor.insertEmoji" },
+              { id: "sticker", group: "media", labelKey: "sticker.insertSticker" },
               { id: "calculator", group: "media", labelKey: "editor.calculator" },
               { id: "translator", group: "media", labelKey: "editor.translator" },
               { id: "clock", group: "media", labelKey: "editor.clock" },
@@ -13985,16 +15367,37 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 return posA - posB;
               });
 
-            // For plain text (.txt) files, only keep tools that work without HTML
-            // formatting (undo/redo, aiAssistant, emoji, calculator, translator, clock, fixLanguage) since all other formatting
-            // is stripped on save via getPlainTextFromHtml().
+            // For plain text (.txt) files, provide a dedicated plain-text toolbar
+            // combining Text Transform, Quick Insert, View Toggles, Copy All,
+            // shared utilities, Convert to Markdown, and AI Assistant.
             const isPlainText = note?.fileName?.toLowerCase().endsWith(".txt") ||
               (!note?.fileName && getContentFormat() === "plain");
-            const TOOLBAR_ITEMS = isPlainText
-              ? sortedAllItems.filter(item =>
-                  ["undo", "redo", "aiAssistant", "emoji", "calculator", "translator", "clock", "fixLanguage"].includes(item.id)
-                )
-              : sortedAllItems;
+
+            const sharedPlainHistory = sortedAllItems.filter((item) =>
+              ["undo", "redo"].includes(item.id)
+            );
+            const sharedPlainUtilities = sortedAllItems.filter((item) =>
+              ["emoji", "calculator", "translator", "clock", "fixLanguage"].includes(item.id)
+            );
+            const sharedPlainAi = sortedAllItems.filter((item) => item.id === "aiAssistant");
+
+            const PLAIN_TEXT_TOOLBAR_ITEMS: Array<{
+              id: string;
+              group: string;
+              labelKey: string;
+            }> = [
+              ...sharedPlainHistory,
+              { id: "plainTransform", group: "plainEdit", labelKey: "editor.plainTransform" },
+              { id: "plainInsert", group: "plainEdit", labelKey: "editor.plainInsert" },
+              { id: "plainLineNumbers", group: "plainEdit", labelKey: "editor.plainLineNumbers" },
+              { id: "plainMonospace", group: "plainEdit", labelKey: "editor.plainMonospace" },
+              { id: "plainCopyAll", group: "media", labelKey: "editor.plainCopyAll" },
+              ...sharedPlainUtilities,
+              { id: "plainConvertToMd", group: "media", labelKey: "editor.convertToMarkdown" },
+              ...sharedPlainAi,
+            ];
+
+            const TOOLBAR_ITEMS = isPlainText ? PLAIN_TEXT_TOOLBAR_ITEMS : sortedAllItems;
 
             const BUTTON_WIDTH = 34;
             const SEP_WIDTH = 7;
@@ -14080,9 +15483,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 rounded-lg"
-                          disabled={!editor || !editor.can().undo()}
+                          disabled={!canUnifiedEditorUndo}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()}
+                          onClick={handleUnifiedEditorUndo}
                         >
                           {renderToolIcon("undo")}
                           <span className="sr-only">{t("editor.undo")}</span>
@@ -14100,9 +15503,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 rounded-lg"
-                          disabled={!editor || !editor.can().redo()}
+                          disabled={!canUnifiedEditorRedo}
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()}
+                          onClick={handleUnifiedEditorRedo}
                         >
                           {renderToolIcon("redo")}
                           <span className="sr-only">{t("editor.redo")}</span>
@@ -14313,7 +15716,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   );
                 }
                 case "fontFamily": {
-                  const activeFont = getActiveFontFamily(editor);
+                  const activeFont = normalizeFontFamily(getActiveFontFamily(editor));
                   const isFontActive = Boolean(activeFont);
                   const activeSettingFontId = settings?.editorFontFamily || settings?.fontFamily || "inter";
                   const settingFont = findMatchingFontOption(activeSettingFontId, customFonts) || FONT_OPTIONS[0];
@@ -14344,7 +15747,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-8 w-[104px] shrink-0 px-2 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground"
+                              className="h-8 w-[104px] shrink-0 px-2 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground overflow-hidden"
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
@@ -14457,12 +15860,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 }
                 case "fontSize": {
                   const activeFontSize = editor?.getAttributes("fontSize")?.fontSize;
-                  const isSizeActive = Boolean(activeFontSize);
                   const baseSizeNum = settings?.editorFontSize || editorFontSize || 15;
-                  const baseSizeStr = String(baseSizeNum);
-                  const baseSizePx = `${baseSizeNum}px`;
-                  const displaySize = activeFontSize ? activeFontSize.replace(/px$/i, "") : baseSizeStr;
-                  const currentSize = activeFontSize || baseSizePx;
+                  const { display: displaySize, currentPx: currentSize } = formatFontSizeForDisplay(
+                    activeFontSize,
+                    baseSizeNum
+                  );
                   const appFontCss = FONT_FAMILY_CSS[settings?.fontFamily || "inter"] || "var(--app-font-family)";
                   const FONT_SIZES = [
                     "10px",
@@ -14493,13 +15895,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground"
+                              className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs font-normal text-foreground overflow-hidden"
                               style={{ fontFamily: appFontCss }}
                               disabled={!editor}
                               onMouseDown={(e) => e.preventDefault()}
                             >
                               <span
-                                className="text-xs font-normal"
+                                className="text-xs font-normal tabular-nums truncate min-w-0"
                                 style={{ fontFamily: appFontCss }}
                               >
                                 {displaySize}
@@ -15306,6 +16708,29 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       </PopoverContent>
                     </Popover>
                   );
+                case "sticker":
+                  return (
+                    <Tooltip key="sticker">
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-pressed={stickerPanelOpen}
+                          className={`h-8 w-8 rounded-lg ${
+                            stickerPanelOpen ? "bg-primary/[0.12] text-primary" : ""
+                          }`}
+                          disabled={!editor}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={toggleStickerPanel}
+                        >
+                          {renderToolIcon("sticker")}
+                          <span className="sr-only">{t("sticker.insertSticker")}</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("sticker.insertSticker")}</TooltipContent>
+                    </Tooltip>
+                  );
                 case "calculator":
                   return (
                     <Tooltip key="calculator">
@@ -15529,6 +16954,224 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       <TooltipContent>{t("editor.fixLanguage")}</TooltipContent>
                     </Tooltip>
                   );
+                case "plainTransform":
+                  return (
+                    <DropdownMenu key="plainTransform">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              data-testid="plain-toolbar-transform"
+                              className="h-8 w-8 rounded-lg"
+                              disabled={!editor}
+                              onMouseDown={(e) => e.preventDefault()}
+                            >
+                              {renderToolIcon("textTransform")}
+                              <span className="sr-only">{t("editor.plainTransform")}</span>
+                            </Button>
+                          </DropdownMenuTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("editor.plainTransform")}</TooltipContent>
+                      </Tooltip>
+                      <DropdownMenuContent align="start" className="w-56">
+                        <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
+                          {t("editor.plainCaseSection")}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("upper")}>
+                          <CaseSensitive className="h-4 w-4" />
+                          <span>{t("editor.plainTransformUpper")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("lower")}>
+                          <CaseSensitive className="h-4 w-4" />
+                          <span>{t("editor.plainTransformLower")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("title")}>
+                          <CaseSensitive className="h-4 w-4" />
+                          <span>{t("editor.plainTransformTitle")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("sentence")}>
+                          <CaseSensitive className="h-4 w-4" />
+                          <span>{t("editor.plainTransformSentence")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
+                          {t("editor.plainLinesSection")}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("sort-asc")}>
+                          <ArrowDownAZ className="h-4 w-4" />
+                          <span>{t("editor.plainSortAsc")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("sort-desc")}>
+                          <ArrowUpZA className="h-4 w-4" />
+                          <span>{t("editor.plainSortDesc")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("deduplicate")}>
+                          <Eraser className="h-4 w-4" />
+                          <span>{t("editor.plainRemoveDuplicates")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("remove-empty")}>
+                          <Minus className="h-4 w-4" />
+                          <span>{t("editor.plainRemoveEmptyLines")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("trim")}>
+                          <Scissors className="h-4 w-4" />
+                          <span>{t("editor.plainTrimLines")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                case "plainInsert":
+                  return (
+                    <DropdownMenu key="plainInsert">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              data-testid="plain-toolbar-insert"
+                              className="h-8 w-8 rounded-lg"
+                              disabled={!editor}
+                              onMouseDown={(e) => e.preventDefault()}
+                            >
+                              {renderToolIcon("plainInsert")}
+                              <span className="sr-only">{t("editor.plainInsert")}</span>
+                            </Button>
+                          </DropdownMenuTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("editor.plainInsert")}</TooltipContent>
+                      </Tooltip>
+                      <DropdownMenuContent align="start" className="w-56">
+                        <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
+                          {t("editor.plainListSection")}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("bullet")}>
+                          <List className="h-4 w-4" />
+                          <span>{t("editor.plainInsertBullet")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("numbered")}>
+                          <ListOrdered className="h-4 w-4" />
+                          <span>{t("editor.plainInsertNumbered")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("checkbox")}>
+                          <CheckSquare className="h-4 w-4" />
+                          <span>{t("editor.plainInsertCheckbox")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
+                          {t("editor.plainSnippetSection")}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("date")}>
+                          <Calendar className="h-4 w-4" />
+                          <span>{t("editor.plainInsertDate")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("time")}>
+                          <Clock className="h-4 w-4" />
+                          <span>{t("editor.plainInsertTime")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("datetime")}>
+                          <Calendar className="h-4 w-4" />
+                          <span>{t("editor.plainInsertDateTime")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("divider")}>
+                          <Minus className="h-4 w-4" />
+                          <span>{t("editor.plainInsertDivider")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                case "plainLineNumbers": {
+                  const isActive = Boolean(settings.plainTextLineNumbers);
+                  return (
+                    <Tooltip key="plainLineNumbers">
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid="plain-toolbar-line-numbers"
+                          aria-pressed={isActive}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => updateSetting("plainTextLineNumbers", !isActive)}
+                        >
+                          {renderToolIcon("lineNumbers")}
+                          <span className="sr-only">{t("editor.plainLineNumbers")}</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("editor.plainLineNumbers")}</TooltipContent>
+                    </Tooltip>
+                  );
+                }
+                case "plainMonospace": {
+                  const isActive = Boolean(settings.plainTextMonospace);
+                  return (
+                    <Tooltip key="plainMonospace">
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid="plain-toolbar-monospace"
+                          aria-pressed={isActive}
+                          className={`h-8 w-8 rounded-lg ${isActive ? "text-primary font-medium" : "text-foreground"}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => updateSetting("plainTextMonospace", !isActive)}
+                        >
+                          {renderToolIcon("monospace")}
+                          <span className="sr-only">{t("editor.plainMonospace")}</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("editor.plainMonospace")}</TooltipContent>
+                    </Tooltip>
+                  );
+                }
+                case "plainCopyAll":
+                  return (
+                    <Tooltip key="plainCopyAll">
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid="plain-toolbar-copy-all"
+                          className="h-8 w-8 rounded-lg"
+                          disabled={!note}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => void handlePlainTextCopyAll()}
+                        >
+                          {renderToolIcon("copy")}
+                          <span className="sr-only">{t("editor.plainCopyAll")}</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("editor.plainCopyAll")}</TooltipContent>
+                    </Tooltip>
+                  );
+                case "plainConvertToMd":
+                  return (
+                    <Tooltip key="plainConvertToMd">
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid="plain-toolbar-convert-md"
+                          className="h-8 w-8 rounded-lg"
+                          disabled={!note}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setConvertToMdConfirmOpen(true)}
+                        >
+                          {renderToolIcon("convertMarkdown")}
+                          <span className="sr-only">{t("editor.convertToMarkdown")}</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("editor.convertToMarkdown")}</TooltipContent>
+                    </Tooltip>
+                  );
                 default:
                   return null;
               }
@@ -15543,14 +17186,14 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               switch (id) {
                 case "undo":
                   return (
-                    <DropdownMenuItem key="undo" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()} disabled={!editor || !editor.can().undo()}>
+                    <DropdownMenuItem key="undo" onClick={handleUnifiedEditorUndo} disabled={!canUnifiedEditorUndo}>
                       {renderDropdownIcon("undo")}
                       <span>{t("editor.undo")}</span>
                     </DropdownMenuItem>
                   );
                 case "redo":
                   return (
-                    <DropdownMenuItem key="redo" onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()} disabled={!editor || !editor.can().redo()}>
+                    <DropdownMenuItem key="redo" onClick={handleUnifiedEditorRedo} disabled={!canUnifiedEditorRedo}>
                       {renderDropdownIcon("redo")}
                       <span>{t("editor.redo")}</span>
                     </DropdownMenuItem>
@@ -15639,7 +17282,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     </DropdownMenuSub>
                   );
                 case "fontFamily": {
-                  const activeFont = getActiveFontFamily(editor);
+                  const activeFont = normalizeFontFamily(getActiveFontFamily(editor));
                   const isFontActive = Boolean(activeFont);
                   const activeSettingFontId = settings?.editorFontFamily || settings?.fontFamily || "inter";
                   const settingFont = findMatchingFontOption(activeSettingFontId, customFonts) || FONT_OPTIONS[0];
@@ -15748,8 +17391,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 case "fontSize": {
                   const activeFontSize = editor?.getAttributes("fontSize")?.fontSize;
                   const baseSizeNum = settings?.editorFontSize || editorFontSize || 15;
-                  const baseSizePx = `${baseSizeNum}px`;
-                  const currentSize = activeFontSize || baseSizePx;
+                  const { currentPx: currentSize } = formatFontSizeForDisplay(
+                    activeFontSize,
+                    baseSizeNum
+                  );
                   const appFontCss = FONT_FAMILY_CSS[settings?.fontFamily || "inter"] || "var(--app-font-family)";
                   const FONT_SIZES = [
                     "10px",
@@ -16340,6 +17985,19 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       <span className="flex-1">{t("editor.insertEmoji")}</span>
                     </DropdownMenuItem>
                   );
+                case "sticker":
+                  return (
+                    <DropdownMenuItem
+                      key="sticker"
+                      onSelect={() => {
+                        openStickerPanel(null);
+                      }}
+                      className="flex items-center gap-2 cursor-pointer"
+                    >
+                      {renderDropdownIcon("sticker")}
+                      <span className="flex-1">{t("sticker.insertSticker")}</span>
+                    </DropdownMenuItem>
+                  );
                 case "calculator":
                   return (
                     <DropdownMenuItem key="calculator" onClick={toggleCalculator}>
@@ -16519,6 +18177,120 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         </DropdownMenuItem>
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
+                  );
+                case "plainTransform":
+                  return (
+                    <DropdownMenuSub key="plainTransform">
+                      <DropdownMenuSubTrigger>
+                        {renderDropdownIcon("textTransform")}
+                        <span>{t("editor.plainTransform")}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="w-52">
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("upper")}>
+                          <span>{t("editor.plainTransformUpper")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("lower")}>
+                          <span>{t("editor.plainTransformLower")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("title")}>
+                          <span>{t("editor.plainTransformTitle")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextCaseTransform("sentence")}>
+                          <span>{t("editor.plainTransformSentence")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("sort-asc")}>
+                          <span>{t("editor.plainSortAsc")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("sort-desc")}>
+                          <span>{t("editor.plainSortDesc")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("deduplicate")}>
+                          <span>{t("editor.plainRemoveDuplicates")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("remove-empty")}>
+                          <span>{t("editor.plainRemoveEmptyLines")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextLineTransform("trim")}>
+                          <span>{t("editor.plainTrimLines")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  );
+                case "plainInsert":
+                  return (
+                    <DropdownMenuSub key="plainInsert">
+                      <DropdownMenuSubTrigger>
+                        {renderDropdownIcon("plainInsert")}
+                        <span>{t("editor.plainInsert")}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="w-52">
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("bullet")}>
+                          <span>{t("editor.plainInsertBullet")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("numbered")}>
+                          <span>{t("editor.plainInsertNumbered")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextListPrefix("checkbox")}>
+                          <span>{t("editor.plainInsertCheckbox")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("date")}>
+                          <span>{t("editor.plainInsertDate")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("time")}>
+                          <span>{t("editor.plainInsertTime")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("datetime")}>
+                          <span>{t("editor.plainInsertDateTime")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handlePlainTextInsertSnippet("divider")}>
+                          <span>{t("editor.plainInsertDivider")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  );
+                case "plainLineNumbers": {
+                  const isActive = Boolean(settings.plainTextLineNumbers);
+                  return (
+                    <DropdownMenuItem
+                      key="plainLineNumbers"
+                      onClick={() => updateSetting("plainTextLineNumbers", !isActive)}
+                      className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
+                    >
+                      {renderDropdownIcon("lineNumbers")}
+                      <span className="flex-1">{t("editor.plainLineNumbers")}</span>
+                      {isActive && <Check className="h-3.5 w-3.5 text-primary ml-auto" />}
+                    </DropdownMenuItem>
+                  );
+                }
+                case "plainMonospace": {
+                  const isActive = Boolean(settings.plainTextMonospace);
+                  return (
+                    <DropdownMenuItem
+                      key="plainMonospace"
+                      onClick={() => updateSetting("plainTextMonospace", !isActive)}
+                      className={`flex items-center gap-2 cursor-pointer ${isActive ? "text-primary font-medium" : ""}`}
+                    >
+                      {renderDropdownIcon("monospace")}
+                      <span className="flex-1">{t("editor.plainMonospace")}</span>
+                      {isActive && <Check className="h-3.5 w-3.5 text-primary ml-auto" />}
+                    </DropdownMenuItem>
+                  );
+                }
+                case "plainCopyAll":
+                  return (
+                    <DropdownMenuItem key="plainCopyAll" onClick={() => void handlePlainTextCopyAll()}>
+                      {renderDropdownIcon("copy")}
+                      <span>{t("editor.plainCopyAll")}</span>
+                    </DropdownMenuItem>
+                  );
+                case "plainConvertToMd":
+                  return (
+                    <DropdownMenuItem key="plainConvertToMd" onClick={() => setConvertToMdConfirmOpen(true)}>
+                      {renderDropdownIcon("convertMarkdown")}
+                      <span>{t("editor.convertToMarkdown")}</span>
+                    </DropdownMenuItem>
                   );
                 default:
                   return null;
@@ -16859,7 +18631,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               </div>
             </div>
           ) : isCanvasFile(note) ? (
-            <Suspense fallback={<PageLoader />}>
+            <Suspense fallback={<PageLoader transparent />}>
               <CanvasEditorView
                 ref={canvasEditorRef}
                 key={note.id}
@@ -16877,6 +18649,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 onRequestShare={() => void handleShareClick()}
                 isSharingLoading={isSharingLoading}
                 onOpenVersionHistory={() => setVersionHistoryOpen(true)}
+                externalRightPanelOpen={Boolean(rightPanelOpen || versionHistoryOpen)}
+                onWillOpenStickerPanel={() => {
+                  setVersionHistoryOpen(false);
+                  if (rightPanelOpen) {
+                    onCloseRightPanel?.();
+                  }
+                }}
                 onRelockNote={onRelockNote}
                 onSelectNote={(targetId, split) => {
                   if (split && onOpenNoteSplit) {
@@ -16886,6 +18665,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   }
                 }}
                 onOpenWebTab={(url, title) => onOpenWebTab?.(url, title)}
+                rootDirHandle={rootDirHandle}
                 assetBlobUrlMap={assetBlobUrlMap.current}
                 resolveAssetDataUrl={resolveAssetDataUrl}
                 onViewerStateChange={setCanvasViewerState}
@@ -16991,6 +18771,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             <ContextMenu>
               <ContextMenuTrigger asChild onContextMenuCapture={handleEditorContextMenu}>
                 <div
+                  ref={editorPageContainerRef}
                   onPasteCapture={(e) => {
                     if (e.defaultPrevented) return;
                     const target = e.target as HTMLElement | null;
@@ -17027,7 +18808,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       }
                     }
                   }}
-                  className={`flex w-full min-w-0 flex-col ${
+                  className={`relative flex w-full min-w-0 flex-col ${
                   settings.editorWidth === "compact" ? "max-w-2xl" : settings.editorWidth === "full" ? "max-w-none" : "max-w-4xl"
                 } px-4 pt-5 pb-0 sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:px-10 lg:pt-9 mx-auto min-h-full ${
                   settings.showCodeLineNumbers ? "show-code-line-numbers" : ""
@@ -17044,10 +18825,27 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                       ))}
                     </div>
                   )}
-                  {editor && !isStrictReadingMode && <TableInteractiveOverlay editor={editor} />}
-                  <EditorContent
+                  <div ref={editorContentAnchorRef} className="relative flex w-full min-w-0 flex-1 flex-col">
+                    {isMarkdownNote(note) && (
+                      <EditorStickerLayer
+                        stickers={pageStickers}
+                        selectedStickerId={selectedPageStickerId}
+                        onSelectSticker={setSelectedPageStickerId}
+                        onChangeStickers={commitPageStickersChange}
+                        readOnly={isStrictReadingMode}
+                        containerRef={editorContentAnchorRef}
+                        assetBlobUrlMap={assetBlobUrlMap}
+                      />
+                    )}
+                    {editor && !isStrictReadingMode && <TableInteractiveOverlay editor={editor} />}
+                    <EditorContent
                     editor={editor}
-                    className={`w-full min-w-0 max-w-full ${isStrictReadingMode ? "cursor-default" : "cursor-text"}`}
+                    data-plain-text-editor={isTxtFile(note) ? "true" : undefined}
+                    className={`w-full min-w-0 max-w-full ${isStrictReadingMode ? "cursor-default" : "cursor-text"} ${
+                      isTxtFile(note) && settings.plainTextLineNumbers ? "plain-text-line-numbers" : ""
+                    } ${
+                      isTxtFile(note) && settings.plainTextMonospace ? "plain-text-monospace" : ""
+                    }`}
                     onClickCapture={(e) => {
                       const target = (e.target as HTMLElement).closest("a");
                       if (!target) return;
@@ -17129,6 +18927,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         : "min-h-[40vh] sm:min-h-[50vh] w-full shrink-0 cursor-text"
                     }
                   />
+                  </div>
                 </div>
               </ContextMenuTrigger>
 
@@ -17140,7 +18939,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   <>
                     <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground flex items-center justify-between border-b border-border/40 mb-1 gap-2">
                       <span>{t("settings.spellCheckSetting")}</span>
-                      <span className="text-[10px] text-muted-foreground/60 italic font-mono truncate max-w-[9rem]">({contextSpellData.word})</span>
+                      <span className="text-[10px] text-muted-foreground/60 italic truncate max-w-[9rem]">({contextSpellData.word})</span>
                     </div>
                     {contextSpellData.suggestions.length > 0 ? (
                       contextSpellData.suggestions.map((suggestion) => (
@@ -17186,8 +18985,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 )}
 
                 <ContextMenuItem
-                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).undo().run()}
-                  disabled={!editor?.can().undo()}
+                  onClick={handleUnifiedEditorUndo}
+                  disabled={!canUnifiedEditorUndo}
                   className="gap-2.5"
                 >
                   <Undo2 className="h-4 w-4" />
@@ -17196,8 +18995,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </ContextMenuItem>
 
                 <ContextMenuItem
-                  onClick={() => editor?.chain().focus(undefined, { scrollIntoView: false }).redo().run()}
-                  disabled={!editor?.can().redo()}
+                  onClick={handleUnifiedEditorRedo}
+                  disabled={!canUnifiedEditorRedo}
                   className="gap-2.5"
                 >
                   <Redo2 className="h-4 w-4" />
@@ -18149,19 +19948,119 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 <div className="flex items-center gap-2.5 shrink-0">
                   {!htmlPreviewOpen && (
                     <>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors">
-                            {t("editor.lineCol", { line: editorStats.line, col: editorStats.col })}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">
-                          {t("editor.cursorPosition", { line: editorStats.line, col: editorStats.col })}
-                        </TooltipContent>
-                      </Tooltip>
+                      {isRichTextNote(note) ? (
+                        <Popover
+                          open={isGoToLineOpen}
+                          onOpenChange={(open) => {
+                            setIsGoToLineOpen(open);
+                            if (open) {
+                              setGoToLineInput(String(editorStats.line || 1));
+                              setTimeout(() => {
+                                goToLineInputRef.current?.focus();
+                                goToLineInputRef.current?.select();
+                              }, 50);
+                            }
+                          }}
+                        >
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-testid="editor-status-line-col"
+                                  className="font-normal text-muted-foreground cursor-pointer hover:text-foreground transition-colors rounded px-1 py-0.5 hover:bg-muted/60"
+                                >
+                                  {t("editor.lineCol", { line: editorStats.line, col: editorStats.col })}
+                                </button>
+                              </PopoverTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">
+                              {t("editor.goToLineTooltip", { line: editorStats.line, col: editorStats.col })}
+                            </TooltipContent>
+                          </Tooltip>
+                          <PopoverContent
+                            side="top"
+                            align="start"
+                            sideOffset={8}
+                            className="w-56 p-2.5 rounded-2xl shadow-xl border border-border/80 bg-popover/95 backdrop-blur-md"
+                          >
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                handleGoToLineSubmit(goToLineInput);
+                              }}
+                              className="flex flex-col gap-2"
+                            >
+                              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                <span className="font-medium text-foreground">{t("editor.goToLineTitle")}</span>
+                                <span>1 - {editorStats.lineCount.toLocaleString()}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  ref={goToLineInputRef}
+                                  data-testid="editor-goto-line-input"
+                                  type="number"
+                                  min={1}
+                                  max={editorStats.lineCount}
+                                  value={goToLineInput}
+                                  onChange={(e) => setGoToLineInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                      e.preventDefault();
+                                      setIsGoToLineOpen(false);
+                                    }
+                                  }}
+                                  placeholder={t("editor.goToLinePlaceholder")}
+                                  className="w-full rounded-xl border border-border bg-background px-2.5 py-1 text-xs text-foreground outline-none focus:border-primary"
+                                />
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  data-testid="editor-goto-line-submit"
+                                  className="h-7 px-2.5 rounded-lg text-xs shrink-0"
+                                >
+                                  {t("editor.goToLineAction")}
+                                </Button>
+                              </div>
+                            </form>
+                          </PopoverContent>
+                        </Popover>
+                      ) : (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors">
+                              {t("editor.lineCol", { line: editorStats.line, col: editorStats.col })}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {t("editor.cursorPosition", { line: editorStats.line, col: editorStats.col })}
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
 
                       {settings.showWordCount !== false && (
                         <>
+                          {isTxtFile(note) && (
+                            <>
+                              <div className="h-3 w-[1px] bg-border/60" />
+
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span
+                                    data-testid="editor-line-count"
+                                    className="cursor-default hover:text-foreground transition-colors"
+                                  >
+                                    {editorStats.lineCount === 1
+                                      ? t("editor.lineCountSingle", { count: 1 })
+                                      : t("editor.linesCount", { count: editorStats.lineCount.toLocaleString() })}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {t("editor.totalLines")}
+                                </TooltipContent>
+                              </Tooltip>
+                            </>
+                          )}
                           {!(note?.contentFormat === "html" || note?.contentFormat === "css" || isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCodeFile(note)) && (
                             <>
                               <div className="h-3 w-[1px] bg-border/60" />
@@ -18419,6 +20318,22 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               }}
             />
           )}
+
+          {/* Sticker Right Slide-In Panel (Markdown Editor) */}
+          {stickerPanelOpen && note && isMarkdownNote(note) && !isReadingMode && !isNoteCurrentlyLocked && (
+            <StickerSidePanel
+              isOpen={stickerPanelOpen}
+              onClose={() => {
+                setStickerPanelOpen(false);
+                pendingStickerCoordsRef.current = null;
+              }}
+              onSelect={(payload) => {
+                const coords = pendingStickerCoordsRef.current;
+                pendingStickerCoordsRef.current = null;
+                void handleInsertStickerInEditor(payload, coords);
+              }}
+            />
+          )}
         </AnimatePresence>
       </div>
 
@@ -18582,86 +20497,34 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
           {linkTab === "workspace" ? (
             <div className="space-y-3 py-1 min-w-0">
-              <div className="space-y-1.5 min-w-0">
-                <label className="block text-xs font-medium text-muted-foreground">
-                  {t("editor.searchNotes")}
-                </label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <input
-                    type="text"
-                    value={workspaceSearchQuery}
-                    onChange={(e) => setWorkspaceSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleApplyLink();
-                      }
-                    }}
-                    placeholder={t("editor.searchNotes")}
-                    className="w-full rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-sm text-foreground outline-none focus:border-primary transition-colors"
-                  />
-                </div>
-              </div>
+              <WorkspacePickerSearchBox
+                value={workspaceSearchQuery}
+                onChange={setWorkspaceSearchQuery}
+                placeholder={t("editor.searchNotes")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleApplyLink();
+                  }
+                }}
+              />
 
-              {/* Note List Selector */}
-              <div className={`max-h-44 overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-1.5 min-w-0 ${filteredWorkspaceNotes.length > 0 ? "space-y-1" : "min-h-[120px] flex flex-col"}`}>
-                {filteredWorkspaceNotes.length > 0 ? (
-                  filteredWorkspaceNotes.map((n) => {
-                    const isSelected = selectedWorkspaceNote?.id === n.id;
+              {/* Luno AI-style Workspace Folder Tree Selector */}
+              <div className="max-h-52 overflow-y-auto pr-1 py-1 min-w-0">
+                <WorkspaceFolderTree
+                  notes={linkableWorkspaceNotes}
+                  searchQuery={workspaceSearchQuery}
+                  selectedNoteId={selectedWorkspaceNote?.id}
+                  actionType="select"
+                  emptyTitle={t("editor.noNotesFound")}
+                  onSelectNote={(n) => {
                     const title = (n.fileName || n.title || "Untitled").replace(/\.[^/.]+$/, "");
-                    return (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedWorkspaceNote(n);
-                          if (!linkDisplayText) {
-                            setLinkDisplayText(title);
-                          }
-                        }}
-                        className={`w-full flex items-center justify-between p-2 rounded-lg text-left transition-colors cursor-pointer min-w-0 ${
-                          isSelected
-                            ? "bg-primary/10 text-primary font-semibold border border-primary/30"
-                            : "hover:bg-muted/80 text-foreground"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
-                          {settings?.showFileIcons !== false && (() => {
-                            const relPath = n.fileName ? (n.folderPath ? `${n.folderPath}/${n.fileName}` : n.fileName) : "";
-                            const customIcon = n.icon || (relPath && settings?.fileIcons?.[relPath]?.icon);
-                            const customColor = n.iconColor || (relPath && settings?.fileIcons?.[relPath]?.color);
-                            const cls = "h-3.5 w-3.5 shrink-0";
-                            if (customIcon) {
-                              const custom = renderCustomIcon(customIcon, cls, { color: customColor });
-                              if (custom) return <span className="inline-flex items-center justify-center shrink-0">{custom}</span>;
-                            }
-                            if (n.isLocked) {
-                              const LockIcon = getToolbarIcon("lock", settings?.iconPack);
-                              return <LockIcon className={`${cls} opacity-70`} />;
-                            }
-                            const defaultKey = getNoteDefaultIconKey(n);
-                            const IconComp = getToolbarIcon(defaultKey, settings?.iconPack);
-                            return <IconComp className={`${cls} opacity-70`} />;
-                          })()}
-                          <span className="text-xs truncate min-w-0">{getNoteDisplayName(n, settings?.showFileExtensions === true)}</span>
-                          {n.folderPath && (
-                            <span className="text-[10px] text-muted-foreground/70 truncate shrink-0">
-                              ({n.folderPath})
-                            </span>
-                          )}
-                        </div>
-                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <EmptyState
-                    variant="compact"
-                    icon={<FileText />}
-                    title={t("editor.noNotesFound")}
-                  />
-                )}
+                    setSelectedWorkspaceNote(n);
+                    if (!linkDisplayText) {
+                      setLinkDisplayText(title);
+                    }
+                  }}
+                />
               </div>
 
               {/* Optional Display Text */}
@@ -18871,39 +20734,39 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           <div className="my-2 max-h-[60vh] overflow-y-auto space-y-2.5 pr-1 no-scrollbar text-sm">
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutTabDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutTab")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutTab")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutBoldDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutBold")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutBold")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutItalicDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutItalic")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutItalic")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutStrikeDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutStrike")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutStrike")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutSuperscriptDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSuperscript")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSuperscript")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutSubscriptDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSubscript")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSubscript")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutToggleDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutToggle")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutToggle")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutFixLangDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutFixLang")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutFixLang")}</kbd>
             </div>
             <div className="flex items-center justify-between py-1.5 border-b border-border/50">
               <span className="text-muted-foreground">{t("editor.shortcutSaveDesc")}</span>
-              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-mono font-semibold">{t("editor.shortcutSave")}</kbd>
+              <kbd className="px-2 py-1 rounded bg-muted border border-border text-xs font-sans font-semibold">{t("editor.shortcutSave")}</kbd>
             </div>
           </div>
 
@@ -19022,139 +20885,28 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         </div>
       )}
 
-      {/* Share Dialog 1: Ask user if they want to sync workspace to Google Drive for sharing */}
-      <AlertDialog open={shareSyncDialogOpen} onOpenChange={setShareSyncDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <GoogleDriveIcon className="h-5 w-5 shrink-0" />
-              <span>{t("shareDialog.syncRequiredTitle")}</span>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("shareDialog.syncRequiredDesc")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              disabled={isSharingLoading}
-              onClick={() => setShareSyncDialogOpen(false)}
-            >
-              {t("common.cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isSharingLoading}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleConfirmSyncAndShare();
-              }}
-              className="gap-1.5"
-            >
-              {isSharingLoading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{t("shareDialog.syncing")}</span>
-                </>
-              ) : (
-                <>
-                  <GoogleDriveIcon className="h-3.5 w-3.5" />
-                  <span>{t("shareDialog.syncAndShareBtn")}</span>
-                </>
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Share Dialog 2: Share link generated successfully */}
-      <Dialog open={shareSuccessDialogOpen} onOpenChange={setShareSuccessDialogOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <GoogleDriveIcon className="h-5 w-5 shrink-0" />
-              <span>{t("shareDialog.shareLinkTitle")}</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground pt-1 leading-relaxed">
-              {t("shareDialog.shareLinkDesc")}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex items-center gap-2 pt-2">
-            <Input
-              readOnly
-              value={shareLink}
-              className="font-mono text-xs select-all rounded-xl"
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={!shareLink}
-              onClick={() => void handleCopyShareLink(shareLink, { showToast: true, notifyFailure: true })}
-              className="rounded-xl shrink-0 gap-1.5 text-xs cursor-pointer"
-            >
-              {copiedShareLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-primary-foreground stroke-[2.5]" />
-                  <span>{t("common.copied")}</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>{t("shareDialog.copyLink")}</span>
-                </>
-              )}
-            </Button>
-          </div>
-
-          <DialogFooter className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShareSuccessDialogOpen(false)}
-              className="rounded-xl text-xs cursor-pointer"
-            >
-              {t("common.close")}
-            </Button>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isRevokingShare}
-                onClick={handleRevokeShare}
-                className="rounded-xl text-xs cursor-pointer gap-1.5"
-              >
-                {isRevokingShare ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>{t("shareDialog.revoking")}</span>
-                  </>
-                ) : (
-                  <>
-                    <GlobeOff className="h-3.5 w-3.5" />
-                    <span>{t("shareDialog.revokeShare")}</span>
-                  </>
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  if (onOpenWebTab) {
-                    onOpenWebTab(shareLink, "Google Drive");
-                  } else {
-                    window.open(shareLink, "_blank", "noopener,noreferrer");
-                  }
-                }}
-                className="rounded-xl text-xs gap-1.5 cursor-pointer"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{t("shareDialog.openDrive")}</span>
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Share Dialogs (reusable DriveShareDialog) */}
+      <DriveShareDialog
+        targetKind="file"
+        syncDialogOpen={shareSyncDialogOpen}
+        onSyncDialogOpenChange={setShareSyncDialogOpen}
+        successDialogOpen={shareSuccessDialogOpen}
+        onSuccessDialogOpenChange={setShareSuccessDialogOpen}
+        shareLink={shareLink}
+        copiedShareLink={copiedShareLink}
+        isSharingLoading={isSharingLoading}
+        isRevokingShare={isRevokingShare}
+        onConfirmSyncAndShare={handleConfirmSyncAndShare}
+        onCopyShareLink={() => handleCopyShareLink(shareLink, { showToast: true, notifyFailure: true })}
+        onRevokeShare={handleRevokeShare}
+        onOpenDriveLink={() => {
+          if (onOpenWebTab) {
+            onOpenWebTab(shareLink, "Google Drive");
+          } else {
+            window.open(shareLink, "_blank", "noopener,noreferrer");
+          }
+        }}
+      />
 
       {/* QR Code Dialog */}
       <QrCodeDialog
@@ -19280,6 +21032,31 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Convert Plain Text to Markdown Confirmation Dialog */}
+      <AlertDialog open={convertToMdConfirmOpen} onOpenChange={setConvertToMdConfirmOpen}>
+        <AlertDialogContent className="sm:max-w-md rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("editor.convertToMarkdownTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("editor.convertToMarkdownDesc", {
+                fileName: buildConvertedMarkdownFileName(note?.fileName, note?.title),
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setConvertToMdConfirmOpen(false)}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="confirm-convert-to-markdown"
+              onClick={() => void handleConfirmConvertToMarkdown()}
+            >
+              {t("editor.convertToMarkdownAction")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete Font Confirmation Dialog */}
       <AlertDialog open={Boolean(fontToDelete)} onOpenChange={(open) => !open && setFontToDelete(null)}>

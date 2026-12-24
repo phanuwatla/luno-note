@@ -397,8 +397,20 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
         alt?.toLowerCase().startsWith("qr code") ||
         (typeof relSrc === "string" && relSrc.toLowerCase().includes("qrcode"));
 
+      const isSticker = img.getAttribute("data-sticker") === "true";
+
       let md: string;
-      if (isQr) {
+      if (isSticker) {
+        const stickerAttrs = [
+          `src="${relSrc}"`,
+          `alt="${escapeHtml(alt || "Sticker")}"`,
+          width ? `width="${width}"` : `width="96"`,
+          `data-sticker="true"`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        md = `<img ${stickerAttrs} />`;
+      } else if (isQr) {
         const qrAttrs = [
           `src="${relSrc}"`,
           alt && alt !== "QR Code" ? `alt="${escapeHtml(alt)}"` : `alt="QR Code"`,

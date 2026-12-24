@@ -558,7 +558,7 @@ export default function BrowserRightPanel({
                               aria-label={t("webViewer.copyUrl")}
                             >
                               {copiedUrl === bm.url ? (
-                                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                <Check className="h-3 w-3 text-primary" />
                               ) : (
                                 <Copy className="h-3 w-3" />
                               )}
@@ -742,7 +742,7 @@ export default function BrowserRightPanel({
                         <span>{t("webViewer.localPreview")}</span>
                       </span>
                     ) : isHttps ? (
-                      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <span className="flex items-center gap-1 text-primary">
                         <Lock className="h-3.5 w-3.5" />
                         <span>{t("webViewer.secure")}</span>
                       </span>
@@ -777,7 +777,7 @@ export default function BrowserRightPanel({
                           aria-label={t("webViewer.copyUrl")}
                         >
                           {copiedUrl === currentUrl ? (
-                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                            <Check className="h-3 w-3 text-primary" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -804,7 +804,7 @@ export default function BrowserRightPanel({
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
               >
                 {copiedMd ? (
-                  <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <Check className="h-4 w-4 text-primary shrink-0" />
                 ) : (
                   <Copy className="h-4 w-4 text-muted-foreground shrink-0" />
                 )}
@@ -1009,7 +1009,7 @@ function HistoryRow({ item, copiedUrl, onNavigate, onCopy, onDelete }: HistoryRo
               aria-label={t("webViewer.copyUrl")}
             >
               {copiedUrl === item.url ? (
-                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="h-3 w-3 text-primary" />
               ) : (
                 <Copy className="h-3 w-3" />
               )}

@@ -1,8 +1,39 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, fireEvent, act } from "@testing-library/react";
 import React, { createRef } from "react";
 import HtmlCodeEditor, { HtmlCodeEditorHandle } from "./HtmlCodeEditor";
 import { getNoteScrollPosition, setNoteScrollPosition } from "@/components/Editor";
+
+beforeAll(() => {
+  if (typeof globalThis.DOMRect === "undefined" || typeof globalThis.DOMRect.fromRect !== "function") {
+    globalThis.DOMRect = class DOMRectPolyfill {
+      x = 0;
+      y = 0;
+      width = 0;
+      height = 0;
+      top = 0;
+      right = 0;
+      bottom = 0;
+      left = 0;
+      constructor(x = 0, y = 0, width = 0, height = 0) {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+        this.top = y;
+        this.left = x;
+        this.right = x + width;
+        this.bottom = y + height;
+      }
+      static fromRect(rect?: { x?: number; y?: number; width?: number; height?: number }) {
+        return new DOMRectPolyfill(rect?.x ?? 0, rect?.y ?? 0, rect?.width ?? 0, rect?.height ?? 0);
+      }
+      toJSON() {
+        return JSON.stringify(this);
+      }
+    } as unknown as typeof DOMRect;
+  }
+});
 
 describe("HtmlCodeEditor with CodeMirror", () => {
   it("renders CSS code in CodeMirror", () => {
@@ -330,5 +361,30 @@ describe("HtmlCodeEditor with CodeMirror", () => {
       const notFoundRes = ref.current?.setSearchQuery("nonExistentToken");
       expect(notFoundRes).toEqual({ total: 0, current: -1 });
     });
+  });
+
+  it("opens a right-click context menu on the code editor with essential actions only and supports Select All", () => {
+    const { container, getByText, queryByText } = render(
+      <HtmlCodeEditor
+        value={"const greeting = 'hello';"}
+        onChange={() => {}}
+        language="javascript"
+      />
+    );
+
+    const codeEditor = container.querySelector('[data-testid="code-editor"]') as HTMLElement;
+    expect(codeEditor).toBeInTheDocument();
+
+    fireEvent.contextMenu(codeEditor, { clientX: 120, clientY: 120 });
+
+    expect(queryByText(/^(Undo|เลิกทำ)$/)).not.toBeInTheDocument();
+    expect(queryByText(/^(Redo|ทำซ้ำ)$/)).not.toBeInTheDocument();
+    expect(queryByText(/^(Delete|ลบ)$/)).not.toBeInTheDocument();
+    expect(getByText(/^(Cut|ตัด)$/).closest('[role="menuitem"]')).toBeInTheDocument();
+    expect(getByText(/^(Copy|คัดลอก)$/).closest('[role="menuitem"]')).toBeInTheDocument();
+    expect(getByText(/^(Paste|วาง)$/).closest('[role="menuitem"]')).toBeInTheDocument();
+    const selectAllItem = getByText(/^(Select All|เลือกทั้งหมด)$/).closest('[role="menuitem"]') as HTMLElement;
+    expect(selectAllItem).toBeInTheDocument();
+    fireEvent.click(selectAllItem);
   });
 });

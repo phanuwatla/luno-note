@@ -1,13 +1,17 @@
 import {
+  type AiActionContentFormat,
   type AiActionType,
   type AiChatRuntimeContext,
+  type CitedNoteRef,
   type GeminiActionResult,
   type GeminiChatMessage,
+  type ReferenceImageInput,
   isGeminiFallbackEligibleError,
   runGeminiAction,
   runGeminiChatHistory,
   runGeminiTitleGeneration,
 } from "@/lib/geminiApi";
+export type { AiActionContentFormat, CitedNoteRef, ReferenceImageInput };
 import {
   DEFAULT_OLLAMA_BASE_URL,
   fetchOllamaModels,
@@ -120,7 +124,8 @@ export async function executeAiAction(
   config: AiProviderConfig,
   action: AiActionType,
   text: string,
-  lang: AppLanguage = "th"
+  lang: AppLanguage = "th",
+  contentFormat: AiActionContentFormat = "markdown"
 ): Promise<GeminiActionResult> {
   if (config.aiProvider === "ollama") {
     return runOllamaAction(
@@ -128,7 +133,8 @@ export async function executeAiAction(
       action,
       text,
       lang,
-      config.ollamaModel || "auto"
+      config.ollamaModel || "auto",
+      contentFormat
     );
   }
   try {
@@ -137,11 +143,12 @@ export async function executeAiAction(
       action,
       text,
       lang,
-      config.aiModel || "auto"
+      config.aiModel || "auto",
+      contentFormat
     );
   } catch (geminiErr) {
     return runWithOllamaFallback(config, geminiErr, undefined, (baseUrl, targetModel) =>
-      runOllamaAction(baseUrl, action, text, lang, targetModel)
+      runOllamaAction(baseUrl, action, text, lang, targetModel, contentFormat)
     );
   }
 }
@@ -183,7 +190,9 @@ export async function executeAiChatHistory(
       lang,
       config.aiModel || "auto",
       streamOptions?.signal,
-      runtimeContext
+      runtimeContext,
+      streamOptions?.onToken,
+      streamOptions?.onStatus
     );
     if (streamOptions?.signal?.aborted) {
       const abortErr = new Error("ABORTED");
@@ -192,8 +201,9 @@ export async function executeAiChatHistory(
     }
     return res;
   } catch (geminiErr) {
-    return runWithOllamaFallback(config, geminiErr, streamOptions?.signal, (baseUrl, targetModel) =>
-      runOllamaChatHistory(
+    return runWithOllamaFallback(config, geminiErr, streamOptions?.signal, (baseUrl, targetModel) => {
+      streamOptions?.onStatus?.({ stage: "fallback_ollama" });
+      return runOllamaChatHistory(
         baseUrl,
         history,
         newPrompt,
@@ -203,8 +213,8 @@ export async function executeAiChatHistory(
         targetModel,
         streamOptions,
         runtimeContext
-      )
-    );
+      );
+    });
   }
 }
 

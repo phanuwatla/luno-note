@@ -1,8 +1,14 @@
 import type { Editor as TiptapEditor } from "@tiptap/react";
 import type { Editor as CoreEditor } from "@tiptap/core";
 import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
-import { Selection, TextSelection } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addRowAfter } from "@tiptap/pm/tables";
+import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import {
+  CellSelection,
+  TableMap,
+  addColumnAfter,
+  addRowAfter,
+  columnResizingPluginKey,
+} from "@tiptap/pm/tables";
 import { collapseBlockInTransaction, livePreviewPluginKey } from "./extensions/livePreview";
 
 export type TableAlignment = "left" | "center" | "right";
@@ -1050,4 +1056,145 @@ export function tryConvertGfmTableOnEnter(editor: AnyTiptapEditor | null | undef
   view.dispatch(tr.scrollIntoView());
   view.focus();
   return true;
+}
+
+const tableResizeInitPluginKey = new PluginKey("lunoTableColumnResizeInit");
+
+/**
+ * ProseMirror plugin that runs immediately before `prosemirror-tables`'s `columnResizing` mousedown handler.
+ * When the user begins dragging any column border on a table whose sibling columns do not yet have explicit
+ * `colwidth` values, it snapshots each column's current rendered pixel width into `colwidth` (without creating
+ * a separate undo step). This ensures `fixedWidth === true` immediately on the very first drag, so dragging
+ * ANY individual column (including the first or last column) resizes smoothly pixel-for-pixel while sibling
+ * columns hold steady.
+ */
+export function createTableColumnResizeInitializerPlugin(cellMinWidth = 48): Plugin {
+  return new Plugin({
+    key: tableResizeInitPluginKey,
+    props: {
+      handleDOMEvents: {
+        mousedown(view) {
+          if (!view.editable) return false;
+          const resizeState = columnResizingPluginKey.getState(view.state) as
+            | { activeHandle: number; dragging: unknown }
+            | undefined;
+          if (!resizeState || resizeState.activeHandle < 0 || resizeState.dragging) {
+            return false;
+          }
+
+          try {
+            const $cell = view.state.doc.resolve(resizeState.activeHandle);
+            const tableNode = $cell.node(-1);
+            if (!tableNode || tableNode.type.name !== "table") return false;
+
+            const tableStart = $cell.start(-1);
+            const map = TableMap.get(tableNode);
+            if (map.width <= 0 || map.height <= 0) return false;
+
+            // Check whether every logical column already has an explicit positive colwidth
+            let needsSnapshot = false;
+            const visitedCheck = new Set<number>();
+            for (let i = 0; i < map.map.length; i++) {
+              const relPos = map.map[i];
+              if (visitedCheck.has(relPos)) continue;
+              visitedCheck.add(relPos);
+              const cell = tableNode.nodeAt(relPos);
+              const colspan = Number(cell?.attrs?.colspan) || 1;
+              const cw = cell?.attrs?.colwidth as number[] | null | undefined;
+              if (!Array.isArray(cw) || cw.length !== colspan || cw.some((w) => !w || w <= 0)) {
+                needsSnapshot = true;
+                break;
+              }
+            }
+            if (!needsSnapshot) return false;
+
+            // Measure current rendered pixel width for each logical column from the live DOM table
+            const measuredColWidths: number[] = new Array(map.width).fill(0);
+            for (let col = 0; col < map.width; col++) {
+              // Prefer a single-colspan cell in this column for the cleanest measurement
+              for (let row = 0; row < map.height; row++) {
+                const relPos = map.map[row * map.width + col];
+                const cellNode = tableNode.nodeAt(relPos);
+                if (!cellNode) continue;
+                const colspan = Number(cellNode.attrs?.colspan) || 1;
+                if (colspan === 1) {
+                  const domNode = view.nodeDOM(tableStart + relPos);
+                  if (domNode instanceof HTMLElement) {
+                    const rectWidth = domNode.getBoundingClientRect().width || domNode.offsetWidth;
+                    if (rectWidth > 0) {
+                      measuredColWidths[col] = Math.max(cellMinWidth, Math.round(rectWidth));
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+
+            // Fallback for any column that only appears in merged cells: divide the merged cell's width
+            for (let col = 0; col < map.width; col++) {
+              if (measuredColWidths[col] > 0) continue;
+              for (let row = 0; row < map.height; row++) {
+                const relPos = map.map[row * map.width + col];
+                const cellNode = tableNode.nodeAt(relPos);
+                if (!cellNode) continue;
+                const colspan = Math.max(1, Number(cellNode.attrs?.colspan) || 1);
+                const domNode = view.nodeDOM(tableStart + relPos);
+                if (domNode instanceof HTMLElement) {
+                  const rectWidth = domNode.getBoundingClientRect().width || domNode.offsetWidth;
+                  if (rectWidth > 0) {
+                    measuredColWidths[col] = Math.max(cellMinWidth, Math.round(rectWidth / colspan));
+                    break;
+                  }
+                }
+              }
+              if (measuredColWidths[col] <= 0) {
+                measuredColWidths[col] = Math.max(cellMinWidth, 120);
+              }
+            }
+
+            // Write measured colwidths onto every cell in the table without disrupting activeHandle
+            const tr = view.state.tr.setMeta("addToHistory", false).setMeta("skipCursorScroll", true);
+            const visitedWrite = new Set<number>();
+            for (let row = 0; row < map.height; row++) {
+              for (let col = 0; col < map.width; col++) {
+                const relPos = map.map[row * map.width + col];
+                if (visitedWrite.has(relPos)) continue;
+                visitedWrite.add(relPos);
+                const cellNode = tableNode.nodeAt(relPos);
+                if (!cellNode) continue;
+                const colspan = Math.max(1, Number(cellNode.attrs?.colspan) || 1);
+                const existing = Array.isArray(cellNode.attrs?.colwidth)
+                  ? (cellNode.attrs.colwidth as number[])
+                  : [];
+                const nextColWidth: number[] = [];
+                for (let j = 0; j < colspan; j++) {
+                  const prevVal = existing[j];
+                  nextColWidth.push(
+                    prevVal && prevVal > 0 ? prevVal : measuredColWidths[col + j] ?? Math.max(cellMinWidth, 120)
+                  );
+                }
+                const unchanged =
+                  existing.length === nextColWidth.length &&
+                  existing.every((val, idx) => val === nextColWidth[idx]);
+                if (!unchanged) {
+                  tr.setNodeMarkup(tableStart + relPos, undefined, {
+                    ...cellNode.attrs,
+                    colwidth: nextColWidth,
+                  });
+                }
+              }
+            }
+
+            if (tr.docChanged) {
+              view.dispatch(tr);
+            }
+          } catch {
+            // Let default prosemirror-tables columnResizing proceed cleanly
+          }
+          // Always return false so prosemirror-tables's handleMouseDown begins dragging on the same click
+          return false;
+        },
+      },
+    },
+  });
 }

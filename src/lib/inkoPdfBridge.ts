@@ -2,6 +2,7 @@
 // Inko PDF SDK Bridge & Luno Note Design System Synchronizer
 // ============================================================================
 import { MAX_LOCAL_PDF_SIDECAR_CHARS, safeSetLocalStorageItem } from "./storageUtils";
+import { attachTextContextMenuToIframe } from "./textContextMenuUtils";
 
 export type InkoShapeTool =
   | 'rectangle'
@@ -1675,8 +1676,12 @@ export function mountInkoViewer(
     }
   }
 
+  let detachIframeContextMenu: (() => void) | null = null;
+
   const handleIframeLoad = () => {
     syncIframeRootAppearance(options.theme?.cssVars);
+    detachIframeContextMenu?.();
+    detachIframeContextMenu = attachTextContextMenuToIframe(iframe);
   };
 
   window.addEventListener('message', handleMessage);
@@ -1805,6 +1810,8 @@ export function mountInkoViewer(
       rejectAllPending('PDF viewer destroyed');
       window.removeEventListener('message', handleMessage);
       iframe.removeEventListener('load', handleIframeLoad);
+      detachIframeContextMenu?.();
+      detachIframeContextMenu = null;
       if (iframe.parentNode) {
         iframe.parentNode.removeChild(iframe);
       }

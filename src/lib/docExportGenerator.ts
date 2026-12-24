@@ -516,6 +516,14 @@ export function generateDocHtml(options: GenerateDocHtmlOptions): string {
       page-break-inside: avoid;
     }
 
+    img[data-sticker="true"] {
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      margin: 3pt 0;
+    }
+
     /* Horizontal Rules */
     hr {
       border: 0;

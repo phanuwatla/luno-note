@@ -4,7 +4,26 @@ import CodeMirror, { ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { EditorView, keymap, MatchDecorator, Decoration, ViewPlugin, WidgetType, scrollPastEnd } from "@codemirror/view";
 import { EditorState, Extension, Prec } from "@codemirror/state";
 import { search, SearchQuery, setSearchQuery, SearchCursor } from "@codemirror/search";
-import { indentWithTab } from "@codemirror/commands";
+import { indentWithTab, selectAll } from "@codemirror/commands";
+import {
+  ClipboardPaste,
+  Copy,
+  FileText,
+  Languages,
+  Scissors,
+  Wrench,
+} from "lucide-react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { useAppSettingsSafe } from "@/hooks/useAppSettings";
+import { copyToClipboard, readTextFromClipboard } from "@/lib/clipboardUtils";
+import { formatShortcutCompact, getEffectiveShortcut } from "@/lib/shortcuts";
 import { HighlightStyle, syntaxHighlighting, foldGutter, indentUnit } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import { html } from "@codemirror/lang-html";
@@ -917,72 +936,250 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
     return () => window.removeEventListener(FIX_LANGUAGE_EVENT, onSystemFixLanguage);
   }, []);
 
+  const appSettings = useAppSettingsSafe();
+  const activeLanguage = appSettings?.settings?.language || getActiveAppLanguage();
+  const customShortcuts = appSettings?.settings?.customShortcuts;
+  const tLabel = useCallback(
+    (key: string) => translate(activeLanguage, key),
+    [activeLanguage],
+  );
+  const fixLanguageShortcut = useMemo(
+    () => formatShortcutCompact(getEffectiveShortcut("fixLanguage", customShortcuts)),
+    [customShortcuts],
+  );
+
+  const [codeContextState, setCodeContextState] = useState({
+    hasSelection: false,
+    hasContent: false,
+  });
+
+  const handleCodeContextMenuCapture = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) {
+      setCodeContextState({
+        hasSelection: false,
+        hasContent: false,
+      });
+      return;
+    }
+    setCodeContextState({
+      hasSelection: !view.state.selection.main.empty,
+      hasContent: view.state.doc.length > 0,
+    });
+  }, []);
+
+  const handleCodeCopy = useCallback(async () => {
+    const view = viewRef.current;
+    if (!view) return;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty) return;
+    const text = view.state.sliceDoc(from, to);
+    await copyToClipboard(text);
+    view.focus();
+  }, []);
+
+  const handleCodeCut = useCallback(async () => {
+    const view = viewRef.current;
+    if (!view) return;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty) return;
+    const text = view.state.sliceDoc(from, to);
+    await copyToClipboard(text);
+    view.dispatch({
+      changes: { from, to, insert: "" },
+      selection: { anchor: from },
+    });
+    view.focus();
+  }, []);
+
+  const handleCodePaste = useCallback(async () => {
+    const view = viewRef.current;
+    if (!view) return;
+    const text = await readTextFromClipboard();
+    if (!text) return;
+    const { from, to } = view.state.selection.main;
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+    });
+    view.focus();
+  }, []);
+
+  const handleCodeSelectAll = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    selectAll(view);
+    view.focus();
+  }, []);
+
+  const handleCodeTranslateSelection = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty) return;
+    const selectedText = view.state.sliceDoc(from, to).trim();
+    if (!selectedText) return;
+    window.dispatchEvent(
+      new CustomEvent("app:toggle-translator", {
+        detail: { initialText: selectedText, forceOpen: true },
+      }),
+    );
+  }, []);
+
+  const handleCodeFixLanguage = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty) {
+      showSelectTextToFixToast();
+      return;
+    }
+    const selectedText = view.state.sliceDoc(from, to);
+    if (!selectedText.trim()) {
+      showSelectTextToFixToast();
+      return;
+    }
+    const convertedText = swapKeyboardLayout(selectedText);
+    if (convertedText === selectedText) return;
+    view.dispatch({
+      changes: { from, to, insert: convertedText },
+      selection: { anchor: from, head: from + convertedText.length },
+    });
+    view.focus();
+    void applyKeyboardSwitchAfterFix(selectedText, convertedText);
+  }, []);
+
   return (
-    <div
-      className="relative flex h-full w-full overflow-hidden font-mono cursor-text bg-transparent"
-      style={{ fontSize }}
-      data-testid="code-editor"
-      data-html-editor="true"
-      data-language={language}
-    >
-      <CodeMirror
-        ref={cmRef}
-        value={value}
-        height="100%"
-        theme="none"
-        className="h-full w-full"
-        basicSetup={{
-          lineNumbers: true,
-          foldGutter: false, // Disabled in basicSetup so our custom SVG foldGutter is used instead
-          dropCursor: false,
-          allowMultipleSelections: false,
-          indentOnInput: true,
-          bracketMatching: true,
-          closeBrackets: true,
-          autocompletion: false,
-          rectangularSelection: false,
-          crosshairCursor: false,
-          highlightActiveLine: true,
-          highlightSelectionMatches: true,
-          closeBracketsKeymap: true,
-          searchKeymap: false,
-          foldKeymap: true,
-          completionKeymap: false,
-          lintKeymap: false,
-        }}
-        extensions={extensions}
-        onChange={handleCodeChange}
-        onBlur={handleBlur}
-        onCreateEditor={(view) => {
-          viewRef.current = view;
-          view.scrollDOM.addEventListener("scroll", () => handleScrollRef.current(), { passive: true });
-          if (noteId) {
-            restoreScrollPosition(noteId);
-          }
-        }}
-      />
-      {activeColorPicker &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={colorPopoverRef}
-            data-popover-content="true"
-            data-testid="cm-color-picker-popover"
-            style={{ top: activeColorPicker.top, left: activeColorPicker.left }}
-            className="fixed z-[60] w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 text-popover-foreground backdrop-blur-md"
-          >
-            <ColorPickerPanel
-              title={translate(getActiveAppLanguage(), "settings.customColorPicker")}
-              value={activeColorPicker.color}
-              fallbackColor="#26a295"
-              onChange={handleCodeColorCommit}
-              presets={ANNOTATION_STROKE_COLORS}
-              showPresetsLabel
-            />
-          </div>,
-          document.body
+    <ContextMenu>
+      <ContextMenuTrigger asChild onContextMenuCapture={handleCodeContextMenuCapture}>
+        <div
+          className="relative flex h-full w-full overflow-hidden font-mono cursor-text bg-transparent"
+          style={{ fontSize }}
+          data-testid="code-editor"
+          data-html-editor="true"
+          data-language={language}
+        >
+          <CodeMirror
+            ref={cmRef}
+            value={value}
+            height="100%"
+            theme="none"
+            className="h-full w-full"
+            basicSetup={{
+              lineNumbers: true,
+              foldGutter: false, // Disabled in basicSetup so our custom SVG foldGutter is used instead
+              dropCursor: false,
+              allowMultipleSelections: false,
+              indentOnInput: true,
+              bracketMatching: true,
+              closeBrackets: true,
+              autocompletion: false,
+              rectangularSelection: false,
+              crosshairCursor: false,
+              highlightActiveLine: true,
+              highlightSelectionMatches: true,
+              closeBracketsKeymap: true,
+              searchKeymap: false,
+              foldKeymap: true,
+              completionKeymap: false,
+              lintKeymap: false,
+            }}
+            extensions={extensions}
+            onChange={handleCodeChange}
+            onBlur={handleBlur}
+            onCreateEditor={(view) => {
+              viewRef.current = view;
+              view.scrollDOM.addEventListener("scroll", () => handleScrollRef.current(), { passive: true });
+              if (noteId) {
+                restoreScrollPosition(noteId);
+              }
+            }}
+          />
+          {activeColorPicker &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <div
+                ref={colorPopoverRef}
+                data-popover-content="true"
+                data-testid="cm-color-picker-popover"
+                style={{ top: activeColorPicker.top, left: activeColorPicker.left }}
+                className="fixed z-[60] w-64 p-3 rounded-xl shadow-xl border border-border/80 bg-popover/95 text-popover-foreground backdrop-blur-md"
+              >
+                <ColorPickerPanel
+                  title={translate(activeLanguage, "settings.customColorPicker")}
+                  value={activeColorPicker.color}
+                  fallbackColor="#26a295"
+                  onChange={handleCodeColorCommit}
+                  presets={ANNOTATION_STROKE_COLORS}
+                  showPresetsLabel
+                />
+              </div>,
+              document.body
+            )}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        className="min-w-[14rem] w-max max-w-[20rem] rounded-xl"
+      >
+        <ContextMenuItem
+          onClick={() => void handleCodeCut()}
+          disabled={!codeContextState.hasSelection}
+          className="gap-2.5"
+        >
+          <Scissors className="h-4 w-4" />
+          <span className="whitespace-nowrap">{tLabel("editor.cut")}</span>
+          <ContextMenuShortcut>Ctrl+X</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() => void handleCodeCopy()}
+          disabled={!codeContextState.hasSelection}
+          className="gap-2.5"
+        >
+          <Copy className="h-4 w-4" />
+          <span className="whitespace-nowrap">{tLabel("editor.copy")}</span>
+          <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() => void handleCodePaste()}
+          className="gap-2.5"
+        >
+          <ClipboardPaste className="h-4 w-4" />
+          <span className="whitespace-nowrap">{tLabel("editor.paste")}</span>
+          <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          onClick={handleCodeSelectAll}
+          disabled={!codeContextState.hasContent}
+          className="gap-2.5"
+        >
+          <FileText className="h-4 w-4" />
+          <span className="whitespace-nowrap">{tLabel("editor.selectAll")}</span>
+          <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
+        </ContextMenuItem>
+        {codeContextState.hasSelection && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onClick={handleCodeTranslateSelection}
+              className="gap-2.5"
+            >
+              <Languages className="h-4 w-4" />
+              <span className="whitespace-nowrap">{tLabel("editor.translateSelection")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={handleCodeFixLanguage}
+              className="gap-2.5"
+            >
+              <Wrench className="h-4 w-4" />
+              <span className="whitespace-nowrap">{tLabel("editor.fixLanguage")}</span>
+              <ContextMenuShortcut>{fixLanguageShortcut}</ContextMenuShortcut>
+            </ContextMenuItem>
+          </>
         )}
-    </div>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 });
 

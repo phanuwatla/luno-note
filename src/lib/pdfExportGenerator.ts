@@ -5,6 +5,9 @@ import { getTagColorClass } from "@/lib/tagColors";
 import { generateQrCodeDataUrl } from "./qrCode";
 import { sanitizeHtml } from "./sanitizeHtml";
 import { extractLunoAssetPath } from "./urlUtils";
+import { isKnownStickerCdnUrl } from "./stickerCatalog";
+import { resolveCachedStickerDataUrl } from "./stickerStore";
+import type { PageStickerItem } from "./pageStickers";
 
 export interface GeneratePdfHtmlOptions {
   title?: string;
@@ -21,6 +24,8 @@ export interface GeneratePdfHtmlOptions {
   customAccentColor?: string;
   customFontsCss?: string;
   lang?: string;
+  /** Optional free-placement page stickers (with resolved data: or https: image srcs) */
+  pageStickers?: PageStickerItem[];
 }
 
 export interface InlineImagesOptions {
@@ -87,6 +92,20 @@ export async function inlineImagesForPdf(
 
         const src = img.getAttribute("src");
         if (!src || src.startsWith("data:")) return;
+
+        // Offline-first sticker cache resolution (supports both CDN and offline-cached stickers)
+        const isSticker = img.getAttribute("data-sticker") === "true" || isKnownStickerCdnUrl(src);
+        if (isSticker && /^https:\/\//i.test(src)) {
+          try {
+            const stickerDataUrl = await resolveCachedStickerDataUrl(src);
+            if (stickerDataUrl && stickerDataUrl.startsWith("data:image/")) {
+              img.setAttribute("src", stickerDataUrl);
+              return;
+            }
+          } catch {
+            /* fall through */
+          }
+        }
 
         // Blob URL conversion to data URL
         if (src.startsWith("blob:")) {
@@ -345,6 +364,29 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
     tagsHeader = `<div class="note-tags-header">${badgesHtml}</div>`;
   }
 
+  const safePageStickers = (options.pageStickers || [])
+    .filter((st) => st && typeof st.src === "string" && /^(data:image\/|https?:\/\/)/i.test(st.src));
+
+  const pageStickersLayerHtml =
+    safePageStickers.length > 0
+      ? `<div class="pdf-sticker-layer">${safePageStickers
+          .slice()
+          .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+          .map((st) => {
+            const safeX = Math.max(-200, Math.min(300, Number(st.x) || 50));
+            const safeXPx =
+              typeof st.xPx === "number" && Number.isFinite(st.xPx)
+                ? Math.max(-2400, Math.min(4000, Math.round(st.xPx)))
+                : null;
+            const leftCss = safeXPx !== null ? `${safeXPx}px` : `${safeX}%`;
+            const safeY = Math.max(-400, Math.min(100000, Number(st.y) || 0));
+            const safeW = Math.max(24, Math.min(480, Number(st.width) || 96));
+            const safeRot = Math.max(-180, Math.min(180, Number(st.rotation) || 0));
+            return `<img src="${escapeHtml(st.src)}" alt="${escapeHtml(st.alt || "Sticker")}" data-sticker="true" class="pdf-free-sticker" style="left:${leftCss};top:${safeY}px;width:${safeW}px;transform:translate(-50%,0) rotate(${safeRot}deg);" />`;
+          })
+          .join("")}</div>`
+      : "";
+
   return `<!DOCTYPE html>
 <html lang="${lang}" data-editor-font="${escapeHtml(safeFontFamily)}">
 <head>
@@ -390,7 +432,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
       padding: 0;
       background: #ffffff;
       color: var(--foreground);
-      font-family: var(--editor-font-family);
+      font-family: "Twemoji Country Flags", var(--editor-font-family), "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji";
       font-size: var(--editor-font-size);
       line-height: var(--editor-line-height);
       text-rendering: optimizeLegibility;
@@ -402,7 +444,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
       width: 100%;
       max-width: 100%;
       margin: 0 auto;
-      font-family: var(--editor-font-family);
+      font-family: "Twemoji Country Flags", var(--editor-font-family), "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji";
     }
 
     /* Note Tags Header */
@@ -429,7 +471,7 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
 
     /* Headings */
     h1, h2, h3, h4, h5, h6 {
-      font-family: var(--editor-font-family);
+      font-family: "Twemoji Country Flags", var(--editor-font-family), "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji";
       font-weight: 600;
       line-height: 1.3;
       page-break-after: avoid;
@@ -782,6 +824,39 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
       display: inline-block;
     }
 
+    img[data-sticker="true"] {
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      margin: 0.35em 0;
+    }
+
+    .pdf-container {
+      position: relative;
+    }
+
+    .pdf-content-anchor {
+      position: relative;
+    }
+
+    .pdf-sticker-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 10;
+    }
+
+    img.pdf-free-sticker {
+      position: absolute !important;
+      margin: 0 !important;
+      height: auto !important;
+      max-width: none !important;
+      object-fit: contain !important;
+      transform-origin: center center;
+    }
+
     /* Horizontal Rules */
     hr {
       border: none;
@@ -975,8 +1050,11 @@ export function generatePdfHtml(options: GeneratePdfHtmlOptions): string {
 <body>
   <div class="pdf-container">
     ${tagsHeader}
-    ${titleHeader}
-    ${formattedBodyHtml}
+    <div class="pdf-content-anchor">
+      ${pageStickersLayerHtml}
+      ${titleHeader}
+      ${formattedBodyHtml}
+    </div>
   </div>
 </body>
 </html>`;

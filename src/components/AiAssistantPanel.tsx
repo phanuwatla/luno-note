@@ -12,7 +12,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { SparklesIcon } from "@/components/icons/SparklesIcon";
+import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import { WandSparklesIcon } from "@/components/icons/WandSparklesIcon";
 import { SpellCheckIcon } from "@/components/icons/SpellCheckIcon";
 import { BriefcaseBusinessIcon } from "@/components/icons/BriefcaseBusinessIcon";
@@ -22,8 +22,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { AiActionType } from "@/components/Editor";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { renderLunoAiMarkdown } from "@/lib/lunoAiMarkdown";
-import { formatModelName } from "@/lib/geminiApi";
+import { formatModelName, type AiActionContentFormat } from "@/lib/geminiApi";
 import { useMarkdownCodeCopyTooltip, MarkdownFloatingTooltip } from "@/components/shared/useMarkdownCodeCopyTooltip";
+import { AiModelIcon } from "@/components/shared/AiModelIcon";
 
 export interface AiDiffState {
   from: number;
@@ -32,6 +33,7 @@ export interface AiDiffState {
   proposedText: string;
   action: AiActionType;
   modelUsed?: string;
+  contentFormat?: AiActionContentFormat;
 }
 
 interface AiAssistantPanelProps {
@@ -95,6 +97,10 @@ export default function AiAssistantPanel({
   const actionKey = ACTION_LABELS[diffState.action];
   const actionLabel = actionKey ? t(`settings.${actionKey}` as any) : diffState.action;
   const ActionIcon = ACTION_ICONS[diffState.action] || WandSparklesIcon;
+  const isPlainText = diffState.contentFormat === "plain";
+  const plainTextFontStyle = settings.plainTextMonospace
+    ? undefined
+    : { fontFamily: "var(--editor-font-family, var(--app-font-family, inherit))" };
 
   return (
     <motion.aside
@@ -108,7 +114,7 @@ export default function AiAssistantPanel({
       {/* Header Bar */}
       <div className="flex h-10 items-center justify-between border-b border-border/50 px-3.5 shrink-0">
         <div className="flex items-center gap-2 text-[13px] font-bold text-foreground">
-          <SparklesIcon className="h-4 w-4 text-primary" />
+          <LunoAIIcon className="h-4 w-4 text-primary" />
           <span>{t("settings.aiAssistant")}</span>
         </div>
 
@@ -138,10 +144,14 @@ export default function AiAssistantPanel({
           <Tooltip>
             <TooltipTrigger asChild>
               <span
-                className="text-[10px] font-mono text-muted-foreground/80 bg-muted/60 px-1.5 py-0.5 rounded border border-border/50 select-none truncate max-w-[125px] whitespace-nowrap shrink cursor-default"
+                className="inline-flex items-center gap-1 text-[10px] text-muted-foreground/80 bg-muted/60 px-1.5 py-0.5 rounded border border-border/50 select-none max-w-[135px] whitespace-nowrap shrink cursor-default"
                 aria-label={formatModelName(diffState.modelUsed)}
               >
-                {formatModelName(diffState.modelUsed)}
+                <AiModelIcon
+                  modelId={diffState.modelUsed || "gemini"}
+                  className="h-3 w-3 shrink-0"
+                />
+                <span className="truncate">{formatModelName(diffState.modelUsed)}</span>
               </span>
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={4}>
@@ -156,19 +166,31 @@ export default function AiAssistantPanel({
             {t("common.originalText")}
           </div>
           <div className="rounded-lg bg-muted/60 p-2.5 text-foreground/80 border border-border/80 leading-relaxed max-h-48 overflow-y-auto">
-            <div
-              className="editor-markdown-content text-xs leading-relaxed text-foreground/75 line-through break-words"
-              onClick={handleContentClick}
-              onMouseOver={handleContentMouseOver}
-              onMouseOut={handleContentMouseOut}
-              dangerouslySetInnerHTML={{
-                __html: renderLunoAiMarkdown(diffState.originalText, {
-                  showCodeLineNumbers: settings.showCodeLineNumbers,
-                  accentHeadings: false,
-                  copyButtonText: t("lunoAi.copyCode"),
-                }),
-              }}
-            />
+            {isPlainText ? (
+              <div
+                data-ai-plain-text="original"
+                className={`whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/75 line-through ${
+                  settings.plainTextMonospace ? "font-mono" : ""
+                }`}
+                style={plainTextFontStyle}
+              >
+                {diffState.originalText}
+              </div>
+            ) : (
+              <div
+                className="editor-markdown-content text-xs leading-relaxed text-foreground/75 line-through break-words"
+                onClick={handleContentClick}
+                onMouseOver={handleContentMouseOver}
+                onMouseOut={handleContentMouseOut}
+                dangerouslySetInnerHTML={{
+                  __html: renderLunoAiMarkdown(diffState.originalText, {
+                    showCodeLineNumbers: settings.showCodeLineNumbers,
+                    accentHeadings: false,
+                    copyButtonText: t("lunoAi.copyCode"),
+                  }),
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -178,20 +200,32 @@ export default function AiAssistantPanel({
             {t("common.aiSuggestion")}
           </div>
           <div className="rounded-lg bg-primary/10 p-2.5 text-foreground border border-primary/20 leading-relaxed max-h-60 overflow-y-auto">
-            <div
-              className="editor-markdown-content text-xs leading-relaxed text-foreground break-words"
-              data-accent-headings={settings.accentHeadings ? "true" : undefined}
-              onClick={handleContentClick}
-              onMouseOver={handleContentMouseOver}
-              onMouseOut={handleContentMouseOut}
-              dangerouslySetInnerHTML={{
-                __html: renderLunoAiMarkdown(diffState.proposedText, {
-                  showCodeLineNumbers: settings.showCodeLineNumbers,
-                  accentHeadings: settings.accentHeadings,
-                  copyButtonText: t("lunoAi.copyCode"),
-                }),
-              }}
-            />
+            {isPlainText ? (
+              <div
+                data-ai-plain-text="proposed"
+                className={`whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground ${
+                  settings.plainTextMonospace ? "font-mono" : ""
+                }`}
+                style={plainTextFontStyle}
+              >
+                {diffState.proposedText}
+              </div>
+            ) : (
+              <div
+                className="editor-markdown-content text-xs leading-relaxed text-foreground break-words"
+                data-accent-headings={settings.accentHeadings ? "true" : undefined}
+                onClick={handleContentClick}
+                onMouseOver={handleContentMouseOver}
+                onMouseOut={handleContentMouseOut}
+                dangerouslySetInnerHTML={{
+                  __html: renderLunoAiMarkdown(diffState.proposedText, {
+                    showCodeLineNumbers: settings.showCodeLineNumbers,
+                    accentHeadings: settings.accentHeadings,
+                    copyButtonText: t("lunoAi.copyCode"),
+                  }),
+                }}
+              />
+            )}
           </div>
         </div>
       </div>

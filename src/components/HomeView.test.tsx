@@ -456,3 +456,164 @@ describe("HomeView dynamic fit-to-card item count", () => {
     expect(recentList.className).toContain("overflow-hidden");
   });
 });
+
+describe("HomeView Luno-opened Recent Files & Workspace Visibility", () => {
+  const workspaceNotes: Note[] = [
+    {
+      id: "ext-wav-1",
+      title: "eee76991ca69a915",
+      fileName: "eee76991ca69a915.wav",
+      folderPath: "PSYC-Explore/Chapter 2/Video/Edited/chapter2_part1/cache/audio",
+      fileType: "binary",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_900_000_000_000, // Modified externally much more recently
+    },
+    {
+      id: "note-luno-1",
+      title: "gino_poster",
+      fileName: "gino_poster.jpeg",
+      folderPath: "",
+      fileType: "image",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_001_000,
+    },
+    {
+      id: "note-luno-2",
+      title: "Progress Term 2",
+      fileName: "Progress Term 2.md",
+      folderPath: "",
+      content: "# Progress",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_005_000,
+    },
+    {
+      id: "hidden-attachment",
+      title: "secret-image",
+      fileName: "secret-image.png",
+      folderPath: "attachments",
+      fileType: "image",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_950_000_000_000,
+    },
+    {
+      id: "hidden-singular-attachment",
+      title: "clip",
+      fileName: "clip.png",
+      folderPath: "attachment",
+      fileType: "image",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_960_000_000_000,
+    },
+    {
+      id: "hidden-dotfile",
+      title: ".gitignore",
+      fileName: ".gitignore",
+      folderPath: "",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_970_000_000_000,
+    },
+    {
+      id: "img:in-memory-attachment",
+      title: "inline-preview",
+      fileName: "inline-preview.png",
+      folderPath: "",
+      fileType: "image",
+      content: "",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_980_000_000_000,
+    },
+  ];
+
+  it("shows ONLY files opened from Luno (ordered by openedAt) and ignores externally modified files", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView
+          notes={workspaceNotes}
+          recentFiles={[
+            { path: "gino_poster.jpeg", openedAt: 1_800_000_020_000 },
+            { path: "Progress Term 2.md", openedAt: 1_800_000_010_000 },
+            { path: "attachments/secret-image.png", openedAt: 1_800_000_090_000 },
+            { path: "attachment/clip.png", openedAt: 1_800_000_095_000 },
+            { path: ".gitignore", openedAt: 1_800_000_096_000 },
+            { path: "deleted-note.md", openedAt: 1_800_000_099_000 },
+          ]}
+          rootFolderName="phanuwatla's workspace"
+          onOpenNote={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    const recentList = container.querySelector('[data-home-recent-list="true"]')!;
+    expect(recentList.children.length).toBe(2);
+    expect(recentList.children[0].textContent).toContain("gino_poster");
+    expect(recentList.children[1].textContent).toContain("Progress Term 2");
+
+    expect(screen.queryByText("eee76991ca69a915")).toBeNull();
+    expect(screen.queryByText("secret-image")).toBeNull();
+    expect(screen.queryByText("clip")).toBeNull();
+    expect(screen.queryByText(".gitignore")).toBeNull();
+    expect(screen.queryByText("inline-preview")).toBeNull();
+  });
+
+  it("shows empty state when no files have been opened from Luno yet even if external disk files exist", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView
+          notes={workspaceNotes}
+          recentFiles={[]}
+          rootFolderName="phanuwatla's workspace"
+          onOpenNote={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    expect(container.querySelector('[data-home-recent-list="true"]')).toBeNull();
+    expect(screen.queryByText("eee76991ca69a915")).toBeNull();
+    expect(screen.getByText(/No recent files yet|ยังไม่มีไฟล์ล่าสุด/i)).toBeInTheDocument();
+  });
+
+  it("hides all recent files when no workspace is open (rootFolderName is null)", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <HomeView
+          notes={workspaceNotes}
+          recentFiles={[{ path: "Progress Term 2.md", openedAt: 1_800_000_010_000 }]}
+          rootFolderName={null}
+          onOpenNote={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    expect(container.querySelector('[data-home-recent-list="true"]')).toBeNull();
+    expect(screen.queryByText("Progress Term 2")).toBeNull();
+  });
+
+  it("excludes hidden and non-workspace files even during Home search while allowing search of visible workspace notes", () => {
+    render(
+      <AppSettingsProvider>
+        <HomeView
+          notes={workspaceNotes}
+          recentFiles={[]}
+          rootFolderName="phanuwatla's workspace"
+          onOpenNote={vi.fn()}
+        />
+      </AppSettingsProvider>
+    );
+
+    const searchInput = screen.getByPlaceholderText(/Search notes|ค้นหาโน้ต/i);
+
+    fireEvent.change(searchInput, { target: { value: "Progress" } });
+    expect(screen.getByText("Progress Term 2")).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "secret-image" } });
+    expect(screen.queryByText("secret-image")).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: "inline-preview" } });
+    expect(screen.queryByText("inline-preview")).toBeNull();
+  });
+});

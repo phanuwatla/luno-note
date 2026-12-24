@@ -1,4 +1,5 @@
 import { translate } from "@/translation/translate";
+import { stripPageStickersComment } from "./pageStickers";
 /**
  * Standard Word and Character Count implementation.
  * Supports Thai (dictionary word breaking via Unicode UAX #29 / Intl.Segmenter),
@@ -18,7 +19,7 @@ const thaiEnglishSegmenter =
 export function stripMarkdownForWordCount(rawText: string): string {
   if (!rawText) return "";
 
-  let text = rawText;
+  let text = stripPageStickersComment(rawText);
 
   // 1. Clean Markdown frontmatter block (--- ... ---)
   text = text.replace(/^---[\s\S]*?---\s*/, "");

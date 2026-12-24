@@ -14,6 +14,7 @@ import {
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { getContrastToneFromLuminance } from "@/lib/colorContrast";
 import { applyVisualThemeToneHarmony } from "@/lib/visualThemeHarmony";
+import { buildLunoLogoSvg, LUNO_LOGO_ASPECT_RATIO } from "@/lib/lunoLogoPalette";
 
 export type AppTheme =
   | "emerald"
@@ -547,6 +548,7 @@ export const DEFAULT_TOOLBAR_ORDER: string[] = [
   "video",
   "qrCode",
   "emoji",
+  "sticker",
   "audio",
   "calculator",
   "translator",
@@ -613,6 +615,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "video",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "calculator",
       "translator",
@@ -638,6 +641,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "video",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "calculator",
       "translator",
@@ -679,6 +683,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "video",
       "qrCode",
       "emoji",
+      "sticker",
       "translator",
       "fixLanguage",
     ],
@@ -700,6 +705,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "video",
       "qrCode",
       "emoji",
+      "sticker",
       "translator",
       "fixLanguage",
     ],
@@ -736,6 +742,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "horizontalRule",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "calculator",
       "clock",
@@ -747,6 +754,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "horizontalRule",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "video",
       "calculator",
@@ -786,6 +794,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "footnote",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "calculator",
       "translator",
@@ -807,6 +816,7 @@ export const TOOLBAR_PRESETS: ToolbarPreset[] = [
       "footnote",
       "qrCode",
       "emoji",
+      "sticker",
       "audio",
       "video",
       "calculator",
@@ -1817,6 +1827,8 @@ export interface AppSettings {
   showCodeLineNumbers: boolean;
   showCodeIndentGuides: boolean;
   highlightInlineCode: boolean;
+  plainTextLineNumbers: boolean;
+  plainTextMonospace: boolean;
   spellCheck: boolean;
   wrongLanguageSuggestion: boolean;
   globalFixLanguage: boolean;
@@ -1839,6 +1851,9 @@ export interface AppSettings {
   aiLiveContextAwareness: boolean;
   aiAppActionsEnabled: boolean;
   aiConfirmAllActions: boolean;
+  aiAgentWorkspacePolicy: "split-only" | "follow-active" | "minimal";
+  aiAgentCursorEnabled: boolean;
+  aiMemoryNotes: string[];
 
   // Cloud Storage Settings
   storageMode: "local" | "gdrive";
@@ -1875,7 +1890,7 @@ const VALID_THEMES: AppTheme[] = [
   "slate",
   "custom",
 ];
-const VALID_APPEARANCE_STYLE_TONES: AppearanceStyleTone[] = [
+export const VALID_APPEARANCE_STYLE_TONES: AppearanceStyleTone[] = [
   "default",
   "match-accent",
   ...(VALID_THEMES.filter((t): t is Exclude<AppTheme, "custom"> => t !== "custom")),
@@ -2043,6 +2058,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showCodeLineNumbers: false,
   showCodeIndentGuides: true,
   highlightInlineCode: false,
+  plainTextLineNumbers: false,
+  plainTextMonospace: false,
   spellCheck: true,
   wrongLanguageSuggestion: true,
   globalFixLanguage: true,
@@ -2064,6 +2081,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiLiveContextAwareness: true,
   aiAppActionsEnabled: true,
   aiConfirmAllActions: false,
+  aiAgentWorkspacePolicy: "split-only",
+  aiAgentCursorEnabled: true,
+  aiMemoryNotes: [],
 
   storageMode: "local",
   googleDriveClientId: "",
@@ -2221,6 +2241,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
   const showCodeLineNumbers = raw?.showCodeLineNumbers === true;
   const showCodeIndentGuides = raw?.showCodeIndentGuides !== false;
   const highlightInlineCode = raw?.highlightInlineCode === true;
+  const plainTextLineNumbers = raw?.plainTextLineNumbers === true;
+  const plainTextMonospace = raw?.plainTextMonospace === true;
 
   const mapLegacyToolId = (id: string) => {
     if (/^h[1-6]$/.test(id)) return "heading";
@@ -2317,6 +2339,28 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
   const aiLiveContextAwareness = raw?.aiLiveContextAwareness !== false;
   const aiAppActionsEnabled = raw?.aiAppActionsEnabled !== false;
   const aiConfirmAllActions = raw?.aiConfirmAllActions === true;
+  const aiAgentWorkspacePolicy: "split-only" | "follow-active" | "minimal" =
+    raw?.aiAgentWorkspacePolicy === "follow-active" || raw?.aiAgentWorkspacePolicy === "minimal"
+      ? raw.aiAgentWorkspacePolicy
+      : "split-only";
+  const aiAgentCursorEnabled = raw?.aiAgentCursorEnabled !== false;
+  const aiMemoryNotes = Array.isArray(raw?.aiMemoryNotes)
+    ? Array.from(
+        new Set(
+          raw.aiMemoryNotes
+            .filter((item): item is string => typeof item === "string")
+            .map((item) => {
+              let clean = "";
+              for (let i = 0; i < item.length; i += 1) {
+                const code = item.charCodeAt(i);
+                clean += code <= 0x1f || code === 0x7f ? " " : item[i];
+              }
+              return clean.replace(/\s+/g, " ").trim().slice(0, 160);
+            })
+            .filter(Boolean)
+        )
+      ).slice(0, 20)
+    : [];
   const storageMode = raw?.storageMode === "gdrive" ? "gdrive" : "local";
   const googleDriveClientId = typeof raw?.googleDriveClientId === "string" ? raw.googleDriveClientId.trim() : "";
 
@@ -2434,6 +2478,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     showCodeLineNumbers,
     showCodeIndentGuides,
     highlightInlineCode,
+    plainTextLineNumbers,
+    plainTextMonospace,
     spellCheck: raw?.spellCheck !== undefined ? Boolean(raw.spellCheck) : DEFAULT_SETTINGS.spellCheck,
     wrongLanguageSuggestion: raw?.wrongLanguageSuggestion !== undefined ? Boolean(raw.wrongLanguageSuggestion) : DEFAULT_SETTINGS.wrongLanguageSuggestion,
     globalFixLanguage: raw?.globalFixLanguage !== undefined ? Boolean(raw.globalFixLanguage) : DEFAULT_SETTINGS.globalFixLanguage,
@@ -2454,6 +2500,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     aiLiveContextAwareness,
     aiAppActionsEnabled,
     aiConfirmAllActions,
+    aiAgentWorkspacePolicy,
+    aiAgentCursorEnabled,
+    aiMemoryNotes,
     storageMode,
     googleDriveClientId,
     customShortcuts: normalizeCustomShortcuts(raw?.customShortcuts),
@@ -2484,6 +2533,7 @@ export function sanitizeWorkspaceSettingsPayload(settings: Partial<AppSettings>)
   delete (payload as any).geminiApiKey;
   delete (payload as any).googleDriveClientId;
   delete (payload as any).ollamaBaseUrl;
+  delete (payload as any).aiMemoryNotes;
   return payload;
 }
 
@@ -2499,11 +2549,13 @@ export function parseWorkspaceSettings(jsonString: string): Partial<AppSettings>
     delete parsed.geminiApiKey;
     delete parsed.googleDriveClientId;
     delete parsed.ollamaBaseUrl;
+    delete parsed.aiMemoryNotes;
     const normalized = normalizeSettings(parsed);
     delete (normalized as Partial<AppSettings>).userName;
     delete (normalized as Partial<AppSettings>).geminiApiKey;
     delete (normalized as Partial<AppSettings>).googleDriveClientId;
     delete (normalized as Partial<AppSettings>).ollamaBaseUrl;
+    delete (normalized as Partial<AppSettings>).aiMemoryNotes;
     return normalized;
   } catch {
     return null;
@@ -3033,28 +3085,34 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     settings.language,
   ]);
 
-  // Dynamically update document favicon to match theme accent color (debounced so rapid color changes stay smooth)
+  // Dynamically update document favicon with tailored theme-adaptive SVG palette (debounced so rapid color changes stay smooth)
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
       try {
         const link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
         if (!link) return;
+        const svgMarkup = buildLunoLogoSvg(settings.theme, settings.customAccentColor);
+        const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
         const img = new Image();
-        img.src = "./luno-logo.png";
         img.onload = () => {
           if (cancelled) return;
           try {
+            const size = 64;
             const canvas = document.createElement("canvas");
-            canvas.width = img.naturalWidth || img.width || 64;
-            canvas.height = img.naturalHeight || img.height || 64;
+            canvas.width = size;
+            canvas.height = size;
             const ctx = canvas.getContext("2d");
             if (!ctx) return;
-            const filter = getThemeLogoFilter(settings.theme, settings.customAccentColor);
-            if (filter && filter !== "none") {
-              ctx.filter = filter;
-            }
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            ctx.clearRect(0, 0, size, size);
+            const pad = 2;
+            const avail = size - pad * 2;
+            const aspect = LUNO_LOGO_ASPECT_RATIO;
+            const drawH = avail;
+            const drawW = drawH * aspect;
+            const dx = (size - drawW) / 2;
+            const dy = (size - drawH) / 2;
+            ctx.drawImage(img, dx, dy, drawW, drawH);
             if (typeof canvas.toDataURL === "function") {
               link.href = canvas.toDataURL("image/png");
             }
@@ -3062,6 +3120,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
             // ignore canvas environment issues (e.g. headless/jsdom)
           }
         };
+        img.src = svgDataUrl;
       } catch { /* ignore */ }
     }, 180);
     return () => {

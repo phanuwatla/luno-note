@@ -2,6 +2,7 @@ import { translate } from "@/translation/translate";
 import { parseFrontmatterAndTags } from "./frontmatter";
 import { isEncryptedNote } from "./noteCrypto";
 import { extractCanvasSearchableText, summarizeCanvasDocument } from "./canvas/canvasSchema";
+import { stripPageStickersComment } from "./pageStickers";
 import type { Note } from "@/hooks/useNotes";
 
 /**
@@ -11,7 +12,7 @@ import type { Note } from "@/hooks/useNotes";
 export function stripHtmlAndMarkdown(content?: string): string {
   if (!content || typeof content !== "string") return "";
 
-  let text = content;
+  let text = stripPageStickersComment(content);
 
   // 1. Strip YAML frontmatter at top of file (--- ... ---)
   try {

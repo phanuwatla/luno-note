@@ -67,6 +67,12 @@ describe("Editor Save Dropdown includes Export items consistently", () => {
     );
 
     const saveTrigger = await screen.findByRole("button", { name: /^(Save file|บันทึกไฟล์)$/i });
+
+    const statusPortal = document.getElementById("breadcrumb-save-status-main");
+    expect(statusPortal?.innerHTML).toContain("text-primary");
+    expect(statusPortal?.innerHTML).toContain("fill-primary");
+    expect(statusPortal?.innerHTML).not.toContain("emerald-");
+
     fireEvent.keyDown(saveTrigger, { key: "Enter", code: "Enter" });
 
     await waitFor(() => {
@@ -96,6 +102,12 @@ describe("Editor Save Dropdown includes Export items consistently", () => {
     );
 
     const saveTrigger = await screen.findByRole("button", { name: /^(Save file|บันทึกไฟล์)$/i });
+
+    const statusPortal = document.getElementById("breadcrumb-save-status-main");
+    expect(statusPortal?.innerHTML).toContain("text-primary");
+    expect(statusPortal?.innerHTML).toContain("fill-primary");
+    expect(statusPortal?.innerHTML).not.toContain("emerald-");
+
     fireEvent.keyDown(saveTrigger, { key: "Enter", code: "Enter" });
 
     await waitFor(() => {

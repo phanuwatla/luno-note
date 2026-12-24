@@ -26,6 +26,13 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { QrCodeDialog, type QrCodeData } from "@/components/QrCodeDialog";
 import { detectQrCodeText, generateQrCodeDataUrl } from "@/lib/qrCode";
 import { extractLunoAssetPath } from "@/lib/urlUtils";
+import { getImageFromIndexedDb } from "@/lib/imageStore";
+import { isKnownStickerCdnUrl } from "@/lib/stickerCatalog";
+import {
+  getMemoryCachedStickerUrl,
+  getSyncIconifyPackStickerBlobUrl,
+  resolveCachedStickerUrl,
+} from "@/lib/stickerStore";
 
 // Global in-memory cache for resolved local image Data URLs to avoid repetitive disk reads and IPC calls
 export const imageLocalCache = new Map<string, string>();
@@ -144,15 +151,20 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
     "data-qr-color": dataQrColor,
     "data-qr-bg": dataQrBg,
     "data-qr-level": dataQrLevel,
+    "data-sticker": dataSticker,
   } = node.attrs;
 
+  const isSticker = Boolean(dataSticker === "true" || dataSticker === true);
+
   const isQrCode = Boolean(
-    dataQrCode === "true" ||
-    dataQrCode === true ||
-    alt === "QR Code" ||
-    alt?.toLowerCase()?.startsWith("qr code") ||
-    title === "QR Code" ||
-    (typeof src === "string" && src.includes("qrcode"))
+    !isSticker && (
+      dataQrCode === "true" ||
+      dataQrCode === true ||
+      alt === "QR Code" ||
+      alt?.toLowerCase()?.startsWith("qr code") ||
+      title === "QR Code" ||
+      (typeof src === "string" && src.includes("qrcode"))
+    )
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -283,6 +295,26 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
   useEffect(() => {
     let isCancelled = false;
 
+    // If src is an HTTPS sticker URL, resolve from offline-first IndexedDB sticker cache
+    if (src && /^https:\/\//i.test(src) && (isSticker || isKnownStickerCdnUrl(src))) {
+      const syncCached =
+        getSyncIconifyPackStickerBlobUrl(src) || getMemoryCachedStickerUrl(src);
+      if (syncCached) {
+        setLocalResolvedSrc(syncCached);
+        setHasError(false);
+        return;
+      }
+      void resolveCachedStickerUrl(src).then((resolved) => {
+        if (!isCancelled && resolved) {
+          setLocalResolvedSrc(resolved);
+          setHasError(false);
+        }
+      });
+      return () => {
+        isCancelled = true;
+      };
+    }
+
     // If src is already a valid loaded image (blob:, data:, https:), no disk reading is needed!
     if (src && /^(https?:|data:|blob:)/i.test(src)) {
       setLocalResolvedSrc(null);
@@ -389,6 +421,21 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
           }
         }
 
+        // IndexedDB image fallback (essential for custom stickers and web-only attachments)
+        try {
+          const cachedBlob =
+            (await getImageFromIndexedDb(cleanRel)) ||
+            (altCleanRel ? await getImageFromIndexedDb(altCleanRel) : null);
+          if (cachedBlob && !isCancelled) {
+            const blobUrl = URL.createObjectURL(cachedBlob);
+            imageLocalCache.set(cleanRel, blobUrl);
+            if (altCleanRel) imageLocalCache.set(altCleanRel, blobUrl);
+            setLocalResolvedSrc(blobUrl);
+            setHasError(false);
+            return;
+          }
+        } catch { /* ignore */ }
+
         // Dynamic QR code fallback if file is not found on disk
         if (isQrCode && (dataQrText || (title && title !== "QR Code" && !title.startsWith("data:")))) {
           try {
@@ -439,10 +486,12 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
       const initialWidth = imgEl.getBoundingClientRect().width;
       setIsResizing(true);
 
+      const minWidth = isSticker ? 36 : 60;
+
       const onPointerMove = (moveEvent: PointerEvent) => {
         moveEvent.preventDefault();
         const deltaX = moveEvent.clientX - startX;
-        const newWidth = Math.max(60, Math.round(initialWidth + deltaX));
+        const newWidth = Math.max(minWidth, Math.round(initialWidth + deltaX));
         setCurrentWidth(newWidth);
       };
 
@@ -453,7 +502,7 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
         setIsResizing(false);
 
         const deltaX = upEvent.clientX - startX;
-        const finalWidth = Math.max(60, Math.round(initialWidth + deltaX));
+        const finalWidth = Math.max(minWidth, Math.round(initialWidth + deltaX));
         setCurrentWidth(finalWidth);
         updateAttributes({ width: finalWidth });
       };
@@ -461,17 +510,18 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
       window.addEventListener("pointermove", onPointerMove);
       window.addEventListener("pointerup", onPointerUp);
     },
-    [updateAttributes]
+    [isSticker, updateAttributes]
   );
 
   const handleResetSize = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      setCurrentWidth(null);
-      updateAttributes({ width: null });
+      const defaultWidth = isSticker ? 96 : null;
+      setCurrentWidth(defaultWidth);
+      updateAttributes({ width: defaultWidth });
     },
-    [updateAttributes]
+    [isSticker, updateAttributes]
   );
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -536,7 +586,11 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
   return (
     <NodeViewWrapper
       as="div"
-      className="my-3 block max-w-full clear-both select-none leading-none"
+      className={
+        isSticker
+          ? "my-1.5 inline-block max-w-full select-none leading-none align-middle"
+          : "my-3 block max-w-full clear-both select-none leading-none"
+      }
       contentEditable={false}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -550,11 +604,21 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
             ref={containerRef}
             onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => setIsHovered(false)}
-            className={`relative inline-block max-w-full rounded-xl overflow-hidden align-middle transition-all duration-150 ${
-              selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
+            className={`relative inline-block max-w-full align-middle transition-all duration-150 ${
+              isSticker
+                ? `rounded-lg ${
+                    selected
+                      ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+                      : isHovered
+                      ? "ring-1 ring-border/70"
+                      : ""
+                  }`
+                : `rounded-xl overflow-hidden ${
+                    selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
+                  }`
             } ${isResizing ? "select-none" : ""}`}
             style={{
-              width: currentWidth ? `${currentWidth}px` : "fit-content",
+              width: currentWidth ? `${currentWidth}px` : isSticker ? "96px" : "fit-content",
               maxWidth: "100%",
             }}
           >
@@ -565,6 +629,7 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
                   src={displaySrc}
                   alt={alt || ""}
                   data-relative-src={dataRelativeSrc || undefined}
+                  data-sticker={isSticker ? "true" : undefined}
                   draggable={false}
                   loading="lazy"
                   decoding="async"
@@ -644,9 +709,13 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
                     }
                     setHasError(true);
                   }}
-                  className="!m-0 !p-0 block h-auto max-w-full rounded-xl border border-border/80 object-contain shadow-sm"
+                  className={
+                    isSticker
+                      ? "!m-0 !p-0 block h-auto max-w-full bg-transparent border-0 shadow-none object-contain"
+                      : "!m-0 !p-0 block h-auto max-w-full rounded-xl border border-border/80 object-contain shadow-sm"
+                  }
                   style={{
-                    width: currentWidth ? `${currentWidth}px` : "auto",
+                    width: currentWidth ? `${currentWidth}px` : isSticker ? "96px" : "auto",
                     maxWidth: "100%",
                   }}
                 />
@@ -733,7 +802,7 @@ const ImageNodeViewComponent: React.FC<NodeViewProps> = ({
             </Tooltip>
 
             {/* Reset Size Button (Shown if resized) */}
-            {currentWidth && (
+            {currentWidth && (!isSticker || currentWidth !== 96) && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button

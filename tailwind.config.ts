@@ -15,8 +15,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ['"Twemoji Country Flags"', "var(--app-font-family)", "Inter", "system-ui", "sans-serif"],
-        mono: ['"Twemoji Country Flags"', "JetBrains Mono", "monospace"],
+        sans: ['"Twemoji Country Flags"', "var(--app-font-family)", "Inter", "system-ui", '"Apple Color Emoji"', '"Noto Color Emoji"', '"Segoe UI Emoji"', "sans-serif"],
+        mono: ['"Twemoji Country Flags"', "JetBrains Mono", '"Apple Color Emoji"', '"Noto Color Emoji"', '"Segoe UI Emoji"', "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",

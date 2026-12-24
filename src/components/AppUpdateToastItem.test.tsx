@@ -222,19 +222,23 @@ describe("AppUpdateToastItem Component", () => {
       }
     });
 
-    // Check that toast shows update downloaded with black title text and green icon
+    // Check that toast shows update downloaded with neutral title text and accent-colored icon
     const titleElement = screen.getByText(/Update Ready to Install|ดาวน์โหลดเสร็จสมบูรณ์/i).closest('[class*="font-bold"]');
     expect(titleElement).not.toBeNull();
     expect(titleElement?.className).toContain("text-foreground");
     expect(titleElement?.className).not.toContain("text-emerald-600");
+    expect(titleElement?.className).not.toContain("text-primary");
 
     const icon = titleElement?.querySelector("svg");
     expect(icon).not.toBeNull();
-    expect(icon?.getAttribute("class")).toContain("text-emerald-600");
+    expect(icon?.getAttribute("class")).toContain("text-primary");
+    expect(icon?.getAttribute("class")).not.toContain("text-emerald-");
 
-    // Check restart button
+    // Check restart button uses accent primary styling
     const restartButton = screen.getByRole("button", { name: /Restart|รีสตาร์ต/i });
     expect(restartButton).toBeInTheDocument();
+    expect(restartButton.className).toContain("bg-primary");
+    expect(restartButton.className).not.toContain("bg-emerald-");
 
     // Clicking restart calls quitAndInstallUpdate
     await act(async () => {

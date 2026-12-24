@@ -1,5 +1,5 @@
-import React from "react";
-import { Folder, LayoutGrid, List, Loader2, Paperclip, Search } from "lucide-react";
+import React, { useMemo } from "react";
+import { Check, ChevronRight, Folder, LayoutGrid, List, Loader2, Paperclip, Plus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +11,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { AppTabs } from "@/components/shared/AppTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
+import {
+  buildGenericFolderTree,
+  useWorkspaceOpenFolders,
+  WorkspaceFolderIcon,
+  WorkspacePickerSearchBox,
+  type GenericWorkspaceFolderNode,
+} from "@/components/shared/WorkspaceFolderTree";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
@@ -54,6 +61,7 @@ export interface WorkspaceMediaPickerShellProps<T extends MediaPickerItemBase> {
 
 /**
  * Shared Dialog shell for WorkspaceImagePickerDialog and WorkspaceVideoPickerDialog (LN-REUSE-01 / LN-MDL-01).
+ * Aligns search box, list-mode folder tree, and clean modal styling with Luno AI's WorkspaceFolderTree.
  */
 export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
   isOpen,
@@ -87,41 +95,155 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
   const { t } = useTranslation();
   const appSettings = useAppSettingsSafe();
   const showFileExtensions = appSettings?.settings?.showFileExtensions === true;
+  const showGuideLines = appSettings?.settings?.showGuideLines === true;
+
+  const folderTree = useMemo(
+    () => buildGenericFolderTree(displayedItems, (item) => item.folderPath || ""),
+    [displayedItems]
+  );
+
+  const { openFolders, toggleFolder } = useWorkspaceOpenFolders();
+
+  const renderListRow = (item: T, depth: number, showFolderSubtitle: boolean) => {
+    const isSelected = selectedItemId === item.id;
+    return (
+      <div
+        key={item.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => onSelectItem(item.id)}
+        onDoubleClick={() => onConfirmItem(item)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onSelectItem(item.id);
+          }
+        }}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition-colors rounded-lg group my-0.5 cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          isSelected
+            ? "bg-primary/10 text-primary font-semibold"
+            : "text-foreground/80 hover:bg-muted/70 hover:text-foreground"
+        }`}
+        style={showFolderSubtitle ? undefined : { paddingLeft: `${12 + depth * 14}px` }}
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          {!showFolderSubtitle && <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+          <div className="h-7 w-7 rounded-md overflow-hidden bg-muted/30 border border-border/30 shrink-0 flex items-center justify-center relative">
+            {renderThumbnail(item, true)}
+          </div>
+          <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
+            <span className={`truncate text-xs font-medium ${isSelected ? "text-primary" : "text-foreground"}`}>
+              {formatDisplayFileName(item.fileName, showFileExtensions)}
+            </span>
+            {showFolderSubtitle && (
+              <span className="text-[10px] text-muted-foreground truncate">
+                {getFolderDisplay(item.folderPath)}
+              </span>
+            )}
+          </div>
+        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={confirmLabel}
+              onClick={(e) => {
+                e.stopPropagation();
+                onConfirmItem(item);
+              }}
+              className="shrink-0 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+            >
+              {isSelected ? (
+                <Check className="h-3.5 w-3.5 text-primary" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 group-hover:text-primary transition-colors" />
+              )}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left">{confirmLabel}</TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  };
+
+  const renderFolderNode = (node: GenericWorkspaceFolderNode<T>, depth = 0): React.ReactNode => {
+    if (node.path === "" && !node.name) {
+      return (
+        <div key="root-media-node" className="space-y-0.5">
+          {node.items.map((item) => renderListRow(item, depth, false))}
+          {node.children.map((child) => renderFolderNode(child, depth))}
+        </div>
+      );
+    }
+
+    const isOpen = openFolders.has(node.path);
+
+    return (
+      <div key={node.path} className="space-y-0.5">
+        <button
+          type="button"
+          onClick={() => toggleFolder(node.path)}
+          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-semibold text-foreground hover:bg-sidebar-accent/40 rounded-lg transition-colors cursor-pointer group my-0.5"
+          style={{ paddingLeft: `${12 + depth * 14}px` }}
+        >
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${
+              isOpen ? "rotate-90 text-foreground" : ""
+            }`}
+          />
+          <WorkspaceFolderIcon path={node.path} isOpen={isOpen} />
+          <span className="truncate flex-1 font-semibold text-xs text-foreground">{node.name}</span>
+          <span className="text-[10px] text-muted-foreground/70 shrink-0 font-normal">
+            {node.items.length + node.children.length}
+          </span>
+        </button>
+
+        {isOpen && (
+          <div className="relative space-y-0.5">
+            {showGuideLines && (
+              <div
+                className="absolute top-0 bottom-0 border-l border-border/50 dark:border-border/40 pointer-events-none z-10"
+                style={{ left: `${18 + depth * 14}px` }}
+              />
+            )}
+            {node.items.map((item) => renderListRow(item, depth + 1, false))}
+            {node.children.map((child) => renderFolderNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full sm:max-w-md rounded-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+      <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-md rounded-2xl p-4 gap-3 max-h-[90vh] overflow-y-auto">
+        <DialogHeader className="pb-1">
+          <DialogTitle className="text-base font-bold">{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 py-1 min-w-0">
+        <div className="space-y-3 min-w-0">
           {/* Search bar & View Mode Switcher */}
           <div className="flex items-center gap-2 min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder={searchPlaceholder}
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    const target = displayedItems.find((i) => i.id === selectedItemId) || displayedItems[0];
-                    if (target) onConfirmItem(target);
-                  }
-                }}
-                className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-[13px] text-foreground outline-none focus:border-primary transition-colors min-w-0"
-              />
-            </div>
+            <WorkspacePickerSearchBox
+              className="flex-1"
+              value={searchQuery}
+              onChange={onSearchChange}
+              placeholder={searchPlaceholder}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const target = displayedItems.find((i) => i.id === selectedItemId) || displayedItems[0];
+                  if (target) onConfirmItem(target);
+                }
+              }}
+            />
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
                   onClick={onToggleViewMode}
-                  className="h-9 w-9 flex items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
+                  className="h-9 w-9 flex items-center justify-center rounded-xl border border-border/50 bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0"
                 >
                   {viewMode === "list" ? (
                     <LayoutGrid className="h-4 w-4" />
@@ -164,8 +286,8 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
             ]}
           />
 
-          {/* Grid / List Container */}
-          <div className={`max-h-[256px] min-h-[148px] overflow-y-auto rounded-xl border border-border bg-muted/10 p-2 min-w-0 ${(isLoading && !hasAnyScanned) || displayedItems.length === 0 ? "flex flex-col" : ""}`}>
+          {/* Grid / Luno AI Folder Tree List Container */}
+          <div className={`max-h-64 min-h-[148px] overflow-y-auto pr-1 py-1 min-w-0 ${(isLoading && !hasAnyScanned) || displayedItems.length === 0 ? "flex flex-col" : ""}`}>
             {isLoading && !hasAnyScanned ? (
               <div className="flex flex-1 flex-col items-center justify-center py-6 text-center text-muted-foreground gap-2">
                 <Loader2 className="h-5 w-5 animate-spin opacity-50" />
@@ -208,45 +330,13 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                   );
                 })}
               </div>
+            ) : searchQuery.trim() ? (
+              <div className="space-y-0.5 min-w-0">
+                {displayedItems.map((item) => renderListRow(item, 0, true))}
+              </div>
             ) : (
-              <div className="space-y-1 min-w-0">
-                {displayedItems.map((item) => {
-                  const isSelected = selectedItemId === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => onSelectItem(item.id)}
-                      onDoubleClick={() => onConfirmItem(item)}
-                      className={`group flex items-center justify-between gap-2.5 p-2 rounded-xl border transition-all duration-150 cursor-pointer min-w-0 ${
-                        isSelected
-                          ? "border-primary bg-primary/10 shadow-sm"
-                          : "border-border/60 bg-card hover:border-border hover:bg-muted/40"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                        <div className="h-9 w-9 rounded-lg overflow-hidden bg-muted/30 border border-border/30 shrink-0 flex items-center justify-center relative">
-                          {renderThumbnail(item, true)}
-                        </div>
-                        <div className="space-y-0.5 min-w-0 flex-1 pr-2 overflow-hidden">
-                          <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors min-w-0">
-                            {formatDisplayFileName(item.fileName, showFileExtensions)}
-                          </p>
-                          <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate min-w-0">
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border/60 min-w-0 truncate">
-                              <Folder className="h-2.5 w-2.5 shrink-0 opacity-70" />
-                              <span className="truncate min-w-0">{getFolderDisplay(item.folderPath)}</span>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      {!isSelected && (
-                        <span className="text-[11px] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                          {confirmLabel}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+              <div className="space-y-0.5 min-w-0">
+                {renderFolderNode(folderTree)}
               </div>
             )}
           </div>

@@ -1,9 +1,11 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect, memo, lazy, Suspense } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, memo, lazy, Suspense } from "react";
 import { Note } from "@/hooks/useNotes";
 import { isEncryptedNote, isLockableTextFile } from "@/lib/noteCrypto";
 import { getDefaultFileIconKey, getNoteDisplayName, getTitleOrFileDisplayName } from "@/lib/fileIconUtils";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
+import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
+import { isHiddenWorkspaceFolderPath, isWorkspaceVisibleNote } from "@/lib/workspaceVisibility";
 import {
   Plus,
   Search,
@@ -51,7 +53,8 @@ import {
 } from "lucide-react";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { SparklesIcon as Sparkles } from "@/components/icons/SparklesIcon";
-import lunoLogo from "@/assets/luno-logo.png";
+import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
+import { SidebarBrandPopover } from "@/components/SidebarBrandPopover";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -88,6 +91,18 @@ const LunoAiView = lazy(() => import("@/components/LunoAiView"));
 import { TEMPLATE_DEFINITIONS, TEMPLATE_CATEGORIES, setPendingTemplatePreview } from "@/lib/templateDefinitions";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { hasFileNameCollision, hasFolderNameCollision } from "@/lib/fileNameCollision";
+import {
+  areSharedStatesEqual,
+  getFolderShareStatus,
+  getNoteShareStatus,
+  type EffectiveShareStatus,
+  type WorkspaceSharedState,
+} from "@/lib/workspaceSharedItems";
+import {
+  areStickyResultsEqual,
+  computeStickyFolders,
+  type ComputeStickyFoldersResult,
+} from "@/lib/sidebarStickyTree";
 
 interface SidebarProps {
   notes: Note[];
@@ -138,6 +153,11 @@ interface SidebarProps {
   onDeleteTrashPermanently?: (ids: string[]) => void;
   onEmptyTrash?: () => void;
   trashedNotes?: TrashedNote[];
+  sharedState?: WorkspaceSharedState;
+  onShareFolder?: (folderPath: string) => void;
+  onShareFile?: (note: Note) => void;
+  sharingFolderPath?: string | null;
+  sharingNoteId?: string | null;
 }
 
 interface FolderNode {
@@ -147,7 +167,6 @@ interface FolderNode {
   notes: Note[];
 }
 
-const HIDDEN_FOLDERS = new Set(["attachments", ".attachments", "attachment", ".attachment", "assets", ".luno", "node_modules", "dist", "dist-desktop"]);
 const OPEN_FOLDERS_STORAGE_PREFIX = "luno_open_folders_";
 const LAST_WORKSPACE_STORAGE_KEY = "luno_last_workspace_name";
 
@@ -213,12 +232,6 @@ function getInitialOpenTags(openedFolderName?: string | null): Set<string> {
     }
   } catch { /* ignore */ }
   return new Set();
-}
-
-function isHiddenFolderPath(folderPath?: string): boolean {
-  if (!folderPath) return false;
-  const parts = folderPath.toLowerCase().split("/");
-  return parts.some((p) => HIDDEN_FOLDERS.has(p) || (p.startsWith(".") && p !== "."));
 }
 
 export type WorkspaceSortBy =
@@ -290,13 +303,13 @@ function buildFolderTree(
   };
 
   for (const note of notes) {
+    if (!isWorkspaceVisibleNote(note)) continue;
     const path = note.folderPath || "";
-    if (isHiddenFolderPath(path)) continue;
     getOrCreateFolder(path).notes.push(note);
   }
 
   for (const path of folderPaths) {
-    if (path && !isHiddenFolderPath(path)) getOrCreateFolder(path);
+    if (path && !isHiddenWorkspaceFolderPath(path)) getOrCreateFolder(path);
   }
 
   const sortNode = (node: FolderNode) => {
@@ -534,6 +547,11 @@ function SidebarComponent({
   onDeleteTrashPermanently,
   onEmptyTrash,
   trashedNotes,
+  sharedState,
+  onShareFolder,
+  onShareFile,
+  sharingFolderPath,
+  sharingNoteId,
 }: SidebarProps) {
   const { settings, updateSetting, setFolderIcon, removeFolderIcon, moveFolderIcons, setFileIcon, removeFileIcon } = useAppSettings();
   const [iconPickerTarget, setIconPickerTarget] = useState<{ type: "folder"; path: string } | { type: "note"; note: Note } | null>(null);
@@ -1591,14 +1609,180 @@ function SidebarComponent({
     }, 350);
   };
 
-  const toggleFolder = (path: string) => {
+  const toggleFolder = useCallback((path: string) => {
     setOpenFolders((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
     });
-  };
+  }, []);
+
+  const hasNamedWorkspaceRoot = Boolean(folderTree.path === "__opened_root__" && folderTree.name);
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceScrollEl, setWorkspaceScrollEl] = useState<HTMLDivElement | null>(null);
+  const folderSubtreeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const folderHeaderRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const subtreeRefCallbacks = useRef<Map<string, (el: HTMLDivElement | null) => void>>(new Map());
+  const headerRefCallbacks = useRef<Map<string, (el: HTMLButtonElement | null) => void>>(new Map());
+  const pendingCollapseScrollTopRef = useRef<number | null>(null);
+  const [stickyFoldersState, setStickyFoldersState] = useState<ComputeStickyFoldersResult<FolderNode>>({
+    entries: [],
+    totalHeight: 0,
+  });
+
+  const setWorkspaceScrollContainerRef = useCallback((el: HTMLDivElement | null) => {
+    workspaceScrollRef.current = el;
+    setWorkspaceScrollEl(el);
+  }, []);
+
+  const getFolderSubtreeRef = useCallback((path: string) => {
+    let cb = subtreeRefCallbacks.current.get(path);
+    if (!cb) {
+      cb = (el: HTMLDivElement | null) => {
+        if (el) {
+          folderSubtreeRefs.current.set(path, el);
+        } else {
+          folderSubtreeRefs.current.delete(path);
+          subtreeRefCallbacks.current.delete(path);
+        }
+      };
+      subtreeRefCallbacks.current.set(path, cb);
+    }
+    return cb;
+  }, []);
+
+  const getFolderHeaderRef = useCallback((path: string) => {
+    let cb = headerRefCallbacks.current.get(path);
+    if (!cb) {
+      cb = (el: HTMLButtonElement | null) => {
+        if (el) {
+          folderHeaderRefs.current.set(path, el);
+        } else {
+          folderHeaderRefs.current.delete(path);
+          headerRefCallbacks.current.delete(path);
+        }
+      };
+      headerRefCallbacks.current.set(path, cb);
+    }
+    return cb;
+  }, []);
+
+  const recomputeStickyFolders = useCallback(() => {
+    const container = workspaceScrollRef.current;
+    if (!container) {
+      setStickyFoldersState((prev) =>
+        prev.entries.length === 0 && prev.totalHeight === 0 ? prev : { entries: [], totalHeight: 0 }
+      );
+      return;
+    }
+
+    const scrollTop = container.scrollTop;
+
+    if (scrollTop <= 0 || (hasNamedWorkspaceRoot && !openFolders.has(folderTree.path))) {
+      setStickyFoldersState((prev) =>
+        prev.entries.length === 0 && prev.totalHeight === 0 ? prev : { entries: [], totalHeight: 0 }
+      );
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const containerHeight = containerRect.height || container.clientHeight;
+
+    const nextResult = computeStickyFolders<FolderNode>({
+      rootChildren: folderTree.children,
+      startDepth: hasNamedWorkspaceRoot ? 1 : 0,
+      openFolders,
+      scrollTop,
+      containerHeight,
+      measureNode: (path) => {
+        const subtreeEl = folderSubtreeRefs.current.get(path);
+        const headerEl = folderHeaderRefs.current.get(path);
+        if (!subtreeEl || !headerEl) return null;
+        const headerRect = headerEl.getBoundingClientRect();
+        const subtreeRect = subtreeEl.getBoundingClientRect();
+        return {
+          headerTop: headerRect.top - containerRect.top,
+          headerHeight: headerRect.height,
+          subtreeBottom: subtreeRect.bottom - containerRect.top,
+        };
+      },
+    });
+
+    setStickyFoldersState((prev) =>
+      areStickyResultsEqual(prev, nextResult) ? prev : nextResult
+    );
+  }, [folderTree, hasNamedWorkspaceRoot, openFolders]);
+
+  useEffect(() => {
+    if (workspaceScrollRef.current) {
+      workspaceScrollRef.current.scrollTop = 0;
+    }
+    setStickyFoldersState({ entries: [], totalHeight: 0 });
+  }, [openedFolderName]);
+
+  useLayoutEffect(() => {
+    const container = workspaceScrollRef.current;
+    if (pendingCollapseScrollTopRef.current !== null && container) {
+      container.scrollTop = pendingCollapseScrollTopRef.current;
+      pendingCollapseScrollTopRef.current = null;
+    }
+    recomputeStickyFolders();
+  }, [
+    recomputeStickyFolders,
+    workspaceScrollEl,
+    settings.sidebarDensity,
+    settings.appLayout,
+    settings.showFileIcons,
+    settings.fontFamily,
+    settings.appearanceStyle,
+    activeSection,
+    sidebarOpen,
+    hasTreeView,
+    query,
+  ]);
+
+  useEffect(() => {
+    if (!workspaceScrollEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      recomputeStickyFolders();
+    });
+    observer.observe(workspaceScrollEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [workspaceScrollEl, recomputeStickyFolders]);
+
+  const handleStickyOverlayWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    const container = workspaceScrollRef.current;
+    if (!container) return;
+    let deltaY = event.deltaY;
+    if (event.deltaMode === 1) {
+      deltaY *= 16;
+    } else if (event.deltaMode === 2) {
+      deltaY *= container.clientHeight || 300;
+    }
+    if (deltaY !== 0) {
+      container.scrollTop += deltaY;
+      recomputeStickyFolders();
+    }
+  }, [recomputeStickyFolders]);
+
+  const handleStickyFolderClick = useCallback(
+    (folderPath: string, stickyTop: number) => {
+      const container = workspaceScrollRef.current;
+      const headerEl = folderHeaderRefs.current.get(folderPath);
+      if (container && headerEl) {
+        const containerRect = container.getBoundingClientRect();
+        const headerRect = headerEl.getBoundingClientRect();
+        const headerOffsetInScroll = headerRect.top - containerRect.top + container.scrollTop;
+        pendingCollapseScrollTopRef.current = Math.max(0, headerOffsetInScroll - stickyTop);
+      }
+      setSelectedFolderPath(folderPath);
+      toggleFolder(folderPath);
+    },
+    [toggleFolder]
+  );
 
   const handleCreateFromDialog = async () => {
     let base = newFileName.trim();
@@ -1763,6 +1947,18 @@ function SidebarComponent({
     setRenameFolderName("");
   };
 
+  const ShareToolbarIcon = getToolbarIcon("share", settings.iconPack);
+
+  const renderSharedIndicator = (shareStatus: EffectiveShareStatus, isLoading = false) => (
+    <NoteSharedIndicator
+      status={shareStatus}
+      rootFolderName={openedFolderName}
+      isLoading={isLoading}
+      tooltipSide="left"
+      className="h-3 w-3"
+    />
+  );
+
   const renderNote = (note: Note, depth = 0, hasSpacer = true) => {
     const showFileExtensions = settings?.showFileExtensions === true;
     // In directory mode, show file name (respecting showFileExtensions) to match folder structure.
@@ -1774,6 +1970,8 @@ function SidebarComponent({
     const targetNotes = isMultiSelected ? notes.filter((n) => selectedNoteIds.has(n.id)) : [note];
     const targetCount = targetNotes.length;
     const allFavorited = targetNotes.every((n) => n.isFavorite);
+    const noteShareStatus = getNoteShareStatus(note, sharedState);
+    const isNoteLockedForShare = Boolean((note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content));
 
     if (hasTreeView && !query) {
       return (
@@ -1854,6 +2052,7 @@ function SidebarComponent({
               <NoteIcon note={note} active={activeNoteId === note.id} />
               <span className={`truncate ${activeNoteId === note.id ? "font-semibold text-primary" : "font-normal"}`}>{noteLabel}</span>
               <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                {renderSharedIndicator(noteShareStatus, sharingNoteId === note.id)}
                 <NoteFormatIndicator note={note} active={activeNoteId === note.id} tooltipSide="left" />
                 {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
               </div>
@@ -1909,6 +2108,18 @@ function SidebarComponent({
                     : (t("sidebar.favorite"))}
               </span>
             </ContextMenuItem>
+            {!isMultiSelected && onShareFile && (
+              <ContextMenuItem
+                disabled={isNoteLockedForShare}
+                onClick={() => onShareFile(note)}
+                className="gap-2"
+              >
+                <ShareToolbarIcon className="h-4 w-4" />
+                <span>
+                  {noteShareStatus.isDirect ? t("sidebar.manageShareAction") : t("sidebar.shareFileAction")}
+                </span>
+              </ContextMenuItem>
+            )}
             <ContextMenuItem onClick={() => handleCopyFromContext(note)} className="gap-2">
               <Copy className="h-4 w-4" />
               <span>{isMultiSelected ? `${t("sidebar.copyAction")} (${targetCount})` : t("sidebar.copyAction")}</span>
@@ -2062,6 +2273,7 @@ function SidebarComponent({
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {renderSharedIndicator(noteShareStatus, sharingNoteId === note.id)}
                 <NoteFormatIndicator note={note} active={activeNoteId === note.id} tooltipSide="left" />
                 {note.isFavorite && <Star className="h-3 w-3 text-amber-500 fill-amber-500 shrink-0" />}
                 <span className="shrink-0 text-[10px] text-muted-foreground">
@@ -2126,6 +2338,18 @@ function SidebarComponent({
                   : (t("sidebar.favorite"))}
             </span>
           </ContextMenuItem>
+          {!isMultiSelected && onShareFile && (
+            <ContextMenuItem
+              disabled={isNoteLockedForShare}
+              onClick={() => onShareFile(note)}
+              className="gap-2"
+            >
+              <ShareToolbarIcon className="h-4 w-4" />
+              <span>
+                {noteShareStatus.isDirect ? t("sidebar.manageShareAction") : t("sidebar.shareFileAction")}
+              </span>
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onClick={() => handleCopyFromContext(note)} className="gap-2">
             <Copy className="h-4 w-4" />
             <span>{isMultiSelected ? `${t("sidebar.copyAction")} (${targetCount})` : t("sidebar.copyAction")}</span>
@@ -2199,6 +2423,249 @@ function SidebarComponent({
     );
   };
 
+  const renderFolderContextMenuContent = (node: FolderNode): React.ReactNode => {
+    const folderShareStatus = getFolderShareStatus(node.path, sharedState);
+    return (
+      <ContextMenuContent className="w-52 rounded-xl">
+        {settings?.showFileIcons !== false && (
+          <>
+            <ContextMenuItem onClick={() => setIconPickerTarget({ type: "folder", path: node.path })} className="gap-2">
+              {settings.folderIcons?.[node.path] ? (
+                renderCustomIcon(settings.folderIcons[node.path].icon, "h-4 w-4 shrink-0 text-primary", { color: settings.folderIcons[node.path].color })
+              ) : (
+                (() => {
+                  const FolderIconComp = getToolbarIcon("folder", pack);
+                  return <FolderIconComp className="h-4 w-4 shrink-0 text-primary" />;
+                })()
+              )}
+              <span>{t("sidebar.changeIcon")}</span>
+            </ContextMenuItem>
+            {settings.folderIcons?.[node.path] && (
+              <ContextMenuItem onClick={() => removeFolderIcon(node.path)} className="gap-2 text-muted-foreground hover:text-foreground">
+                <Trash2 className="h-4 w-4" />
+                <span>{t("sidebar.removeIcon")}</span>
+              </ContextMenuItem>
+            )}
+            <ContextMenuSeparator />
+          </>
+        )}
+        {onShareFolder && (
+          <ContextMenuItem onClick={() => onShareFolder(node.path)} className="gap-2">
+            <ShareToolbarIcon className="h-4 w-4" />
+            <span>
+              {folderShareStatus.isDirect ? t("sidebar.manageShareAction") : t("sidebar.shareFolderAction")}
+            </span>
+          </ContextMenuItem>
+        )}
+        {node.path !== "__opened_root__" && (
+          <ContextMenuItem onClick={() => onCopyFolder?.(node.path)} className="gap-2">
+            <Copy className="h-4 w-4" />
+            <span>{t("sidebar.copyAction")}</span>
+          </ContextMenuItem>
+        )}
+        {node.path !== "__opened_root__" && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger className="gap-2">
+              <LinkIcon className="h-4 w-4" />
+              <span>{t("sidebar.copyPath")}</span>
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-52 rounded-xl">
+              <ContextMenuItem onClick={() => handleCopyFolderRelativePath(node.path)} className="gap-2.5 cursor-pointer">
+                <FileText className="h-4 w-4" />
+                <span>{t("sidebar.copyRelativePath")}</span>
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => void handleCopyFolderAbsolutePath(node.path)} className="gap-2.5 cursor-pointer">
+                <Folder className="h-4 w-4" />
+                <span>{t("sidebar.copyAbsolutePath")}</span>
+              </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
+        {node.path === "__opened_root__" && (
+          <ContextMenuItem onClick={() => void handleCopyFolderAbsolutePath(node.path)} className="gap-2 cursor-pointer">
+            <Folder className="h-4 w-4" />
+            <span>{t("sidebar.copyAbsolutePath")}</span>
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem onClick={() => onPasteToFolder?.(node.path)} className="gap-2" disabled={!canPaste}>
+          <ClipboardList className="h-4 w-4" />
+          <span>{t("sidebar.pasteAction")}</span>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() => {
+            setSelectedFolderPath(node.path);
+            setCreateFileDialogOpen(true);
+          }}
+          className="gap-2"
+        >
+          <FileText className="h-4 w-4" />
+          <span>{t("sidebar.createFileAction")}</span>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() => {
+            setSelectedFolderPath(node.path);
+            setCreateFolderDialogOpen(true);
+          }}
+          className="gap-2"
+        >
+          <FolderPlus className="h-4 w-4" />
+          <span>{t("sidebar.createFolderAction")}</span>
+        </ContextMenuItem>
+        {node.path !== "__opened_root__" && (
+          <ContextMenuItem onClick={() => onDuplicateFolder?.(node.path)} className="gap-2">
+            <Files className="h-4 w-4" />
+            <span>{t("sidebar.duplicateAction")}</span>
+          </ContextMenuItem>
+        )}
+        {node.path !== "__opened_root__" && (
+          <ContextMenuItem
+            onClick={() => {
+              const segments = node.path.split("/").filter(Boolean);
+              const currentName = segments[segments.length - 1] || "folder";
+              setRenameTargetFolderPath(node.path);
+              setRenameFolderName(currentName);
+              setRenameFolderDialogOpen(true);
+            }}
+            className="gap-2"
+          >
+            <Pencil className="h-4 w-4" />
+            <span>{t("sidebar.renameAction")}</span>
+          </ContextMenuItem>
+        )}
+        {node.path !== "__opened_root__" && (
+          <ContextMenuItem variant="destructive" onClick={() => handleDeleteFolderFromContext(node.path)} className="gap-2 text-destructive focus:text-destructive">
+            <Trash2 className="h-4 w-4 text-destructive" />
+            <span>{t("sidebar.deleteFolderAction")}</span>
+          </ContextMenuItem>
+        )}
+        {node.path === "__opened_root__" && onCloseWorkspace && (
+          <>
+            <div className="h-[1px] bg-sidebar-border/60 my-1 -mx-1" />
+            <ContextMenuItem onClick={onCloseWorkspace} className="gap-2">
+              <LogOut className="h-4 w-4" />
+              <span>{t("sidebar.closeWorkspace")}</span>
+            </ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    );
+  };
+
+  const renderFolderButton = (
+    node: FolderNode,
+    depth: number,
+    options?: {
+      isSticky?: boolean;
+      stickyTop?: number;
+      headerRef?: (el: HTMLButtonElement | null) => void;
+    }
+  ): React.ReactNode => {
+    const isOpen = openFolders.has(node.path);
+    const hasContent = node.notes.length > 0 || node.children.length > 0;
+    const folderShareStatus = getFolderShareStatus(node.path, sharedState);
+    const isFolderSharing = sharingFolderPath === node.path;
+    const isSticky = options?.isSticky === true;
+
+    return (
+      <button
+        ref={options?.headerRef}
+        data-folder-header={isSticky ? undefined : node.path}
+        data-sticky-folder-item={isSticky ? node.path : undefined}
+        onClick={() => {
+          if (isSticky) {
+            handleStickyFolderClick(node.path, options?.stickyTop ?? 0);
+          } else {
+            setSelectedFolderPath(node.path);
+            toggleFolder(node.path);
+          }
+        }}
+        draggable
+        onDragStart={() => setDraggedItem({ kind: "folder", folderPath: node.path })}
+        onDragEnd={() => {
+          setDraggedItem(null);
+          setDropTargetFolderPath(null);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDropTargetFolderPath(node.path);
+          scheduleFolderExpandOnDrag(node.path, isOpen);
+        }}
+        onDragLeave={() => {
+          if (dropTargetFolderPath === node.path) {
+            setDropTargetFolderPath(null);
+          }
+          if (dragExpandTimeoutRef.current) {
+            window.clearTimeout(dragExpandTimeoutRef.current);
+            dragExpandTimeoutRef.current = null;
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          handleDropToFolder(node.path);
+        }}
+        onContextMenu={() => setSelectedFolderPath(node.path)}
+        className={`relative flex w-full items-center gap-1.5 px-3 ${settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"} font-medium transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
+          dropTargetFolderPath === node.path
+            ? "bg-sidebar-accent/50 text-foreground"
+            : "text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/50"
+        }`}
+        style={{
+          paddingLeft: `${12 + depth * 14}px`,
+        }}
+      >
+        {settings.showGuideLines && Array.from({ length: depth }).map((_, i) => (
+          <span
+            key={i}
+            className="absolute top-0 bottom-0 w-[1px] bg-sidebar-border/40 group-hover/tree-item:bg-sidebar-border/80 transition-colors pointer-events-none z-10"
+            style={{ left: `${18 + i * 14}px` }}
+          />
+        ))}
+        <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`} />
+        {settings?.showFileIcons !== false && (
+          node.path === "__opened_root__" && isCloudWorkspace ? (
+            <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+          ) : settings.folderIcons?.[node.path] ? (
+            renderCustomIcon(settings.folderIcons[node.path].icon, "h-3.5 w-3.5 shrink-0", { color: settings.folderIcons[node.path].color })
+          ) : isOpen ? (
+            React.createElement(getToolbarIcon("folderOpen", settings.iconPack), { className: "h-3.5 w-3.5 shrink-0 text-primary" })
+          ) : (
+            React.createElement(getToolbarIcon("folder", settings.iconPack), { className: "h-3.5 w-3.5 shrink-0 text-primary" })
+          )
+        )}
+        <span className="truncate">{node.name}</span>
+        {(folderShareStatus.isShared || isFolderSharing || (node.path === "__opened_root__" && isLoadingWorkspace) || hasContent) && (
+          <div className="ml-auto flex items-center gap-1.5 shrink-0">
+            {renderSharedIndicator(folderShareStatus, isFolderSharing)}
+            {node.path === "__opened_root__" && isLoadingWorkspace ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground shrink-0" />
+            ) : hasContent ? (
+              <span className="shrink-0 text-[10px] font-medium text-muted-foreground">{node.notes.length + node.children.length}</span>
+            ) : null}
+          </div>
+        )}
+      </button>
+    );
+  };
+
+  const renderFolderHeaderWithContextMenu = (
+    node: FolderNode,
+    depth: number,
+    options?: {
+      isSticky?: boolean;
+      stickyTop?: number;
+    }
+  ): React.ReactNode => (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div className="group/tree-item relative w-full">
+          {renderFolderButton(node, depth, options)}
+        </div>
+      </ContextMenuTrigger>
+      {renderFolderContextMenuContent(node)}
+    </ContextMenu>
+  );
+
   const renderFolderNode = (node: FolderNode, depth = 0): React.ReactNode => {
     if (node.path === "" && !node.name) {
       return (
@@ -2210,86 +2677,18 @@ function SidebarComponent({
     }
 
     const isOpen = openFolders.has(node.path);
-    const hasContent = node.notes.length > 0 || node.children.length > 0;
 
     return (
       <ContextMenu key={node.path}>
         <ContextMenuTrigger asChild>
-          <div className="group/tree-item relative w-full">
-            <div
-              className="sticky w-full bg-sidebar/80 backdrop-blur-sm"
-              style={{
-                top: `${depth * (settings.sidebarDensity === "compact" ? 26 : 30)}px`,
-                zIndex: 20 - Math.min(depth, 10),
-              }}
-            >
-              <button
-                onClick={() => {
-                  setSelectedFolderPath(node.path);
-                  toggleFolder(node.path);
-                }}
-                draggable
-                onDragStart={() => setDraggedItem({ kind: "folder", folderPath: node.path })}
-                onDragEnd={() => {
-                  setDraggedItem(null);
-                  setDropTargetFolderPath(null);
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDropTargetFolderPath(node.path);
-                  scheduleFolderExpandOnDrag(node.path, isOpen);
-                }}
-                onDragLeave={() => {
-                  if (dropTargetFolderPath === node.path) {
-                    setDropTargetFolderPath(null);
-                  }
-                  if (dragExpandTimeoutRef.current) {
-                    window.clearTimeout(dragExpandTimeoutRef.current);
-                    dragExpandTimeoutRef.current = null;
-                  }
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  handleDropToFolder(node.path);
-                }}
-                onContextMenu={() => setSelectedFolderPath(node.path)}
-                className={`relative flex w-full items-center gap-1.5 px-3 bg-transparent ${settings.sidebarDensity === "compact" ? "py-1 text-xs" : "py-1.5 text-[13px]"} font-medium transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none ${
-                  dropTargetFolderPath === node.path
-                    ? "bg-sidebar-accent/50 text-foreground"
-                    : "text-foreground font-semibold hover:text-foreground hover:bg-sidebar-accent/50"
-                }`}
-                style={{
-                  paddingLeft: `${12 + depth * 14}px`,
-                }}
-              >
-                {settings.showGuideLines && Array.from({ length: depth }).map((_, i) => (
-                  <span
-                    key={i}
-                    className="absolute top-0 bottom-0 w-[1px] bg-sidebar-border/40 group-hover/tree-item:bg-sidebar-border/80 transition-colors pointer-events-none z-10"
-                    style={{ left: `${18 + i * 14}px` }}
-                  />
-                ))}
-                <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`} />
-                {settings?.showFileIcons !== false && (
-                  node.path === "__opened_root__" && isCloudWorkspace ? (
-                    <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                  ) : settings.folderIcons?.[node.path] ? (
-                    renderCustomIcon(settings.folderIcons[node.path].icon, "h-3.5 w-3.5 shrink-0", { color: settings.folderIcons[node.path].color })
-                  ) : isOpen ? (
-                    React.createElement(getToolbarIcon("folderOpen", settings.iconPack), { className: "h-3.5 w-3.5 shrink-0 text-primary" })
-                  ) : (
-                    React.createElement(getToolbarIcon("folder", settings.iconPack), { className: "h-3.5 w-3.5 shrink-0 text-primary" })
-                  )
-                )}
-                <span className="truncate">{node.name}</span>
-                {node.path === "__opened_root__" && isLoadingWorkspace ? (
-                  <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-muted-foreground shrink-0" />
-                ) : hasContent ? (
-                  <span className="ml-auto shrink-0 text-[10px] font-medium text-muted-foreground">{node.notes.length + node.children.length}</span>
-                ) : null}
-              </button>
-            </div>
+          <div
+            data-folder-subtree={node.path}
+            ref={getFolderSubtreeRef(node.path)}
+            className="group/tree-item relative w-full"
+          >
+            {renderFolderButton(node, depth, {
+              headerRef: getFolderHeaderRef(node.path),
+            })}
             {isOpen && (
               <div className="relative w-full luno-tree-reveal">
                 <div
@@ -2316,123 +2715,118 @@ function SidebarComponent({
             )}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-52 rounded-xl">
-          {settings?.showFileIcons !== false && (
-            <>
-              <ContextMenuItem onClick={() => setIconPickerTarget({ type: "folder", path: node.path })} className="gap-2">
-                {settings.folderIcons?.[node.path] ? (
-                  renderCustomIcon(settings.folderIcons[node.path].icon, "h-4 w-4 shrink-0 text-primary", { color: settings.folderIcons[node.path].color })
-                ) : (
-                  (() => {
-                    const FolderIconComp = getToolbarIcon("folder", pack);
-                    return <FolderIconComp className="h-4 w-4 shrink-0 text-primary" />;
-                  })()
-                )}
-                <span>{t("sidebar.changeIcon")}</span>
-              </ContextMenuItem>
-              {settings.folderIcons?.[node.path] && (
-                <ContextMenuItem onClick={() => removeFolderIcon(node.path)} className="gap-2 text-muted-foreground hover:text-foreground">
-                  <Trash2 className="h-4 w-4" />
-                  <span>{t("sidebar.removeIcon")}</span>
-                </ContextMenuItem>
-              )}
-              <ContextMenuSeparator />
-            </>
-          )}
-          {node.path !== "__opened_root__" && (
-            <ContextMenuItem onClick={() => onCopyFolder?.(node.path)} className="gap-2">
-              <Copy className="h-4 w-4" />
-              <span>{t("sidebar.copyAction")}</span>
-            </ContextMenuItem>
-          )}
-          {node.path !== "__opened_root__" && (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger className="gap-2">
-                <LinkIcon className="h-4 w-4" />
-                <span>{t("sidebar.copyPath")}</span>
-              </ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-52 rounded-xl">
-                <ContextMenuItem onClick={() => handleCopyFolderRelativePath(node.path)} className="gap-2.5 cursor-pointer">
-                  <FileText className="h-4 w-4" />
-                  <span>{t("sidebar.copyRelativePath")}</span>
-                </ContextMenuItem>
-                <ContextMenuItem onClick={() => void handleCopyFolderAbsolutePath(node.path)} className="gap-2.5 cursor-pointer">
-                  <Folder className="h-4 w-4" />
-                  <span>{t("sidebar.copyAbsolutePath")}</span>
-                </ContextMenuItem>
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          )}
-          {node.path === "__opened_root__" && (
-            <ContextMenuItem onClick={() => void handleCopyFolderAbsolutePath(node.path)} className="gap-2 cursor-pointer">
-              <Folder className="h-4 w-4" />
-              <span>{t("sidebar.copyAbsolutePath")}</span>
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem onClick={() => onPasteToFolder?.(node.path)} className="gap-2" disabled={!canPaste}>
-            <ClipboardList className="h-4 w-4" />
-            <span>{t("sidebar.pasteAction")}</span>
-          </ContextMenuItem>
-          <ContextMenuItem
-            onClick={() => {
-              setSelectedFolderPath(node.path);
-              setCreateFileDialogOpen(true);
-            }}
-            className="gap-2"
-          >
-            <FileText className="h-4 w-4" />
-            <span>{t("sidebar.createFileAction")}</span>
-          </ContextMenuItem>
-          <ContextMenuItem
-            onClick={() => {
-              setSelectedFolderPath(node.path);
-              setCreateFolderDialogOpen(true);
-            }}
-            className="gap-2"
-          >
-            <FolderPlus className="h-4 w-4" />
-            <span>{t("sidebar.createFolderAction")}</span>
-          </ContextMenuItem>
-          {node.path !== "__opened_root__" && (
-            <ContextMenuItem onClick={() => onDuplicateFolder?.(node.path)} className="gap-2">
-              <Files className="h-4 w-4" />
-              <span>{t("sidebar.duplicateAction")}</span>
-            </ContextMenuItem>
-          )}
-          {node.path !== "__opened_root__" && (
-            <ContextMenuItem
-              onClick={() => {
-                const segments = node.path.split("/").filter(Boolean);
-                const currentName = segments[segments.length - 1] || "folder";
-                setRenameTargetFolderPath(node.path);
-                setRenameFolderName(currentName);
-                setRenameFolderDialogOpen(true);
-              }}
-              className="gap-2"
-            >
-              <Pencil className="h-4 w-4" />
-              <span>{t("sidebar.renameAction")}</span>
-            </ContextMenuItem>
-          )}
-          {node.path !== "__opened_root__" && (
-            <ContextMenuItem variant="destructive" onClick={() => handleDeleteFolderFromContext(node.path)} className="gap-2 text-destructive focus:text-destructive">
-              <Trash2 className="h-4 w-4 text-destructive" />
-              <span>{t("sidebar.deleteFolderAction")}</span>
-            </ContextMenuItem>
-          )}
-          {node.path === "__opened_root__" && onCloseWorkspace && (
-            <>
-              <div className="h-[1px] bg-sidebar-border/60 my-1 -mx-1" />
-              <ContextMenuItem onClick={onCloseWorkspace} className="gap-2">
-                <LogOut className="h-4 w-4" />
-                <span>{t("sidebar.closeWorkspace")}</span>
-              </ContextMenuItem>
-            </>
-          )}
-        </ContextMenuContent>
+        {renderFolderContextMenuContent(node)}
       </ContextMenu>
     );
   };
+
+  const stickyFolders = stickyFoldersState.entries;
+  const stickyOverlayHeight = stickyFoldersState.totalHeight;
+
+  const renderWorkspaceTree = (): React.ReactNode => (
+    <div
+      data-workspace-tree="true"
+      className="flex-1 min-h-0 flex flex-col overflow-hidden"
+    >
+      {/* Fixed Workspace Root Folder */}
+      {hasNamedWorkspaceRoot && (
+        <div
+          data-workspace-root-fixed="true"
+          onWheel={handleStickyOverlayWheel}
+          className="shrink-0 px-1.5"
+        >
+          {renderFolderHeaderWithContextMenu(folderTree, 0)}
+        </div>
+      )}
+
+      {/* Scrollable Workspace Contents + Sticky Open Ancestor Folders */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        {stickyFolders.length > 0 && (
+          <div
+            data-sticky-folders-overlay="true"
+            onWheel={handleStickyOverlayWheel}
+            className="absolute inset-x-0 top-0 z-20 overflow-hidden px-1.5"
+            style={{ height: `${stickyOverlayHeight}px` }}
+          >
+            {stickyFolders.map((item) => {
+              const slotHeight = Math.max(0, item.height + item.pushOffset);
+              return (
+                <div
+                  key={item.node.path}
+                  data-sticky-folder-slot={item.node.path}
+                  className="overflow-hidden"
+                  style={{ height: `${slotHeight}px` }}
+                >
+                  <div
+                    style={
+                      item.pushOffset !== 0
+                        ? { transform: `translateY(${item.pushOffset}px)` }
+                        : undefined
+                    }
+                  >
+                    {renderFolderHeaderWithContextMenu(item.node, item.depth, {
+                      isSticky: true,
+                      stickyTop: item.stickyTop,
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div
+          ref={setWorkspaceScrollContainerRef}
+          data-workspace-scroll-container="true"
+          onScroll={recomputeStickyFolders}
+          onAnimationEnd={recomputeStickyFolders}
+          className="no-scrollbar h-full overflow-y-auto px-1.5 pb-4"
+          style={
+            stickyOverlayHeight > 0
+              ? {
+                  clipPath: `inset(${stickyOverlayHeight}px 0 0 0)`,
+                  scrollPaddingTop: `${stickyOverlayHeight}px`,
+                }
+              : undefined
+          }
+        >
+          {hasNamedWorkspaceRoot ? (
+            openFolders.has(folderTree.path) ? (
+              <ContextMenu>
+                <ContextMenuTrigger asChild>
+                  <div
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setDropTargetFolderPath(folderTree.path);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetFolderPath === folderTree.path) {
+                        setDropTargetFolderPath(null);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleDropToFolder(folderTree.path);
+                    }}
+                    className={`min-h-full w-full luno-tree-reveal ${
+                      dropTargetFolderPath === folderTree.path ? "rounded-md bg-sidebar-accent/30" : ""
+                    }`}
+                  >
+                    {folderTree.notes.map((note) => renderNote(note, 1))}
+                    {folderTree.children.map((child) => renderFolderNode(child, 1))}
+                  </div>
+                </ContextMenuTrigger>
+                {renderFolderContextMenuContent(folderTree)}
+              </ContextMenu>
+            ) : null
+          ) : (
+            renderFolderNode(folderTree, 0)
+          )}
+        </div>
+      </div>
+    </div>
+  );
 
   const isCompactLayout = settings?.appLayout === "compact";
   const isCollapsed = !isCompactLayout && sidebarOpen === false && !isMobile;
@@ -2665,7 +3059,11 @@ function SidebarComponent({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl">
-                      <img src={lunoLogo} alt="Luno Logo" className="h-[18px] w-[18px] object-contain shrink-0 luno-app-logo" />
+                      <LunoLogoIcon
+                        data-sidebar-app-logo="true"
+                        aria-label="Luno"
+                        className="h-[18px] w-[18px] shrink-0 text-primary transition-colors duration-200"
+                      />
                     </div>
                   </TooltipTrigger>
                   <TooltipContent side="right" sideOffset={8}>
@@ -3078,19 +3476,21 @@ function SidebarComponent({
                     </div>
 
                     {/* Workspace File/Folder List */}
-                    <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${effectiveNotes.length === 0 && !hasTreeView ? "flex flex-col" : ""}`}>
-                      {effectiveNotes.length === 0 && !hasTreeView ? (
+                    {effectiveNotes.length === 0 && !hasTreeView ? (
+                      <div className="no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 flex flex-col">
                         <EmptyState
                           variant="compact"
                           icon={<Folder className="opacity-50 text-primary" />}
                           title={t("sidebar.noNotes")}
                         />
-                      ) : hasTreeView ? (
-                        renderFolderNode(folderTree)
-                      ) : (
-                        effectiveNotes.map((note) => renderNote(note))
-                      )}
-                    </div>
+                      </div>
+                    ) : hasTreeView ? (
+                      renderWorkspaceTree()
+                    ) : (
+                      <div className="no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4">
+                        {effectiveNotes.map((note) => renderNote(note))}
+                      </div>
+                    )}
                   </>
                 ) : activeSection === "search" ? (
                   <>
@@ -3901,6 +4301,13 @@ function SidebarComponent({
                                       <span className={`truncate text-xs ${isSelected ? "font-semibold text-primary" : "font-normal text-foreground"}`}>
                                         {noteLabel}
                                       </span>
+                                      <NoteSharedIndicator
+                                        note={item}
+                                        sharedState={sharedState}
+                                        rootFolderName={openedFolderName}
+                                        tooltipSide="left"
+                                        className="h-3 w-3"
+                                      />
                                     </div>
 
                                     {/* 3-dots Dropdown Menu Button */}
@@ -4010,7 +4417,10 @@ function SidebarComponent({
                   >
                     {/* Normal state: Logo */}
                     <span className="transition-all duration-200 group-hover:scale-0 group-hover:opacity-0 flex items-center justify-center">
-                      <img src={lunoLogo} alt="Luno Logo" className="h-[18px] w-[18px] object-contain shrink-0 luno-app-logo" />
+                      <LunoLogoIcon
+                        data-sidebar-app-logo="true"
+                        className="h-[18px] w-[18px] shrink-0 text-primary transition-colors duration-200"
+                      />
                     </span>
 
                     {/* Hover state: Open Sidebar Button */}
@@ -4300,12 +4710,12 @@ function SidebarComponent({
           <div key="expanded" className="flex flex-col h-full w-full min-w-0 animate-in fade-in duration-150">
             {/* Brand Header */}
             <div className="flex h-10 shrink-0 items-center justify-between px-3.5 border-b border-sidebar-border/30">
-              <div className="flex items-center gap-2.5">
-                <div className="relative flex h-[20px] w-[20px] items-center justify-center shrink-0">
-                  <img src={lunoLogo} alt="Luno Logo" className="h-[20px] w-auto object-contain shrink-0 luno-app-logo" />
-                </div>
-                <span className="font-krona text-[15px] font-normal tracking-tight text-foreground">Luno</span>
-              </div>
+              <SidebarBrandPopover
+                onOpenWhatsNew={() => {
+                  onSelect("whats-new");
+                  if (isMobile) onClose?.();
+                }}
+              />
 
               <Button type="button" variant="ghost" size="icon" className="h-7 w-7 rounded-lg text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors" onClick={onClose}>
                 {renderIcon("panelLeft", "h-4 w-4")}
@@ -4531,19 +4941,21 @@ function SidebarComponent({
             </div>
 
             {/* Tree Content */}
-            <div className={`no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filtered.length === 0 && (query || !hasTreeView) ? "flex flex-col" : ""}`}>
-              {filtered.length === 0 && (query || !hasTreeView) ? (
+            {filtered.length === 0 && (query || !hasTreeView) ? (
+              <div className="no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 flex flex-col">
                 <EmptyState
                   variant="compact"
                   icon={query ? <Search /> : <FileText />}
                   title={query ? t("sidebar.noResults") : t("sidebar.noNotes")}
                 />
-              ) : hasTreeView && !query ? (
-                renderFolderNode(folderTree)
-              ) : (
-                filtered.map((note) => renderNote(note))
-              )}
-            </div>
+              </div>
+            ) : hasTreeView && !query ? (
+              renderWorkspaceTree()
+            ) : (
+              <div className="no-scrollbar flex-1 min-h-0 overflow-y-auto px-1.5 pb-4">
+                {filtered.map((note) => renderNote(note))}
+              </div>
+            )}
 
             {/* Sidebar Footer */}
             <div className="border-t border-sidebar-border/60 px-3 py-2 flex items-center justify-between shrink-0 bg-sidebar/80 backdrop-blur-sm">
@@ -5006,6 +5418,11 @@ function areSidebarPropsEqual(prevProps: SidebarProps, nextProps: SidebarProps):
   if (prevProps.trashCount !== nextProps.trashCount) return false;
   if (prevProps.trashedNotes !== nextProps.trashedNotes) return false;
   if (prevProps.onSelect !== nextProps.onSelect) return false;
+  if (prevProps.sharingFolderPath !== nextProps.sharingFolderPath) return false;
+  if (prevProps.sharingNoteId !== nextProps.sharingNoteId) return false;
+  if (prevProps.onShareFolder !== nextProps.onShareFolder) return false;
+  if (prevProps.onShareFile !== nextProps.onShareFile) return false;
+  if (!areSharedStatesEqual(prevProps.sharedState, nextProps.sharedState)) return false;
 
   const prevFp = prevProps.folderPaths;
   const nextFp = nextProps.folderPaths;
@@ -5031,6 +5448,8 @@ function areSidebarPropsEqual(prevProps: SidebarProps, nextProps: SidebarProps):
       p.folderPath !== n.folderPath ||
       p.fileType !== n.fileType ||
       p.isFavorite !== n.isFavorite ||
+      p.isShared !== n.isShared ||
+      p.driveShareLink !== n.driveShareLink ||
       p.isLocked !== n.isLocked ||
       p.isDecrypted !== n.isDecrypted ||
       p.icon !== n.icon ||
