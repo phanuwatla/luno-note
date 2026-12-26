@@ -5,7 +5,7 @@ import {
   Layers,
   RotateCcw,
   Trash2,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import {
   ContextMenu,
   ContextMenuContent,

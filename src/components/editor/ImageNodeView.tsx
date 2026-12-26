@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { NodeViewWrapper, NodeViewProps } from "@tiptap/react";
-import { Maximize2, RotateCcw, X, ImageOff, Pencil, Copy, Scissors, Trash2, ExternalLink, FolderOpen, Download, Link as LinkIcon, FileText, Folder } from "lucide-react";
+import { Maximize2, RotateCcw, X, ImageOff, Pencil, Copy, Scissors, Trash2, ExternalLink, FolderOpen, Download, Link as LinkIcon, FileText, Folder } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ContextMenu,

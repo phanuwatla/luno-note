@@ -300,6 +300,13 @@ export const CanvasBackgroundLayer = React.memo(function CanvasBackgroundLayer({
       rafRef.current = null;
       const canvas = canvasRef.current;
       if (!canvas) return;
+      const parent = canvas.parentElement;
+      if (parent && parent.clientWidth > 0 && parent.clientHeight > 0) {
+        sizeRef.current = {
+          width: parent.clientWidth,
+          height: parent.clientHeight,
+        };
+      }
       const { width, height } = sizeRef.current;
       if (width <= 0 || height <= 0) return;
 

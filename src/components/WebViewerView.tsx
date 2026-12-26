@@ -16,7 +16,7 @@ import {
   FileCode,
   MoreVertical,
   Info,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { AnimatePresence } from "framer-motion";
 import BrowserRightPanel from "@/components/BrowserRightPanel";
 import { addBrowserHistory } from "@/lib/browserStorage";
@@ -1011,9 +1011,9 @@ export default function WebViewerView({
 
         {/* Web View Main Area */}
         <div className="flex-1 w-full h-full bg-background overflow-hidden flex flex-row">
-          <div className="flex-1 relative w-full h-full bg-background overflow-hidden flex flex-col min-w-0">
+          <div className="@container flex-1 relative w-full h-full bg-background overflow-hidden flex flex-col min-w-0">
             {loadError ? (
-              <div className="flex-1 w-full h-full bg-background overflow-y-auto p-6 sm:p-8 flex flex-col items-center justify-center">
+              <div className="flex-1 w-full h-full bg-background overflow-y-auto p-6 @sm:p-8 flex flex-col items-center justify-center">
                 <div className="max-w-md w-full flex flex-col items-start text-left space-y-3.5 animate-in fade-in-50 duration-200">
                   {/* Lucide Frown Icon */}
                   <div className="text-muted-foreground/80 select-none pb-0.5">

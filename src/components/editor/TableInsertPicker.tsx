@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -198,7 +198,7 @@ export const TableInsertPicker: React.FC<TableInsertPickerProps> = ({
         </button>
 
         {showCustom && (
-          <form onSubmit={handleCustomSubmit} noValidate className="mt-2 space-y-2 px-0.5">
+          <form onSubmit={handleCustomSubmit} noValidate className="mt-2 space-y-2 px-0.5 luno-tree-reveal">
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1">
                 <span className="text-[11px] text-muted-foreground">

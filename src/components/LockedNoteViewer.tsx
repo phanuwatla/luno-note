@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Lock, KeyRound, Eye, EyeOff, AlertCircle, Shield } from "lucide-react";
+import { Lock, KeyRound, Eye, EyeOff, AlertCircle, Shield } from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";

@@ -18,7 +18,7 @@ import {
   ArrowDownAZ,
   ArrowUpAZ,
   Calendar,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -354,12 +354,12 @@ export default function TrashView({
   };
 
   return (
-      <div data-trash-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+      <div data-trash-view="true" className="@container flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
         <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0 overflow-hidden">
           {/* 1. Header Section */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+          <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5 min-w-0">
-              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground truncate">
+              <h1 className="text-xl @md:text-2xl font-bold tracking-tight text-foreground truncate">
                 {t("trash.title")}
               </h1>
               <p className="text-xs text-muted-foreground truncate">
@@ -370,8 +370,8 @@ export default function TrashView({
             </div>
 
             {/* Functional Search Input Box & Controls */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
+            <div className="flex items-center gap-2.5 w-full @md:w-auto shrink-0">
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary flex-1 min-w-0 @md:flex-none @md:w-64 transition-all shadow-none group">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <input
                   ref={searchInputRef}
@@ -642,7 +642,7 @@ export default function TrashView({
           </div>
 
           {/* 2. Metric Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+          <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3 shrink-0">
             {/* Card 1: Files in Trash */}
             <div className="flex items-center gap-3.5 rounded-xl border border-border/70 bg-card p-3.5 shadow-sm hover:border-primary/60 hover:bg-muted/50 transition-all">
               <Files className="h-5 w-5 text-foreground/80 shrink-0 stroke-[1.8]" />
@@ -685,10 +685,10 @@ export default function TrashView({
                   />
                 </div>
                 <div className="flex-1 min-w-[140px] px-2 truncate">{t("trash.file")}</div>
-                <div className="w-44 lg:w-56 hidden md:block px-2 shrink-0 truncate">{t("trash.colOriginalLocation")}</div>
-                <div className="w-28 hidden sm:block px-2 shrink-0 truncate">{t("trash.deleted2")}</div>
-                <div className="w-24 hidden lg:block px-2 shrink-0 truncate">{t("trash.colSize")}</div>
-                <div className="w-24 px-2 text-right sm:text-left shrink-0">{t("trash.colExpiresIn")}</div>
+                <div className="w-44 @lg:w-56 hidden @md:block px-2 shrink-0 truncate">{t("trash.colOriginalLocation")}</div>
+                <div className="w-28 hidden @sm:block px-2 shrink-0 truncate">{t("trash.deleted2")}</div>
+                <div className="w-24 hidden @lg:block px-2 shrink-0 truncate">{t("trash.colSize")}</div>
+                <div className="w-24 px-2 text-right @sm:text-left shrink-0">{t("trash.colExpiresIn")}</div>
               </div>
 
               {/* Table Body (Scrollable rows) */}
@@ -782,7 +782,7 @@ export default function TrashView({
                         </div>
 
                         {/* Original Location (without >) */}
-                        <div className="w-44 lg:w-56 hidden md:flex items-center gap-1.5 px-2 text-muted-foreground overflow-hidden shrink-0">
+                        <div className="w-44 @lg:w-56 hidden @md:flex items-center gap-1.5 px-2 text-muted-foreground overflow-hidden shrink-0">
                           {renderFolderIcon(originalFolderPath, "h-3.5 w-3.5")}
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -797,17 +797,17 @@ export default function TrashView({
                         </div>
 
                         {/* Deleted Timestamp */}
-                        <div className="w-28 hidden sm:block px-2 text-muted-foreground text-xs truncate font-normal shrink-0">
+                        <div className="w-28 hidden @sm:block px-2 text-muted-foreground text-xs truncate font-normal shrink-0">
                           {formatDeletedTime(note.deletedAt)}
                         </div>
 
                         {/* Size */}
-                        <div className="w-24 hidden lg:block px-2 text-muted-foreground text-xs font-normal shrink-0">
+                        <div className="w-24 hidden @lg:block px-2 text-muted-foreground text-xs font-normal shrink-0">
                           {formatByteSize(note.size || 0)}
                         </div>
 
                         {/* Expires In */}
-                        <div className="w-24 px-2 text-right sm:text-left shrink-0">
+                        <div className="w-24 px-2 text-right @sm:text-left shrink-0">
                           <span className={`text-xs ${exp.colorClass}`}>
                             {exp.text}
                           </span>

@@ -17,7 +17,7 @@ import {
   VolumeX,
   FileText,
   Folder,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ContextMenu,

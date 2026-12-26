@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "@/components/shared/AppIcon";
 import {
   DropdownMenu,
   DropdownMenuContent,

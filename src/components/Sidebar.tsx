@@ -50,12 +50,12 @@ import {
   MoreHorizontal,
   LayoutTemplate,
   Link as LinkIcon,
-} from "lucide-react";
+  ChevronRight,
+} from "@/components/shared/AppIcon";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { SparklesIcon as Sparkles } from "@/components/icons/SparklesIcon";
 import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import { SidebarBrandPopover } from "@/components/SidebarBrandPopover";
-import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -576,6 +576,12 @@ function SidebarComponent({
   const [navFilter, setNavFilter] = useState<"all" | "explore" | "favorites" | "tags" | "trash">("all");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<"workspace" | "search" | "templates" | "luno-ai" | "favorites" | "tags" | "trash">("workspace");
+  const [hasMountedSidebarAi, setHasMountedSidebarAi] = useState(false);
+  useEffect(() => {
+    if (settings?.appLayout === "compact" && sidebarOpen && activeSection === "luno-ai" && !hasMountedSidebarAi) {
+      setHasMountedSidebarAi(true);
+    }
+  }, [settings?.appLayout, sidebarOpen, activeSection, hasMountedSidebarAi]);
   const [openTemplateFolders, setOpenTemplateFolders] = useState<Set<string>>(
     () => getInitialOpenTemplateFolders()
   );
@@ -3334,7 +3340,7 @@ function SidebarComponent({
             </div>
 
             {/* 2. Workspace / Search / Favorites / Tags / Trash Panel (Rendered when sidebarOpen is true) */}
-            {sidebarOpen && (
+            {sidebarOpen && activeSection !== "luno-ai" && (
               <div
                 key={activeSection}
                 className="flex flex-col h-full overflow-hidden luno-section-enter"
@@ -3749,187 +3755,6 @@ function SidebarComponent({
                           })}
                         </div>
                       )}
-                    </div>
-                  </>
-                ) : activeSection === "luno-ai" ? (
-                  <>
-                    {/* Luno AI Panel Header */}
-                    <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
-                      <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
-                        {lunoAiHistoryOpen
-                          ? (t("lunoAi.chatHistory"))
-                          : (t("sidebar.lunoAi"))}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0 h-6">
-                        {lunoAiHistoryOpen ? (
-                          <>
-                            {/* Clear All History Button */}
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={t("lunoAi.clearAll")}
-                                  className="h-6 w-6 rounded-md text-foreground hover:text-destructive hover:bg-sidebar-accent cursor-pointer"
-                                  onClick={() => {
-                                    window.dispatchEvent(new CustomEvent("luno-ai:clear-history"));
-                                  }}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("lunoAi.clearAll")}</TooltipContent>
-                            </Tooltip>
-
-                            {/* Close History Button */}
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={t("lunoAi.closePanel")}
-                                  className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer"
-                                  onClick={() => {
-                                    window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
-                                  }}
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("lunoAi.closePanel")}</TooltipContent>
-                            </Tooltip>
-                          </>
-                        ) : (
-                          <>
-                            {/* New Chat Button */}
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={t("lunoAi.newChat")}
-                                  className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
-                                  onClick={() => {
-                                    window.dispatchEvent(new CustomEvent("luno-ai:new-chat"));
-                                  }}
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("lunoAi.newChat")}</TooltipContent>
-                            </Tooltip>
-
-                            {/* History Button */}
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={t("lunoAi.chatHistory")}
-                                  className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
-                                  onClick={() => {
-                                    window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
-                                  }}
-                                >
-                                  <History className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{t("lunoAi.chatHistory")}</TooltipContent>
-                            </Tooltip>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Luno AI View Body */}
-                    <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
-                      <Suspense fallback={<PageLoader compact />}>
-                        <LunoAiView
-                          isSidebar={true}
-                          notes={notes}
-                          openedFolderName={openedFolderName}
-                          activeNote={notes.find((n) => n.id === activeNoteId) ?? null}
-                          onInsertToActiveNote={(text, imagePayload) => {
-                            const targetNote = notes.find((n) => n.id === activeNoteId) ?? notes[0];
-                            if (!targetNote) return;
-                            let wasHandled = false;
-                            window.dispatchEvent(
-                              new CustomEvent("luno:insert-to-active-editor", {
-                                detail: {
-                                  noteId: targetNote.id,
-                                  text,
-                                  images: imagePayload?.images,
-                                  captionText: imagePayload?.captionText,
-                                  onHandled: () => {
-                                    wasHandled = true;
-                                  },
-                                },
-                              })
-                            );
-                            if (!wasHandled && onUpdateNote) {
-                              const isHtml =
-                                targetNote.contentFormat === "html" ||
-                                Boolean(targetNote.fileName?.toLowerCase().endsWith(".html"));
-                              const contentToAppend = isHtml && imagePayload?.htmlContent ? imagePayload.htmlContent : text;
-                              const existingContent = targetNote.content || "";
-                              const updatedContent = existingContent.trim()
-                                ? `${existingContent}\n\n${contentToAppend}`
-                                : contentToAppend;
-                              onUpdateNote(targetNote.id, { content: updatedContent });
-                            }
-                            toast({
-                              title: t("lunoAi.insertSuccessTitle"),
-                              description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
-                              }),
-                            });
-                          }}
-                          onInsertToSelectedNote={(targetNoteId, text, imagePayload) => {
-                            const targetNote = notes.find((n) => n.id === targetNoteId);
-                            if (!targetNote) return;
-                            let wasHandled = false;
-                            window.dispatchEvent(
-                              new CustomEvent("luno:insert-to-active-editor", {
-                                detail: {
-                                  noteId: targetNote.id,
-                                  text,
-                                  images: imagePayload?.images,
-                                  captionText: imagePayload?.captionText,
-                                  onHandled: () => {
-                                    wasHandled = true;
-                                  },
-                                },
-                              })
-                            );
-                            if (!wasHandled && onUpdateNote) {
-                              const isHtml =
-                                targetNote.contentFormat === "html" ||
-                                Boolean(targetNote.fileName?.toLowerCase().endsWith(".html"));
-                              const contentToAppend = isHtml && imagePayload?.htmlContent ? imagePayload.htmlContent : text;
-                              const existingContent = targetNote.content || "";
-                              const updatedContent = existingContent.trim()
-                                ? `${existingContent}\n\n${contentToAppend}`
-                                : contentToAppend;
-                              onUpdateNote(targetNote.id, { content: updatedContent });
-                            }
-                            toast({
-                              title: t("lunoAi.insertSuccessTitle"),
-                              description: t("lunoAi.insertToNoteSuccess", {
-                                name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
-                              }),
-                            });
-                          }}
-                          onCreateNewNote={(fileName, content, folderPath) => {
-                            void onCreate(folderPath, { initialName: fileName, initialContent: content });
-                          }}
-                          onOpenSettings={onOpenSettings}
-                          onOpenWebTab={onOpenWebTab}
-                        />
-                      </Suspense>
                     </div>
                   </>
                 ) : activeSection === "favorites" ? (
@@ -4397,6 +4222,202 @@ function SidebarComponent({
                     )}
                   </>
                 ) : null}
+              </div>
+            )}
+
+            {/* Keep Luno AI sidebar panel mounted once opened so background replies complete and notify even after switching sections or collapsing */}
+            {(hasMountedSidebarAi || (sidebarOpen && activeSection === "luno-ai")) && (
+              <div
+                className={
+                  sidebarOpen && activeSection === "luno-ai"
+                    ? "flex flex-col h-full overflow-hidden luno-section-enter"
+                    : "hidden"
+                }
+                style={{ width: `${explorerWidth}px`, minWidth: `${explorerWidth}px` }}
+              >
+                {/* Luno AI Panel Header */}
+                <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5 rounded-lg">
+                  <span className="text-[10px] font-semibold tracking-wider text-foreground uppercase truncate pr-1 leading-none flex items-center h-6 select-none">
+                    {lunoAiHistoryOpen
+                      ? (t("lunoAi.chatHistory"))
+                      : (t("sidebar.lunoAi"))}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0 h-6">
+                    {lunoAiHistoryOpen ? (
+                      <>
+                        {/* Clear All History Button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("lunoAi.clearAll")}
+                              className="h-6 w-6 rounded-md text-foreground hover:text-destructive hover:bg-sidebar-accent cursor-pointer"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent("luno-ai:clear-history"));
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>{t("lunoAi.clearAll")}</TooltipContent>
+                        </Tooltip>
+
+                        {/* Close History Button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("lunoAi.closePanel")}
+                              className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
+                              }}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>{t("lunoAi.closePanel")}</TooltipContent>
+                        </Tooltip>
+                      </>
+                    ) : (
+                      <>
+                        {/* New Chat Button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("lunoAi.newChat")}
+                              className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent("luno-ai:new-chat"));
+                              }}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>{t("lunoAi.newChat")}</TooltipContent>
+                        </Tooltip>
+
+                        {/* History Button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("lunoAi.chatHistory")}
+                              className="h-6 w-6 rounded-md text-foreground hover:text-foreground hover:bg-sidebar-accent"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent("luno-ai:toggle-history"));
+                              }}
+                            >
+                              <History className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>{t("lunoAi.chatHistory")}</TooltipContent>
+                        </Tooltip>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Luno AI View Body */}
+                <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
+                  <Suspense fallback={<PageLoader compact />}>
+                    <LunoAiView
+                      isSidebar={true}
+                      isVisible={Boolean(sidebarOpen && activeSection === "luno-ai")}
+                      onFocusAiView={() => {
+                        setActiveSection("luno-ai");
+                        if (!sidebarOpen) onOpenSidebar?.();
+                      }}
+                      notes={notes}
+                      openedFolderName={openedFolderName}
+                      activeNote={notes.find((n) => n.id === activeNoteId) ?? null}
+                      onInsertToActiveNote={(text, imagePayload) => {
+                        const targetNote = notes.find((n) => n.id === activeNoteId) ?? notes[0];
+                        if (!targetNote) return;
+                        let wasHandled = false;
+                        window.dispatchEvent(
+                          new CustomEvent("luno:insert-to-active-editor", {
+                            detail: {
+                              noteId: targetNote.id,
+                              text,
+                              images: imagePayload?.images,
+                              captionText: imagePayload?.captionText,
+                              onHandled: () => {
+                                wasHandled = true;
+                              },
+                            },
+                          })
+                        );
+                        if (!wasHandled && onUpdateNote) {
+                          const isHtml =
+                            targetNote.contentFormat === "html" ||
+                            Boolean(targetNote.fileName?.toLowerCase().endsWith(".html"));
+                          const contentToAppend = isHtml && imagePayload?.htmlContent ? imagePayload.htmlContent : text;
+                          const existingContent = targetNote.content || "";
+                          const updatedContent = existingContent.trim()
+                            ? `${existingContent}\n\n${contentToAppend}`
+                            : contentToAppend;
+                          onUpdateNote(targetNote.id, { content: updatedContent });
+                        }
+                        toast({
+                          title: t("lunoAi.insertSuccessTitle"),
+                          description: t("lunoAi.insertToNoteSuccess", {
+                            name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
+                          }),
+                        });
+                      }}
+                      onInsertToSelectedNote={(targetNoteId, text, imagePayload) => {
+                        const targetNote = notes.find((n) => n.id === targetNoteId);
+                        if (!targetNote) return;
+                        let wasHandled = false;
+                        window.dispatchEvent(
+                          new CustomEvent("luno:insert-to-active-editor", {
+                            detail: {
+                              noteId: targetNote.id,
+                              text,
+                              images: imagePayload?.images,
+                              captionText: imagePayload?.captionText,
+                              onHandled: () => {
+                                wasHandled = true;
+                              },
+                            },
+                          })
+                        );
+                        if (!wasHandled && onUpdateNote) {
+                          const isHtml =
+                            targetNote.contentFormat === "html" ||
+                            Boolean(targetNote.fileName?.toLowerCase().endsWith(".html"));
+                          const contentToAppend = isHtml && imagePayload?.htmlContent ? imagePayload.htmlContent : text;
+                          const existingContent = targetNote.content || "";
+                          const updatedContent = existingContent.trim()
+                            ? `${existingContent}\n\n${contentToAppend}`
+                            : contentToAppend;
+                          onUpdateNote(targetNote.id, { content: updatedContent });
+                        }
+                        toast({
+                          title: t("lunoAi.insertSuccessTitle"),
+                          description: t("lunoAi.insertToNoteSuccess", {
+                            name: getNoteDisplayName(targetNote, settings?.showFileExtensions === true, t("editor.noteLabel")),
+                          }),
+                        });
+                      }}
+                      onCreateNewNote={(fileName, content, folderPath) => {
+                        void onCreate(folderPath, { initialName: fileName, initialContent: content });
+                      }}
+                      onOpenSettings={onOpenSettings}
+                      onOpenWebTab={onOpenWebTab}
+                    />
+                  </Suspense>
+                </div>
               </div>
             )}
           </>

@@ -16,7 +16,7 @@ import {
   type IconCategoryGroup,
   type IconPackId,
 } from "@/lib/iconPacks";
-import { Search, X, Check, Trash2, Smile, Palette, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, X, Check, Trash2, Smile, Palette, ChevronLeft, ChevronRight } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { AppTabs } from "@/components/shared/AppTabs";
 import { EmptyState } from "@/components/shared/EmptyState";

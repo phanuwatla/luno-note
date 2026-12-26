@@ -5,11 +5,15 @@ import {
   buildIconifySvgMarkup,
   getRecentStickers,
   getStickerFallbackUrls,
+  hasStickerDragPayload,
   isKnownStickerCdnUrl,
+  LUNO_STICKER_DRAG_MIME,
   parseIconifyStickerUrl,
+  parseStickerDragPayload,
   recordRecentSticker,
   removeRecentStickerById,
   sanitizeSvgMarkup,
+  serializeStickerDragPayload,
   type BuiltinStickerPackId,
 } from "./stickerCatalog";
 import { sanitizeHtml } from "./sanitizeHtml";
@@ -130,6 +134,61 @@ describe("Sticker Catalog & Security", () => {
 
     removeRecentStickerById("fluent-3d:1f525");
     expect(getRecentStickers().map((r) => r.id)).toEqual(["stickies:sun"]);
+  });
+
+  it("serializes, parses, and validates sticker drag-and-drop payloads safely", () => {
+    const builtinRaw = serializeStickerDragPayload({
+      id: "fluent-3d:1f525",
+      label: "Fire",
+      packId: "fluent-3d",
+      url: "https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@latest/assets/1f525.webp",
+      previewUrl: "blob:http://localhost/should-not-serialize",
+    });
+    expect(builtinRaw).not.toContain("blob:");
+    expect(parseStickerDragPayload(builtinRaw)).toEqual({
+      id: "fluent-3d:1f525",
+      label: "Fire",
+      packId: "fluent-3d",
+      url: "https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@latest/assets/1f525.webp",
+      mimeType: undefined,
+    });
+
+    const customRaw = serializeStickerDragPayload({
+      id: "custom:abc123",
+      label: "My Cat",
+      packId: "custom",
+      url: "",
+      customStickerId: "abc123",
+      mimeType: "image/png",
+    });
+    expect(parseStickerDragPayload(customRaw)).toEqual({
+      id: "custom:abc123",
+      label: "My Cat",
+      packId: "custom",
+      url: "",
+      customStickerId: "abc123",
+      mimeType: "image/png",
+    });
+
+    // Reject unsafe URLs, traversal IDs, and malformed payloads
+    expect(
+      parseStickerDragPayload(
+        JSON.stringify({ id: "x", label: "Evil", packId: "fluent-3d", url: "javascript:alert(1)" })
+      )
+    ).toBeNull();
+    expect(
+      parseStickerDragPayload(
+        JSON.stringify({ id: "custom:bad", label: "Bad", packId: "custom", url: "", customStickerId: "../secret" })
+      )
+    ).toBeNull();
+    expect(parseStickerDragPayload("not-json")).toBeNull();
+
+    expect(
+      hasStickerDragPayload({ types: [LUNO_STICKER_DRAG_MIME] } as unknown as DataTransfer)
+    ).toBe(true);
+    expect(
+      hasStickerDragPayload({ types: ["text/plain"] } as unknown as DataTransfer)
+    ).toBe(false);
   });
 });
 

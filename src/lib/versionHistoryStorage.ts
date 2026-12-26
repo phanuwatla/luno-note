@@ -38,6 +38,8 @@ export interface NoteVersionSnapshot {
   charCount: number;
   trigger: "auto" | "manual" | "pre-restore";
   label?: string;
+  isPinned?: boolean;
+  pinnedAt?: number;
   tags?: string[];
   icon?: string;
   iconColor?: string;
@@ -349,8 +351,19 @@ export function saveVersionSnapshot(
     frontmatterData: parsedFm?.hasFrontmatter ? parsedFm.frontmatterData : undefined,
   };
 
-  // Add new snapshot at beginning and trim to max limit
-  const updated = [snapshot, ...existingHistory].slice(0, MAX_VERSIONS_PER_NOTE);
+  // Add new snapshot at beginning and trim to max limit while protecting pinned snapshots
+  const combined = [snapshot, ...existingHistory];
+  let updated = combined;
+  if (combined.length > MAX_VERSIONS_PER_NOTE) {
+    const pinned = combined.filter((s) => Boolean(s.isPinned));
+    const unpinned = combined.filter((s) => !s.isPinned);
+    const keepUnpinnedCount = Math.max(0, MAX_VERSIONS_PER_NOTE - pinned.length);
+    const keptIds = new Set([
+      ...pinned.slice(0, MAX_VERSIONS_PER_NOTE).map((s) => s.id),
+      ...unpinned.slice(0, keepUnpinnedCount).map((s) => s.id),
+    ]);
+    updated = combined.filter((s) => keptIds.has(s.id));
+  }
 
   try {
     const storage = getStorage();
@@ -374,6 +387,67 @@ export function saveVersionSnapshot(
   }
 
   return snapshot;
+}
+
+/**
+ * Toggles the pinned state of a single version snapshot while preserving its original timestamp.
+ */
+export function toggleVersionSnapshotPin(
+  noteOrId: string | Note,
+  versionId: string,
+  explicitRelPath?: string | null
+): NoteVersionSnapshot | null {
+  if (!noteOrId || !versionId) return null;
+  const history = getNoteVersionHistory(noteOrId, explicitRelPath);
+  const target = history.find((v) => v.id === versionId);
+  if (!target) return null;
+
+  const nextIsPinned = !target.isPinned;
+  const maxPinnedAt = history.reduce(
+    (max, v) => (v.isPinned && typeof v.pinnedAt === "number" && v.pinnedAt > max ? v.pinnedAt : max),
+    0
+  );
+  const nextPinnedAt = nextIsPinned ? Math.max(Date.now(), maxPinnedAt + 1) : undefined;
+
+  let updatedSnapshot: NoteVersionSnapshot | null = null;
+  const updated = history.map((v) => {
+    if (v.id !== versionId) return v;
+    if (nextIsPinned) {
+      updatedSnapshot = { ...v, isPinned: true, pinnedAt: nextPinnedAt };
+      return updatedSnapshot;
+    }
+    const { isPinned: _omitPinned, pinnedAt: _omitPinnedAt, ...rest } = v;
+    updatedSnapshot = rest;
+    return rest;
+  });
+
+  const noteId = typeof noteOrId === "object" ? noteOrId.id : noteOrId;
+  let relPath = explicitRelPath || (typeof noteOrId === "object" ? getNoteRelativePath(noteOrId) : null);
+  if (!relPath && history[0]?.relPath) {
+    relPath = history[0].relPath;
+  }
+
+  try {
+    const storage = getStorage();
+    if (storage) {
+      persistHistoryToLocalStorage(storage, noteId, relPath, updated);
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("luno:version-snapshot-saved", {
+          detail: { noteId, versionId },
+        })
+      );
+    }
+  } catch (err) {
+    console.warn("Failed to toggle version snapshot pin in localStorage:", err);
+  }
+
+  if (relPath) {
+    scheduleSaveWorkspaceHistory(relPath, updated);
+  }
+
+  return updatedSnapshot;
 }
 
 /**

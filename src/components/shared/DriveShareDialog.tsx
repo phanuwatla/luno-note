@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Copy, ExternalLink, GlobeOff, Loader2 } from "lucide-react";
+import { Check, Copy, ExternalLink, GlobeOff, Loader2 } from "@/components/shared/AppIcon";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

@@ -1,5 +1,52 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 import tailwindcssAnimate from "tailwindcss-animate";
+
+const containerQueriesPlugin = plugin(
+  function ({ addUtilities, matchVariant, theme }) {
+    addUtilities({
+      ".\\@container": {
+        "container-type": "inline-size",
+      },
+      ".\\@container-normal": {
+        "container-type": "normal",
+      },
+    });
+
+    matchVariant(
+      "@",
+      (value = "", { modifier }) => {
+        const parsed = parseFloat(value);
+        if (Number.isNaN(parsed)) return [];
+        return `@container ${modifier ? `${modifier} ` : ""}(min-width: ${value})`;
+      },
+      {
+        values: theme("containers"),
+        sort(aVariant, zVariant) {
+          const a = parseFloat(aVariant.value);
+          const z = parseFloat(zVariant.value);
+          if (Number.isNaN(a) || Number.isNaN(z)) return 0;
+          if (a - z !== 0) return a - z;
+          const aLabel = aVariant.modifier ? 1 : 0;
+          const zLabel = zVariant.modifier ? 1 : 0;
+          return aLabel - zLabel;
+        },
+      }
+    );
+  },
+  {
+    theme: {
+      containers: {
+        xs: "380px",
+        sm: "640px",
+        md: "768px",
+        lg: "1024px",
+        xl: "1280px",
+        "2xl": "1536px",
+      },
+    },
+  }
+);
 
 export default {
   darkMode: ["class"],
@@ -86,5 +133,5 @@ export default {
       },
     },
   },
-  plugins: [tailwindcssAnimate],
+  plugins: [tailwindcssAnimate, containerQueriesPlugin],
 } satisfies Config;

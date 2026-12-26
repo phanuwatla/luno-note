@@ -148,4 +148,33 @@ describe("lunoAgentRunner & non-intrusive cursor", () => {
     expect(agentCursorController.getState().agentModeEnabled).toBe(false);
     expect(agentCursorController.getState().visible).toBe(false);
   });
+
+  it("supports turn-scoped auto-agent cursor activation without overriding manual mode", () => {
+    // Manual mode is OFF initially
+    expect(agentCursorController.isAgentModeEnabled()).toBe(false);
+
+    // Auto-agent turn activates cursor temporarily
+    const release = agentCursorController.beginAutoAgentTurn();
+    expect(agentCursorController.isAgentModeEnabled()).toBe(true);
+
+    agentCursorController.moveToPoint({ x: 80, y: 90, label: "Auto Agent", scope: "split", click: true });
+    expect(agentCursorController.getState().visible).toBe(true);
+
+    // Releasing while visible preserves brief auto-fade hold until hide/fade finishes
+    release();
+    release(); // idempotent
+    expect(agentCursorController.getState().visible).toBe(true);
+    expect(agentCursorController.isAgentModeEnabled()).toBe(true);
+
+    // Explicit hide clears hold and returns agentModeEnabled to manual (false)
+    agentCursorController.hide();
+    expect(agentCursorController.isAgentModeEnabled()).toBe(false);
+    expect(agentCursorController.getState().visible).toBe(false);
+
+    // If manual Agent mode is enabled during an auto turn, releasing must NOT disable manual mode
+    const release2 = agentCursorController.beginAutoAgentTurn();
+    agentCursorController.setAgentModeEnabled(true);
+    release2();
+    expect(agentCursorController.isAgentModeEnabled()).toBe(true);
+  });
 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { Button } from "@/components/ui/button";
@@ -448,7 +448,7 @@ export function ShortcutsSection({
       {SHORTCUT_GROUPS.map((group) => (
         <div
           key={group.titleKey}
-          className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3 shadow-sm"
+          className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3 shadow-sm"
         >
           <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
             {t(group.titleKey)}

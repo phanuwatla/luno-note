@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   APP_SETTINGS_STORAGE_KEY,
+  CHAT_SESSIONS_STORAGE_KEY,
   MAX_NOTE_BACKUP_CHARS,
   MAX_NOTE_BACKUP_KEYS,
   NOTES_DATA_STORAGE_KEY,
@@ -173,17 +174,19 @@ describe("storageUtils", () => {
     expect(standardStorage.getItem("luno_backup_fn_note-24.md")).toBeNull();
   });
 
-  it("trimSnapshotListForLocalStorage prefers dropping oldest auto snapshots before manual snapshots", () => {
+  it("trimSnapshotListForLocalStorage prefers dropping oldest auto snapshots before manual snapshots and protects pinned snapshots longest", () => {
     const snaps = [
       { id: "m-new", trigger: "manual", content: "a".repeat(200) },
       { id: "a-mid", trigger: "auto", content: "b".repeat(200) },
       { id: "a-old", trigger: "auto", content: "c".repeat(200) },
       { id: "m-old", trigger: "manual", content: "d".repeat(200) },
+      { id: "p-oldest", trigger: "auto", isPinned: true, content: "e".repeat(200) },
     ];
-    const trimmed = trimSnapshotListForLocalStorage(snaps, 550);
+    const trimmed = trimSnapshotListForLocalStorage(snaps, 820);
     const ids = trimmed.map((s) => s.id);
     expect(ids).toContain("m-new");
     expect(ids).toContain("m-old");
+    expect(ids).toContain("p-oldest");
     expect(ids).not.toContain("a-old");
   });
 
@@ -214,5 +217,42 @@ describe("storageUtils", () => {
     expect(annotationKeys).toHaveLength(1);
     expect(bookmarkKeys).toHaveLength(1);
     expect(pruneEvictableLocalStorage({ reserveKey: APP_SETTINGS_STORAGE_KEY, maxTier: 1 })).toBeGreaterThanOrEqual(0);
+  });
+
+  it("prioritizes keeping pinned AI chat sessions when Tier 4 compaction trims excess chat sessions", () => {
+    const store = new Map<string, string>();
+    const standardStorage: Storage = {
+      get length() { return store.size; },
+      clear() { store.clear(); },
+      getItem(k) { return store.get(k) ?? null; },
+      key(i) { return Array.from(store.keys())[i] ?? null; },
+      removeItem(k) { store.delete(k); },
+      setItem(k, v) { store.set(k, String(v)); },
+    };
+
+    const sessions = Array.from({ length: 12 }, (_, idx) => ({
+      id: `chat-${idx}`,
+      title: `Chat ${idx}`,
+      isPinned: idx === 10 || idx === 11,
+      pinnedAt: idx === 10 || idx === 11 ? 10_000 + idx : undefined,
+      messages: [{ id: `m-${idx}`, role: "user", content: "x".repeat(250) }],
+    }));
+    standardStorage.setItem(CHAT_SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
+
+    const freed = pruneEvictableLocalStorage({
+      reserveKey: APP_SETTINGS_STORAGE_KEY,
+      maxTier: 4,
+      targetFreeChars: 1000,
+      storage: standardStorage,
+    });
+
+    expect(freed).toBeGreaterThan(0);
+    const kept = JSON.parse(standardStorage.getItem(CHAT_SESSIONS_STORAGE_KEY) || "[]") as Array<{
+      id: string;
+      isPinned?: boolean;
+    }>;
+    expect(kept).toHaveLength(8);
+    expect(kept.map((s) => s.id)).toContain("chat-10");
+    expect(kept.map((s) => s.id)).toContain("chat-11");
   });
 });

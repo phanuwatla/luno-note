@@ -13,7 +13,7 @@ import {
   Search,
   SearchX,
   X,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { AppTabs } from "@/components/shared/AppTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {

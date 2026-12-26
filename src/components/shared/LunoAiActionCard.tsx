@@ -20,7 +20,7 @@ import {
   Tag,
   Trash2,
   XCircle,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { NoteIcon } from "@/components/shared/NoteIcon";
@@ -262,7 +262,7 @@ export function LunoAiActionCard({
         data-luno-ai-notice="true"
         data-luno-ai-action-card={action.kind}
         data-luno-ai-action-status={action.status}
-        className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-colors"
+        className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-colors luno-section-enter"
       >
         {/* Document Header */}
         <div
@@ -442,7 +442,7 @@ export function LunoAiActionCard({
         data-luno-ai-notice="true"
         data-luno-ai-action-card={action.kind}
         data-luno-ai-action-status={action.status}
-        className="overflow-hidden rounded-2xl border border-destructive/35 bg-card shadow-sm transition-colors"
+        className="overflow-hidden rounded-2xl border border-destructive/35 bg-card shadow-sm transition-colors luno-section-enter"
       >
         <div
           className={`flex items-center justify-between gap-2.5 border-b border-border/50 bg-muted/20 ${
@@ -522,7 +522,7 @@ export function LunoAiActionCard({
         data-luno-ai-notice="true"
         data-luno-ai-action-card={action.kind}
         data-luno-ai-action-status={action.status}
-        className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-colors"
+        className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-colors luno-section-enter"
       >
         <div
           className={`flex items-start justify-between gap-2.5 ${
@@ -606,7 +606,7 @@ export function LunoAiActionCard({
       data-luno-ai-notice="true"
       data-luno-ai-action-card={action.kind}
       data-luno-ai-action-status={action.status}
-      className={`rounded-2xl border border-border/60 bg-card shadow-sm transition-colors ${
+      className={`rounded-2xl border border-border/60 bg-card shadow-sm transition-colors luno-section-enter ${
         isSidebar ? "px-3 py-2.5" : "px-3.5 py-2.5"
       }`}
     >

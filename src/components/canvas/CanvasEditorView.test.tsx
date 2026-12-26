@@ -3087,4 +3087,281 @@ describe("CanvasEditorView Component", () => {
     // Zero accidental strokes committed from the 1st finger touch before the 2nd finger landed
     expect(onContentChange).not.toHaveBeenCalled();
   });
+
+  it("changes cursor to grabbing while panning with the middle mouse button and restores it on release", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        { id: "mid-1", type: "text", x: 80, y: 80, width: 200, height: 120, text: "Card A" },
+        { id: "mid-2", type: "text", x: 380, y: 80, width: 200, height: 120, text: "Card B" },
+      ],
+      edges: [
+        { id: "edge-mid", fromNode: "mid-1", fromSide: "right", toNode: "mid-2", toSide: "left" },
+      ],
+    });
+    const { container } = renderCanvas(makeCanvasNote(board, "canvas-middle-pan-cursor"));
+    const viewport = container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+    const cardEl = container.querySelector('[data-canvas-node-id="mid-1"]') as HTMLElement;
+    const cardsWrapper = cardEl.parentElement as HTMLElement;
+    const worldLayer = cardsWrapper.parentElement as HTMLElement;
+
+    expect(viewport.className).toContain("cursor-default");
+    expect(viewport.className).not.toContain("cursor-grabbing");
+    expect(document.body.style.cursor).toBe("");
+
+    // Suppress native middle-click autoscroll on mousedown
+    const middleMouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 1 });
+    viewport.dispatchEvent(middleMouseDown);
+    expect(middleMouseDown.defaultPrevented).toBe(true);
+
+    // 1. Middle mouse drag in Select tool activates grabbing cursor and pans viewport
+    const beforePanTransform = worldLayer.style.transform;
+    fireEvent.pointerDown(viewport, {
+      pointerId: 80,
+      pointerType: "mouse",
+      button: 1,
+      buttons: 4,
+      clientX: 200,
+      clientY: 200,
+    });
+
+    expect(viewport.className).toContain("cursor-grabbing");
+    expect(viewport.style.cursor).toBe("grabbing");
+    expect(document.body.style.cursor).toBe("grabbing");
+    expect(cardsWrapper.className).toContain("pointer-events-none");
+
+    fireEvent.pointerMove(viewport, {
+      pointerId: 80,
+      pointerType: "mouse",
+      buttons: 4,
+      clientX: 310,
+      clientY: 260,
+    });
+    fireEvent.pointerUp(viewport, {
+      pointerId: 80,
+      pointerType: "mouse",
+      button: 1,
+      buttons: 0,
+      clientX: 310,
+      clientY: 260,
+    });
+
+    await waitFor(() => {
+      expect(worldLayer.style.transform).not.toBe(beforePanTransform);
+    });
+    expect(viewport.className).toContain("cursor-default");
+    expect(viewport.className).not.toContain("cursor-grabbing");
+    expect(viewport.style.cursor).toBe("");
+    expect(document.body.style.cursor).toBe("");
+
+    // 2. Middle mouse drag temporarily overrides custom SVG tool cursors (e.g. Sticky Note) and restores them
+    fireEvent.click(screen.getByRole("button", { name: /Sticky Note|โน้ตแปะ/ }));
+    expect(viewport.style.cursor).toContain("data:image/svg+xml");
+
+    fireEvent.pointerDown(viewport, {
+      pointerId: 81,
+      pointerType: "mouse",
+      button: 1,
+      buttons: 4,
+      clientX: 240,
+      clientY: 240,
+    });
+    expect(viewport.className).toContain("cursor-grabbing");
+    expect(viewport.style.cursor).toBe("grabbing");
+    expect(document.body.style.cursor).toBe("grabbing");
+
+    fireEvent.pointerUp(viewport, {
+      pointerId: 81,
+      pointerType: "mouse",
+      button: 1,
+      buttons: 0,
+      clientX: 240,
+      clientY: 240,
+    });
+    expect(viewport.className).toContain("cursor-crosshair");
+    expect(viewport.style.cursor).toContain("data:image/svg+xml");
+    expect(document.body.style.cursor).toBe("");
+  });
+
+  it("unmounts the docked sticker panel cleanly when closed and hides the Color control when selecting a sticker", async () => {
+    const board = JSON.stringify({
+      nodes: [
+        {
+          id: "sticker-1",
+          type: "file",
+          x: 100,
+          y: 100,
+          width: 128,
+          height: 128,
+          file: "https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@latest/assets/1f525.webp",
+          subpath: "#sticker",
+        },
+        {
+          id: "card-1",
+          type: "text",
+          x: 320,
+          y: 100,
+          width: 220,
+          height: 120,
+          text: "Regular Card",
+        },
+      ],
+      edges: [],
+    });
+
+    const { container } = renderCanvas(makeCanvasNote(board, "canvas-sticker-panel-and-color"));
+
+    // 1. Open Sticker panel via toolbar button -> docked sibling inside [data-canvas-view] (not overlaying canvas)
+    const stickerBtn = screen.getByRole("button", { name: /Insert Sticker|แทรกสติกเกอร์/i });
+    fireEvent.click(stickerBtn);
+
+    const panel = await waitFor(() => {
+      const el = container.querySelector('[data-sticker-panel="true"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(panel.className).not.toContain("absolute");
+    expect(panel.className).not.toContain("fixed");
+
+    // 2. Close Sticker panel -> panel must unmount completely (no invisible 268px right gap left behind)
+    const closeBtn = panel.querySelector('button[aria-label="Close"], button[aria-label="ปิด"]') as HTMLElement;
+    expect(closeBtn).not.toBeNull();
+    fireEvent.click(closeBtn);
+
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-sticker-panel="true"]')).toBeNull();
+      },
+      { timeout: 1500 }
+    );
+
+    // 3. Selecting a sticker must NOT display the Color button in CanvasToolbar
+    const stickerEl = container.querySelector('[data-canvas-node-id="sticker-1"]') as HTMLElement;
+    expect(stickerEl).not.toBeNull();
+    fireEvent.pointerDown(stickerEl, { button: 0, clientX: 160, clientY: 160 });
+    fireEvent.pointerUp(stickerEl, { button: 0, clientX: 160, clientY: 160 });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Delete Selection|ลบสิ่งที่เลือก/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /^Color$|^สี$/i })).toBeNull();
+
+    // 4. Selecting a regular card still displays the Color button
+    const cardEl = container.querySelector('[data-canvas-node-id="card-1"]') as HTMLElement;
+    fireEvent.pointerDown(cardEl, { button: 0, clientX: 380, clientY: 150 });
+    fireEvent.pointerUp(cardEl, { button: 0, clientX: 380, clientY: 150 });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^Color$|^สี$/i })).toBeInTheDocument();
+    });
+  });
+
+  it("always re-fits Canvas when opening and closing the Sticker panel even after dropping a sticker", async () => {
+    let mockWidth = 1080;
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => mockWidth);
+    const clientHeightSpy = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(600);
+
+    try {
+      const wideBoard = JSON.stringify({
+        nodes: [
+          { id: "n1", type: "text", x: 0, y: 0, width: 240, height: 120, text: "Left Card" },
+          { id: "n2", type: "text", x: 1360, y: 0, width: 240, height: 120, text: "Right Card" },
+        ],
+        edges: [],
+      });
+      const note = makeCanvasNote(wideBoard, "canvas-sticker-panel-refit");
+      const onViewerStateChange = vi.fn();
+
+      const renderControlled = (stickerOpen: boolean) => (
+        <AppSettingsProvider>
+          <TooltipProvider delayDuration={0}>
+            <div className="h-[600px] w-[1080px] relative">
+              <div id="breadcrumb-save-status-main" />
+              <div id="breadcrumb-editor-actions-main" />
+              <CanvasEditorView
+                note={note}
+                notes={[]}
+                paneId="main"
+                isVisible={true}
+                isSidebarOpen={false}
+                externalStickerPanelOpen={stickerOpen}
+                onToggleExternalStickerPanel={vi.fn()}
+                readOnly={false}
+                saveStatus="saved"
+                lastEditedTime={Date.now()}
+                onContentChange={vi.fn()}
+                onRequestSave={vi.fn()}
+                onViewerStateChange={onViewerStateChange}
+              />
+            </div>
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      const view = render(renderControlled(false));
+
+      // Initial open fit at width 1080: (1080 - 96) / 1600 = 0.615
+      await waitFor(() => {
+        const lastState =
+          onViewerStateChange.mock.calls[onViewerStateChange.mock.calls.length - 1]?.[0];
+        expect(lastState?.zoom).toBeCloseTo(0.615, 2);
+      });
+
+      // 1. Open Sticker panel -> width narrows by 268px to 812 -> Canvas squeezes/re-fits cleanly: (812 - 96) / 1600 = 0.4475
+      mockWidth = 812;
+      view.rerender(renderControlled(true));
+      await waitFor(() => {
+        const lastState =
+          onViewerStateChange.mock.calls[onViewerStateChange.mock.calls.length - 1]?.[0];
+        expect(lastState?.zoom).toBeCloseTo(0.4475, 2);
+      });
+
+      // 2. Drop a sticker onto Canvas (sets hasUserAdjustedViewportRef = true)
+      const viewportEl = view.container.querySelector('[data-canvas-viewport="true"]') as HTMLElement;
+      fireEvent.drop(viewportEl, {
+        clientX: 400,
+        clientY: 250,
+        dataTransfer: {
+          types: ["application/x-luno-sticker"],
+          getData: (type: string) =>
+            type === "application/x-luno-sticker"
+              ? JSON.stringify({
+                  id: "fluent-3d:1f525",
+                  label: "Fire",
+                  packId: "fluent-3d",
+                  url: "https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@latest/assets/1f525.webp",
+                })
+              : "",
+        },
+      });
+
+      await waitFor(() => {
+        expect(view.container.querySelectorAll('[data-canvas-node-id^="sticker-"]').length).toBe(1);
+      });
+
+      // 3. Close Sticker panel AFTER dropping sticker -> width widens back to 1080 -> MUST re-fit to 0.615 (no right gap!)
+      mockWidth = 1080;
+      view.rerender(renderControlled(false));
+      await waitFor(() => {
+        const lastState =
+          onViewerStateChange.mock.calls[onViewerStateChange.mock.calls.length - 1]?.[0];
+        expect(lastState?.zoom).toBeCloseTo(0.615, 2);
+      });
+
+      // 4. Open Sticker panel a 2nd time -> width narrows to 812 -> MUST squeeze/re-fit back to 0.4475 (never float over Canvas!)
+      mockWidth = 812;
+      view.rerender(renderControlled(true));
+      await waitFor(() => {
+        const lastState =
+          onViewerStateChange.mock.calls[onViewerStateChange.mock.calls.length - 1]?.[0];
+        expect(lastState?.zoom).toBeCloseTo(0.4475, 2);
+      });
+    } finally {
+      clientWidthSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    }
+  });
 });

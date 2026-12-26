@@ -26,7 +26,7 @@ import {
   Check,
   FileText,
   Folder,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { VolumeHoverSlider } from "./VolumeHoverSlider";

@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { Note } from "@/hooks/useNotes";
 import {
   getNoteWorkspaceRelativePath,
+  isAiEligibleWorkspaceNote,
+  isCacheOrGeneratedWorkspaceFileName,
+  isCacheOrGeneratedWorkspaceFolderPath,
   isHiddenWorkspaceFileName,
   isHiddenWorkspaceFolderPath,
   isHiddenWorkspaceRelativePath,
@@ -110,6 +113,54 @@ describe("workspaceVisibility", () => {
     expect(getNoteWorkspaceRelativePath(makeNote({ id: "n3", folderPath: "Docs", fileName: "a.md" }))).toBe(
       "Docs/a.md"
     );
+  });
+
+  it("excludes cache, temp, build, and generated folders/files for Luno AI via isAiEligibleWorkspaceNote", () => {
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Chapter 1/Video/Edited/chapter1_part1/cache/audio")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Video/render-cache")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Project/media_cache/thumbs")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("app/__pycache__")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("tmp/exports")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("attachments")).toBe(true);
+
+    // Legitimate user folders containing "Cache" as a normal topic word remain eligible
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Engineering/Redis Cache")).toBe(false);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Notes/cache_notes")).toBe(false);
+    expect(isCacheOrGeneratedWorkspaceFolderPath("Chapter 1/Script")).toBe(false);
+
+    expect(isCacheOrGeneratedWorkspaceFileName("532c692d.peaks")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("index.cache")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("CACHEDIR.TAG")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("module.pyc")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("tsconfig.tsbuildinfo")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("bundle.js.map")).toBe(true);
+    expect(isCacheOrGeneratedWorkspaceFileName("Meta Prompt Guide.md")).toBe(false);
+
+    expect(
+      isAiEligibleWorkspaceNote(
+        makeNote({
+          id: "cache-audio",
+          fileName: "eee76991ca69a915.wav",
+          folderPath: "Chapter 2/Video/Edited/chapter2_part1/cache/audio",
+          fileType: "binary",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAiEligibleWorkspaceNote(
+        makeNote({ id: "peaks-1", fileName: "clip.peaks", folderPath: "Audio", fileType: "binary" })
+      )
+    ).toBe(false);
+    expect(
+      isAiEligibleWorkspaceNote(
+        makeNote({ id: "real-note", fileName: "Overview.md", folderPath: "Engineering/Redis Cache" })
+      )
+    ).toBe(true);
+    expect(
+      isAiEligibleWorkspaceNote(
+        makeNote({ id: "locked-real", fileName: "Secret.md", folderPath: "Private", isLocked: true })
+      )
+    ).toBe(true);
   });
 });
 

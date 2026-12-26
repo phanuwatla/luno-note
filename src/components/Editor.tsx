@@ -142,7 +142,7 @@ import {
   CornerDownRight,
   Replace,
   ReplaceAll,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { ListTodoIcon } from "@/components/icons/ListTodoIcon";
 import { FootnoteIcon } from "@/components/icons/FootnoteIcon";
@@ -165,7 +165,13 @@ import VideoPlayer from "@/components/editor/VideoPlayer";
 import EditorEmojiPicker from "@/components/editor/EditorEmojiPicker";
 import { EditorStickerLayer } from "@/components/editor/EditorStickerLayer";
 import { StickerSidePanel } from "@/components/shared/StickerSidePanel";
-import type { StickerSelectionPayload } from "@/lib/stickerCatalog";
+import {
+  hasStickerDragPayload,
+  LUNO_STICKER_DRAG_MIME,
+  parseStickerDragPayload,
+  recordRecentSticker,
+  type StickerSelectionPayload,
+} from "@/lib/stickerCatalog";
 import {
   blobToDataUrl,
   persistCustomStickerToWorkspace,
@@ -177,6 +183,9 @@ import {
   clearStickerRedoStack,
   createEmptyStickerHistory,
   DEFAULT_PAGE_STICKER_WIDTH,
+  MAX_PAGE_STICKER_X_PX,
+  MIN_PAGE_STICKER_X_PX,
+  MIN_PAGE_STICKER_Y,
   parsePageStickersFromMarkdown,
   popStickerRedo,
   popStickerUndo,
@@ -2294,22 +2303,23 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     };
   }, [slashEmojiState.open]);
 
-  // Auto-close Sticker right panel when another right drawer opens or when switching out of editable Markdown
+  // Auto-close Sticker right panel when another right drawer opens or when switching out of editable Markdown / Canvas
   useEffect(() => {
     if (!stickerPanelOpen) return;
     const locked = Boolean(
       (note?.isLocked && !note?.isDecrypted) || (note?.content && isEncryptedNote(note.content))
     );
+    const supportsStickers = Boolean(note && (isMarkdownNote(note) || isCanvasFile(note)));
     if (
       rightPanelOpen ||
       versionHistoryOpen ||
-      isReadingMode ||
+      (note && isMarkdownNote(note) && isReadingMode) ||
       locked ||
-      !note ||
-      !isMarkdownNote(note)
+      !supportsStickers
     ) {
       setStickerPanelOpen(false);
       pendingStickerCoordsRef.current = null;
+      canvasEditorRef.current?.clearPendingStickerPosition();
     }
   }, [
     stickerPanelOpen,
@@ -5000,6 +5010,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         return false;
       },
       handleDrop: (_view, event) => {
+        if (hasStickerDragPayload(event.dataTransfer)) {
+          event.preventDefault();
+          return true;
+        }
         const isImageFile = (file: { name?: string; type?: string } | null | undefined): boolean => {
           if (!file) return false;
           if (file.type && file.type.startsWith("image/")) return true;
@@ -9222,6 +9236,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
       if (!stickerSrc) return;
 
+      recordRecentSticker({
+        id: payload.id,
+        label: payload.label,
+        packId: payload.packId,
+        url: payload.packId === "custom" ? "" : payload.url,
+        customStickerId: payload.customStickerId,
+        mimeType: payload.mimeType,
+      });
+
       const anchorEl = editorContentAnchorRef.current || editorPageContainerRef.current;
       const scrollEl = editorScrollContainerRef.current;
       const existing = getEffectivePageStickers(currentNote);
@@ -9236,13 +9259,20 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       let y = Math.round(48 + staggerY);
 
       if (dropCoords && anchorRect) {
+        const aspect =
+          typeof payload.aspectRatio === "number" &&
+          Number.isFinite(payload.aspectRatio) &&
+          payload.aspectRatio > 0
+            ? Math.max(0.2, Math.min(5, payload.aspectRatio))
+            : 1;
+        const estimatedHeight = Math.round((DEFAULT_PAGE_STICKER_WIDTH - 6) * aspect + 6);
         xPx = Math.max(
-          -80,
-          Math.min(Math.round(contentW + 24), Math.round(dropCoords.left - anchorRect.left))
+          MIN_PAGE_STICKER_X_PX,
+          Math.min(MAX_PAGE_STICKER_X_PX, Math.round(dropCoords.left - anchorRect.left))
         );
         y = Math.max(
-          -48,
-          Math.round(dropCoords.top - anchorRect.top - DEFAULT_PAGE_STICKER_WIDTH / 2)
+          MIN_PAGE_STICKER_Y,
+          Math.min(100000, Math.round(dropCoords.top - anchorRect.top - estimatedHeight / 2))
         );
       } else if (scrollEl && anchorRect) {
         const scrollRect = scrollEl.getBoundingClientRect();
@@ -9256,8 +9286,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       }
 
       const xPercent = Math.max(
-        -20,
-        Math.min(120, Math.round((xPx / contentW) * 100 * 100) / 100)
+        -200,
+        Math.min(300, Math.round((xPx / contentW) * 100 * 100) / 100)
       );
 
       const newId =
@@ -12630,15 +12660,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           <TooltipTrigger asChild>
             <div className={`flex items-center gap-1 cursor-default transition-colors duration-200 ${textClass}`}>
               {icon}
-              {!isIconOnly && <span className="hidden sm:inline transition-all duration-200">{text}</span>}
+              {!isIconOnly && <span className="hidden @sm:inline transition-all duration-200">{text}</span>}
             </div>
           </TooltipTrigger>
           <TooltipContent>{text}</TooltipContent>
         </Tooltip>
         {!isIconOnly && (
           <>
-            <span className="hidden md:inline text-muted-foreground/30 font-light">|</span>
-            <span className="hidden md:inline text-muted-foreground/70 transition-opacity duration-300">{getLastEditedLabel()}</span>
+            <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
+            <span className="hidden @md:inline text-muted-foreground/70 transition-opacity duration-300">{getLastEditedLabel()}</span>
           </>
         )}
       </div>
@@ -13119,7 +13149,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 }`}
               >
                 <Code className="h-3 w-3" />
-                <span className="hidden sm:inline">{t("editor.modeEditor")}</span>
+                <span className="hidden @sm:inline">{t("editor.modeEditor")}</span>
               </button>
               <button
                 type="button"
@@ -13131,7 +13161,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 }`}
               >
                 <Eye className="h-3 w-3" />
-                <span className="hidden sm:inline">{t("editor.modePreview")}</span>
+                <span className="hidden @sm:inline">{t("editor.modePreview")}</span>
               </button>
             </div>
 
@@ -13504,7 +13534,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 {isEditorReplaceOpen && !isStrictReadingMode && (
                   <>
                     <span aria-hidden="true" />
-                    <div data-search-box="true" className="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all">
+                    <div data-search-box="true" className="flex min-w-0 items-center gap-1.5 rounded-xl bg-muted/60 px-2.5 py-1.5 border border-border/60 focus-within:border-primary transition-all luno-tree-reveal">
                       <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground pointer-events-none" />
                       <input
                         ref={editorReplaceInputRef}
@@ -13784,7 +13814,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               variant="ghost"
               size="icon"
               disabled={!note || isSharingLoading || isNoteCurrentlyLocked}
-              className="hidden sm:inline-flex h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
+              className="hidden @sm:inline-flex h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
               onClick={handleShareClick}
             >
               {isSharingLoading ? (
@@ -14634,11 +14664,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs md:text-sm font-normal text-foreground"
+                      className="h-8 w-[44px] shrink-0 px-1 py-0 flex items-center justify-center gap-1 rounded-lg text-xs @md:text-sm font-normal text-foreground"
                       style={{ fontFamily: appFontCss }}
                       onMouseDown={(e) => e.preventDefault()}
                     >
-                      <span className="text-xs md:text-sm font-normal tabular-nums" style={{ fontFamily: appFontCss }}>
+                      <span className="text-xs @md:text-sm font-normal tabular-nums" style={{ fontFamily: appFontCss }}>
                         {currentFontSize}
                       </span>
                       <ChevronDown className="h-2.5 w-2.5 opacity-50 shrink-0" />
@@ -15307,9 +15337,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               ? (isReadingMode || (isPdfLoadingSource || !isPdfViewLoaded) || isNoteCurrentlyLocked || versionHistoryOpen)
               : (settings.showToolbar === false || isReadingMode || isNoteCurrentlyLocked || versionHistoryOpen || isCanvasFile(note) || Boolean(comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName)))) || ((note.contentFormat === "html" || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js" || isCssFile(note) || isJsFile(note) || isImageFile(note) || isVideoFile(note) || isBinaryFile(note)) && !isMobile)))
               ? "hidden"
-              : "relative z-[1] px-3 py-2 sm:px-4 md:px-6"
+              : "@container relative z-[1]"
           }>
-            <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-3">
+            <div className="px-3 py-2 @sm:px-4 @md:px-6 flex flex-col gap-2.5 @lg:grid @lg:grid-cols-[minmax(0,1fr)_auto_auto] @lg:items-center @lg:gap-3">
         <div ref={mobileToolbarAreaRef} className={`min-w-0 ${isMobile ? "order-2" : ""}`}>
           {!isReadingMode && isPdfFile(note) && !(isPdfLoadingSource || !isPdfViewLoaded) ? (
             renderPdfToolbar()
@@ -18342,7 +18372,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           })() : null}
         </div>
 
-        <div className={`flex w-full shrink-0 items-center justify-between gap-1 ${isMobile ? "order-1 pt-0" : "pt-1"} lg:w-auto lg:justify-self-end lg:justify-end lg:pt-0`}>
+        <div className={`flex w-full shrink-0 items-center justify-between gap-1 ${isMobile ? "order-1 pt-0" : "pt-1"} @lg:w-auto @lg:justify-self-end @lg:justify-end @lg:pt-0`}>
           <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
           <input ref={videoInputRef} type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/*" className="hidden" onChange={handleVideoUpload} />
           <div className="ml-auto flex items-center gap-1">
@@ -18379,6 +18409,39 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         <div
           ref={editorScrollContainerRef}
           onScroll={handleEditorScroll}
+          onDragOverCapture={(e) => {
+            if (
+              !isMarkdownNote(note) ||
+              isStrictReadingMode ||
+              (note.isLocked && !note.isDecrypted) ||
+              isEncryptedNote(note.content)
+            ) {
+              return;
+            }
+            if (hasStickerDragPayload(e.dataTransfer)) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }
+          }}
+          onDropCapture={(e) => {
+            if (
+              !isMarkdownNote(note) ||
+              isStrictReadingMode ||
+              (note.isLocked && !note.isDecrypted) ||
+              isEncryptedNote(note.content)
+            ) {
+              return;
+            }
+            if (!hasStickerDragPayload(e.dataTransfer)) return;
+            const payload = parseStickerDragPayload(
+              e.dataTransfer.getData(LUNO_STICKER_DRAG_MIME)
+            );
+            if (!payload) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.nativeEvent.stopPropagation();
+            void handleInsertStickerInEditor(payload, { left: e.clientX, top: e.clientY });
+          }}
           onWheelCapture={() => {
             cancelRestoreScroll();
           }}
@@ -18429,7 +18492,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               onClose={() => setComparingVersion(null)}
             />
           ) : isImageFile(note) ? (
-            <div className="flex-1 min-h-0 min-w-0 w-full h-full p-4 md:p-6 overflow-auto flex items-center justify-center">
+            <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex items-center justify-center">
               {imageBlobUrl || (note.content?.startsWith("data:") || note.content?.startsWith("blob:") || note.content?.startsWith("http") ? note.content : null) ? (
                 <img
                   ref={(img) => {
@@ -18473,7 +18536,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               )}
             </div>
           ) : (isAudioFile(note) && !videoBlobUrl) || (audioBlobUrl && !videoBlobUrl) ? (
-            <div className="flex-1 min-h-0 min-w-0 w-full h-full p-4 md:p-6 overflow-auto flex flex-col items-center justify-center">
+            <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex flex-col items-center justify-center">
               {audioBlobUrl ? (
                 <div className="w-full max-w-2xl px-4">
                   <AudioPlayer src={audioBlobUrl} title={note.fileName} />
@@ -18484,7 +18547,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             </div>
           ) : isVideoFile(note) || videoBlobUrl ? (
             <div className="relative flex-1 min-h-0 min-w-0 w-full h-full overflow-hidden flex flex-col">
-              <div className="flex-1 min-h-0 min-w-0 w-full h-full p-4 md:p-6 overflow-auto flex flex-col items-center justify-center">
+              <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex flex-col items-center justify-center">
                 {videoBlobUrl && (
                   <div className="relative flex flex-col items-center justify-center max-w-full max-h-full">
                     <VideoPlayer
@@ -18650,6 +18713,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 isSharingLoading={isSharingLoading}
                 onOpenVersionHistory={() => setVersionHistoryOpen(true)}
                 externalRightPanelOpen={Boolean(rightPanelOpen || versionHistoryOpen)}
+                externalStickerPanelOpen={stickerPanelOpen}
+                onToggleExternalStickerPanel={toggleStickerPanel}
+                onRequestOpenExternalStickerPanel={() => openStickerPanel(null)}
                 onWillOpenStickerPanel={() => {
                   setVersionHistoryOpen(false);
                   if (rightPanelOpen) {
@@ -18729,7 +18795,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 </div>
 
                 {/* Responsive Viewport Container */}
-                <div className="flex-1 min-h-0 w-full flex items-center justify-center p-2 sm:p-4 overflow-auto bg-muted/10">
+                <div className="flex-1 min-h-0 w-full flex items-center justify-center p-[clamp(0.5rem,2%,1rem)] overflow-auto bg-muted/10">
                   <div
                     className={`h-full transition-all duration-300 shadow-md rounded-lg overflow-hidden border border-border/50 bg-white ${
                       htmlDeviceMode === "mobile"
@@ -18810,7 +18876,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                   }}
                   className={`relative flex w-full min-w-0 flex-col ${
                   settings.editorWidth === "compact" ? "max-w-2xl" : settings.editorWidth === "full" ? "max-w-none" : "max-w-4xl"
-                } px-4 pt-5 pb-0 sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:px-10 lg:pt-9 mx-auto min-h-full ${
+                } px-[clamp(1rem,4%,2.5rem)] pt-5 pb-0 sm:pt-6 md:pt-8 lg:pt-9 mx-auto min-h-full ${
                   settings.showCodeLineNumbers ? "show-code-line-numbers" : ""
                 }`}>
                   {isMarkdownNote(note) && note.tags && note.tags.length > 0 && (
@@ -19313,7 +19379,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
         {/* Editor Status Bar */}
         {note && (
-          <div data-editor-statusbar="true" className="relative z-[1] flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 backdrop-blur-sm px-3 text-[11px] text-muted-foreground select-none overflow-hidden">
+          <div data-editor-statusbar="true" className="@container relative z-[1] flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 backdrop-blur-sm px-3 text-[11px] text-muted-foreground select-none overflow-hidden">
             {isImageFile(note) ? (
               <>
                 {/* Left side: Dimensions | File Size | Format */}
@@ -19799,9 +19865,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         </TooltipContent>
                       </Tooltip>
 
-                      <div className="h-3 w-[1px] bg-border/60 hidden md:block shrink-0" />
+                      <div className="h-3 w-[1px] bg-border/60 hidden @md:block shrink-0" />
 
-                      <span className="hidden md:inline truncate text-muted-foreground/70">
+                      <span className="hidden @md:inline truncate text-muted-foreground/70">
                         {t("canvas.statusHint")}
                       </span>
                     </div>
@@ -19891,7 +19957,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                             onClick={() => canvasEditorRef.current?.toggleMinimap()}
                             aria-label={t("canvas.toggleMinimap")}
                             aria-pressed={showMinimap}
-                            className={`hidden sm:flex h-5 w-5 items-center justify-center rounded transition-colors cursor-pointer ${
+                            className={`hidden @sm:flex h-5 w-5 items-center justify-center rounded transition-colors cursor-pointer ${
                               showMinimap
                                 ? "text-primary hover:bg-muted/80"
                                 : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
@@ -20228,9 +20294,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         )}
         </div>
         {/* Docked Right Panel */}
-        <AnimatePresence>
+        <AnimatePresence onExitComplete={() => canvasEditorRef.current?.syncLayout()}>
           {rightPanelOpen && (
             <RightPanel
+              key="right-panel"
               isOpen={rightPanelOpen}
               onClose={onCloseRightPanel || (() => {})}
               note={note}
@@ -20284,6 +20351,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           {/* AI Assistant Right Panel */}
           {aiDiffState && (
             <AiAssistantPanel
+              key="ai-assistant-panel"
               isOpen={Boolean(aiDiffState)}
               onClose={handleRejectDiff}
               diffState={aiDiffState}
@@ -20296,9 +20364,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           {/* Version History Right Panel */}
           {versionHistoryOpen && note && (
             <VersionHistoryPanel
+              key="version-history-panel"
               isOpen={versionHistoryOpen}
               onClose={() => setVersionHistoryOpen(false)}
               note={note}
+              activeVersionId={comparingVersion?.id ?? null}
               currentWordCount={
                 (isHtmlFile(note) || isCssFile(note) || isJsFile(note) || isCanvasFile(note))
                   ? (note.content ? note.content.trim().split(/\s+/).filter(Boolean).length : 0)
@@ -20319,21 +20389,37 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             />
           )}
 
-          {/* Sticker Right Slide-In Panel (Markdown Editor) */}
-          {stickerPanelOpen && note && isMarkdownNote(note) && !isReadingMode && !isNoteCurrentlyLocked && (
-            <StickerSidePanel
-              isOpen={stickerPanelOpen}
-              onClose={() => {
-                setStickerPanelOpen(false);
-                pendingStickerCoordsRef.current = null;
-              }}
-              onSelect={(payload) => {
-                const coords = pendingStickerCoordsRef.current;
-                pendingStickerCoordsRef.current = null;
-                void handleInsertStickerInEditor(payload, coords);
-              }}
-            />
-          )}
+          {/* Sticker Right Slide-In Panel (Shared across Markdown Editor & Infinite Canvas) */}
+          {stickerPanelOpen &&
+            note &&
+            (isMarkdownNote(note) || isCanvasFile(note)) &&
+            !(isMarkdownNote(note) && isReadingMode) &&
+            !isNoteCurrentlyLocked && (
+              <StickerSidePanel
+                key="sticker-panel"
+                isOpen={stickerPanelOpen}
+                dragPreviewSize={
+                  isCanvasFile(note)
+                    ? Math.round(Math.max(24, Math.min(360, 120 * (canvasViewerState?.zoom || 1))))
+                    : DEFAULT_PAGE_STICKER_WIDTH - 6
+                }
+                dragPreviewFit={isCanvasFile(note) ? "contain" : "width"}
+                onClose={() => {
+                  setStickerPanelOpen(false);
+                  pendingStickerCoordsRef.current = null;
+                  canvasEditorRef.current?.clearPendingStickerPosition();
+                }}
+                onSelect={(payload) => {
+                  if (isCanvasFile(note)) {
+                    void canvasEditorRef.current?.insertSticker(payload);
+                    return;
+                  }
+                  const coords = pendingStickerCoordsRef.current;
+                  pendingStickerCoordsRef.current = null;
+                  void handleInsertStickerInEditor(payload, coords);
+                }}
+              />
+            )}
         </AnimatePresence>
       </div>
 

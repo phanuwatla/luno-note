@@ -42,10 +42,12 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       const next = h.nextElementSibling;
       const isPrevNonEmptyBlock = prev && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(prev.nodeName) ||
+        (prev.nodeName === "DIV" && prev.classList?.contains("tableWrapper")) ||
         (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label")))
       );
       const isNextNonEmptyBlock = next && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(next.nodeName) ||
+        (next.nodeName === "DIV" && next.classList?.contains("tableWrapper")) ||
         (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label")))
       );
       const leadingNl = isPrevNonEmptyBlock ? "" : "\n\n";
@@ -74,10 +76,12 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       const next = el.nextElementSibling;
       const isPrevNonEmptyBlock = prev && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(prev.nodeName) ||
+        (prev.nodeName === "DIV" && prev.classList?.contains("tableWrapper")) ||
         (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label")))
       );
       const isNextNonEmptyBlock = next && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(next.nodeName) ||
+        (next.nodeName === "DIV" && next.classList?.contains("tableWrapper")) ||
         (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label")))
       );
       const leadingNl = isPrevNonEmptyBlock ? "" : "\n\n";
@@ -703,11 +707,31 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
     },
   });
 
+  // Unwrap editor .tableWrapper containers without forcing a blank line after a heading
+  td.addRule("tableWrapper", {
+    filter: (node) =>
+      node.nodeName === "DIV" &&
+      (node as HTMLElement).classList?.contains("tableWrapper") &&
+      Array.from((node as HTMLElement).children).some((child) => child.nodeName === "TABLE"),
+    replacement: (content, node) => {
+      const el = node as HTMLElement;
+      const trimmed = content.replace(/^\n+|\n+$/g, "");
+      if (!trimmed) return "";
+      const prev = el.previousElementSibling;
+      const isAfterHeading = Boolean(prev && /^H[1-6]$/i.test(prev.nodeName));
+      const leadingNl = isAfterHeading ? "\n" : "\n\n";
+      return `${leadingNl}${trimmed}\n\n`;
+    },
+  });
+
   // Convert HTML tables back into clean GFM Markdown tables unless originally HTML, using merged cells, or headerless
   td.addRule("table", {
     filter: "table",
     replacement: (_content, node) => {
       const table = node as HTMLElement;
+      const prev = table.previousElementSibling;
+      const isAfterHeading = Boolean(prev && /^H[1-6]$/i.test(prev.nodeName));
+      const leadingNl = isAfterHeading ? "\n" : "\n\n";
 
       const directRows = Array.from(table.querySelectorAll("tr")).filter(
         (row) => row.closest("table") === table
@@ -729,7 +753,7 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       if (isOriginalHtmlTable || hasSpans || !hasHeaderRow || hasBodyHeaderCol) {
         const clone = table.cloneNode(true) as HTMLElement;
         clone.removeAttribute("data-original-html-table");
-        return `\n\n${clone.outerHTML}\n\n`;
+        return `${leadingNl}${clone.outerHTML}\n\n`;
       }
 
       const BR_TOKEN = "__LUNO_TABLE_BR__";
@@ -842,7 +866,7 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       });
 
       const lines = [headerLine, separatorLine, ...bodyLines];
-      return `\n\n${lines.join("\n")}\n\n`;
+      return `${leadingNl}${lines.join("\n")}\n\n`;
     },
   });
 

@@ -209,4 +209,187 @@ describe("lunoAiContext — Real-Time Safe Snapshot & Privacy Isolation", () => 
     expect(essential).toContain("ตอบกระชับเป็นข้อๆ");
     expect(essential.length).toBeLessThan(full.length * 0.5);
   });
+
+  it("excludes cache, temporary, hidden, attachment, and virtual files from workspace counts, recent notes, folders, openTabs, and search", () => {
+    const notes: Note[] = [
+      {
+        id: "real-md",
+        title: "Meta Prompt Guide",
+        fileName: "Meta Prompt Guide.md",
+        folderPath: "",
+        content: "# Meta Prompt Guide\nUseful prompt engineering notes.",
+        contentFormat: "markdown",
+        tags: ["guide"],
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+      {
+        id: "real-redis-cache-note",
+        title: "Overview",
+        fileName: "Overview.md",
+        folderPath: "Engineering/Redis Cache",
+        content: "# Redis Cache\nLegitimate notes folder containing the word Cache.",
+        contentFormat: "markdown",
+        createdAt: 1000,
+        updatedAt: 2100,
+      },
+      {
+        id: "real-img",
+        title: "diagram",
+        fileName: "diagram.png",
+        folderPath: "Chapter 1",
+        content: "",
+        fileType: "image",
+        createdAt: 1000,
+        updatedAt: 2200,
+      },
+      {
+        id: "cache-wav",
+        title: "031d99a",
+        fileName: "031d99a.wav",
+        folderPath: "Chapter 1/Video/Edited/chapter1_part1/cache/audio",
+        content: "",
+        fileType: "binary",
+        createdAt: 1000,
+        updatedAt: 99999,
+      },
+      {
+        id: "cache-peaks",
+        title: "532c692ddb",
+        fileName: "532c692ddb.peaks",
+        folderPath: "Chapter 1/Video/Edited/chapter1_part1/cache",
+        content: "",
+        fileType: "binary",
+        createdAt: 1000,
+        updatedAt: 99998,
+      },
+      {
+        id: "cache-mask-md",
+        title: "model",
+        fileName: "model.md",
+        folderPath: "Chapter 2/Video/Edited/chapter2_part2/cache/masks/3ca8-auto",
+        content: "# Cached Mask Model\n- [ ] fake cached task\nMeta Prompt Guide",
+        contentFormat: "markdown",
+        tags: ["cached-tag"],
+        createdAt: 1000,
+        updatedAt: 99997,
+      },
+      {
+        id: "render-cache-img",
+        title: "frame01",
+        fileName: "frame01.jpg",
+        folderPath: "Video/render-cache",
+        content: "",
+        fileType: "image",
+        createdAt: 1000,
+        updatedAt: 99996,
+      },
+      {
+        id: "root-peaks",
+        title: "voice",
+        fileName: "voice.peaks",
+        folderPath: "Audio",
+        content: "",
+        fileType: "binary",
+        createdAt: 1000,
+        updatedAt: 99995,
+      },
+      {
+        id: "att-img",
+        title: "clip",
+        fileName: "clip.png",
+        folderPath: "attachments",
+        content: "",
+        fileType: "image",
+        createdAt: 1000,
+        updatedAt: 99994,
+      },
+      {
+        id: "img:inline-1",
+        title: "inline",
+        fileName: "inline.png",
+        folderPath: "",
+        content: "",
+        fileType: "image",
+        createdAt: 1000,
+        updatedAt: 99993,
+      },
+      {
+        id: "luno-settings",
+        title: "settings",
+        fileName: "settings.json",
+        folderPath: ".luno",
+        content: "{}",
+        createdAt: 1000,
+        updatedAt: 99992,
+      },
+      {
+        id: "temp-draft",
+        title: "draft",
+        fileName: "draft.tmp",
+        folderPath: "",
+        content: "temporary",
+        createdAt: 1000,
+        updatedAt: 99991,
+      },
+      {
+        id: "cachedir-tag",
+        title: "CACHEDIR",
+        fileName: "CACHEDIR.TAG",
+        folderPath: "Chapter 1",
+        content: "Signature: 8a477f597d28d172789f06886806bc55",
+        createdAt: 1000,
+        updatedAt: 99990,
+      },
+    ];
+
+    const snapshot = buildLunoAiLiveContext({
+      settings: makeSettings(),
+      notes,
+      activeNote: notes.find((n) => n.id === "cache-mask-md"),
+      openedFolderName: "PSYC-Explore",
+      openTabIds: ["real-md", "cache-mask-md", "img:inline-1", "home"],
+    });
+
+    expect(snapshot.workspace.stats.totalNotes).toBe(3);
+    expect(snapshot.workspace.stats.textNotesCount).toBe(2);
+    expect(snapshot.workspace.stats.mediaAndOtherCount).toBe(1);
+    expect(snapshot.workspace.stats.folderCount).toBe(2);
+    expect(snapshot.workspace.folders).toEqual(["Chapter 1", "Engineering/Redis Cache"]);
+    expect(snapshot.workspace.recentNotes.map((n) => n.id)).toEqual([
+      "real-img",
+      "real-redis-cache-note",
+      "real-md",
+    ]);
+    expect(snapshot.workspace.topTags).toEqual([{ tag: "guide", count: 1 }]);
+    expect(snapshot.workspace.activeNote).toBeNull();
+    expect(snapshot.workspace.openTabs).toEqual(["Meta Prompt Guide.md", "home"]);
+
+    const serialized = [
+      formatLunoAiLiveContextForPrompt(snapshot, "full"),
+      formatLunoAiLiveContextForPrompt(snapshot, "compact"),
+      formatLunoAiLiveContextForPrompt(snapshot, "essential"),
+    ].join("\n");
+    expect(serialized).toContain("totalFiles=3");
+    expect(serialized).not.toContain("031d99a.wav");
+    expect(serialized).not.toContain("532c692ddb.peaks");
+    expect(serialized).not.toContain("model.md");
+    expect(serialized).not.toContain("render-cache");
+    expect(serialized).not.toContain("CACHEDIR.TAG");
+    expect(serialized).not.toContain("cached-tag");
+
+    // Empty-query browse and keyword search must NEVER return cache or hidden files
+    const emptySearchHits = searchUnlockedNotesForAi(notes, "");
+    expect(emptySearchHits.map((h) => h.id).sort()).toEqual([
+      "real-img",
+      "real-md",
+      "real-redis-cache-note",
+    ]);
+
+    const cacheSearchHits = searchUnlockedNotesForAi(notes, "model");
+    expect(cacheSearchHits).toHaveLength(0);
+
+    const peaksSearchHits = searchUnlockedNotesForAi(notes, "peaks");
+    expect(peaksSearchHits).toHaveLength(0);
+  });
 });

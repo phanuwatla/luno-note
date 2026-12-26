@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getToolbarIcon, type IconPackId } from "@/lib/iconPacks";

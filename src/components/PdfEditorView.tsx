@@ -8,7 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { toast } from '@/hooks/use-toast';
-import { ExternalLink, FileText, Loader2 } from 'lucide-react';
+import { ExternalLink, FileText, Loader2 } from "@/components/shared/AppIcon";
 import { Button } from '@/components/ui/button';
 import { PageLoader } from '@/components/shared/PageLoader';
 import { DEFAULT_SETTINGS, useAppSettingsSafe } from '@/hooks/useAppSettings';

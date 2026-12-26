@@ -13,7 +13,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 
 export function AppUpdateToastItem() {
   const { t } = useTranslation();

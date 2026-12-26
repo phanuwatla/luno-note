@@ -25,7 +25,7 @@ import {
   Upload,
   WifiOff,
   X,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { AppTabs } from "@/components/shared/AppTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,11 @@ import {
   ALL_CURATED_STICKERS,
   CURATED_STICKERS_BY_PACK,
   getRecentStickers,
+  hasStickerDragPayload,
+  LUNO_STICKER_DRAG_MIME,
+  RECENT_STICKERS_UPDATED_EVENT,
   recordRecentSticker,
+  serializeStickerDragPayload,
   STICKER_PACK_METAS,
   type BuiltinStickerPackId,
   type IconifyJsonPackId,
@@ -60,12 +64,43 @@ export interface StickerPickerHandle {
   openImport: () => void;
 }
 
+export type StickerDragPreviewFit = "width" | "contain";
+
 export interface StickerPickerProps {
   onSelect: (payload: StickerSelectionPayload) => void;
   variant?: "popover" | "panel";
+  /** Target CSS pixel size for drag preview so it matches the placed sticker size */
+  dragPreviewSize?: number;
+  /** "width" fixes width (Editor stickers); "contain" fits inside a square box (Canvas stickers) */
+  dragPreviewFit?: StickerDragPreviewFit;
   onImportingChange?: (importing: boolean) => void;
   onOfflineChange?: (offline: boolean) => void;
   className?: string;
+}
+
+const DEFAULT_DRAG_PREVIEW_SIZE = 90;
+
+export function computeStickerDragPreviewDimensions(
+  naturalWidth: number,
+  naturalHeight: number,
+  targetSize: number,
+  fit: StickerDragPreviewFit
+): { width: number; height: number } {
+  const safeTarget = Math.max(24, Math.min(400, Math.round(targetSize || DEFAULT_DRAG_PREVIEW_SIZE)));
+  if (!naturalWidth || !naturalHeight || !Number.isFinite(naturalWidth) || !Number.isFinite(naturalHeight)) {
+    return { width: safeTarget, height: safeTarget };
+  }
+  const ratio = Math.max(0.2, Math.min(5, naturalHeight / naturalWidth));
+  if (fit === "contain") {
+    if (ratio <= 1) {
+      return { width: safeTarget, height: Math.max(1, Math.round(safeTarget * ratio)) };
+    }
+    return { width: Math.max(1, Math.round(safeTarget / ratio)), height: safeTarget };
+  }
+  return {
+    width: safeTarget,
+    height: Math.max(1, Math.round(safeTarget * ratio)),
+  };
 }
 
 const PAGE_SIZE = 60;
@@ -254,6 +289,8 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
   {
     onSelect,
     variant = "popover",
+    dragPreviewSize = DEFAULT_DRAG_PREVIEW_SIZE,
+    dragPreviewFit = "width",
     onImportingChange,
     onOfflineChange,
     className = "",
@@ -265,6 +302,14 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
   const pickerId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeDragGhostRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeDragGhostRef.current?.remove();
+      activeDragGhostRef.current = null;
+    };
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -295,11 +340,14 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
+    const handleRecentUpdated = () => setRecentEntries(getRecentStickers());
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener(RECENT_STICKERS_UPDATED_EVENT, handleRecentUpdated);
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener(RECENT_STICKERS_UPDATED_EVENT, handleRecentUpdated);
     };
   }, []);
 
@@ -469,38 +517,136 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
     }
   };
 
+  const buildSelectionPayload = useCallback((item: StickerItem): StickerSelectionPayload => {
+    const isCustom = item.packId === "custom";
+    const customId = isCustom
+      ? (item as CustomStickerViewItem).customStickerId || item.id.replace(/^custom:/, "")
+      : undefined;
+
+    const previewUrl = isCustom
+      ? (item as CustomStickerViewItem).previewUrl || item.url
+      : getSyncIconifyPackStickerBlobUrl(item.url) || getMemoryCachedStickerUrl(item.url) || undefined;
+
+    return {
+      id: item.id,
+      label: item.label,
+      packId: item.packId,
+      url: isCustom ? "" : item.url,
+      previewUrl,
+      customStickerId: customId,
+      mimeType: item.mimeType,
+    };
+  }, []);
+
   const handleSelectSticker = useCallback(
     (item: StickerItem) => {
-      const isCustom = item.packId === "custom";
-      const customId = isCustom
-        ? (item as CustomStickerViewItem).customStickerId || item.id.replace(/^custom:/, "")
-        : undefined;
-
-      const previewUrl = isCustom
-        ? (item as CustomStickerViewItem).previewUrl || item.url
-        : getSyncIconifyPackStickerBlobUrl(item.url) || getMemoryCachedStickerUrl(item.url) || undefined;
+      const payload = buildSelectionPayload(item);
 
       const nextRecent = recordRecentSticker({
-        id: item.id,
-        label: item.label,
-        packId: item.packId,
-        url: isCustom ? "" : item.url,
-        customStickerId: customId,
-        mimeType: item.mimeType,
+        id: payload.id,
+        label: payload.label,
+        packId: payload.packId,
+        url: payload.url,
+        customStickerId: payload.customStickerId,
+        mimeType: payload.mimeType,
       });
       setRecentEntries(nextRecent);
 
-      onSelect({
-        id: item.id,
-        label: item.label,
-        packId: item.packId,
-        url: isCustom ? "" : item.url,
-        previewUrl,
-        customStickerId: customId,
-        mimeType: item.mimeType,
-      });
+      onSelect(payload);
     },
-    [onSelect]
+    [buildSelectionPayload, onSelect]
+  );
+
+  const handleDragStartSticker = useCallback(
+    (e: React.DragEvent<HTMLButtonElement>, item: StickerItem) => {
+      const img = e.currentTarget.querySelector("img");
+      const hasNaturalSize = Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+      const naturalW = hasNaturalSize && img ? img.naturalWidth : 0;
+      const naturalH = hasNaturalSize && img ? img.naturalHeight : 0;
+
+      const payload: StickerSelectionPayload = {
+        ...buildSelectionPayload(item),
+        ...(naturalW > 0 && naturalH > 0 ? { aspectRatio: naturalH / naturalW } : {}),
+      };
+      e.dataTransfer.effectAllowed = "copy";
+      e.dataTransfer.setData(LUNO_STICKER_DRAG_MIME, serializeStickerDragPayload(payload));
+
+      if (typeof e.dataTransfer.setDragImage === "function" && img && img.complete && img.naturalWidth > 0) {
+        activeDragGhostRef.current?.remove();
+        activeDragGhostRef.current = null;
+
+        const { width: ghostW, height: ghostH } = computeStickerDragPreviewDimensions(
+          naturalW,
+          naturalH,
+          dragPreviewSize,
+          dragPreviewFit
+        );
+
+        // Render an off-screen DOM wrapper at the exact placed CSS pixel size so Chromium/Electron
+        // snapshots the drag image at 1:1 placed scale across all DPI settings and SVG/raster formats.
+        const wrapper = document.createElement("div");
+        wrapper.style.position = "fixed";
+        wrapper.style.left = "-9999px";
+        wrapper.style.top = "-9999px";
+        wrapper.style.width = `${ghostW}px`;
+        wrapper.style.height = `${ghostH}px`;
+        wrapper.style.pointerEvents = "none";
+        wrapper.style.margin = "0";
+        wrapper.style.padding = "0";
+        wrapper.style.border = "0";
+        wrapper.style.background = "transparent";
+        wrapper.style.overflow = "hidden";
+        wrapper.style.zIndex = "-1";
+
+        let drewCanvas = false;
+        try {
+          const canvas = document.createElement("canvas");
+          const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+          canvas.width = Math.max(1, Math.round(ghostW * dpr));
+          canvas.height = Math.max(1, Math.round(ghostH * dpr));
+          canvas.style.display = "block";
+          canvas.style.width = `${ghostW}px`;
+          canvas.style.height = `${ghostH}px`;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.scale(dpr, dpr);
+            ctx.drawImage(img, 0, 0, ghostW, ghostH);
+            wrapper.appendChild(canvas);
+            drewCanvas = true;
+          }
+        } catch {
+          drewCanvas = false;
+        }
+
+        if (!drewCanvas) {
+          const fallbackImg = document.createElement("img");
+          fallbackImg.src = img.currentSrc || img.src;
+          fallbackImg.style.display = "block";
+          fallbackImg.style.width = `${ghostW}px`;
+          fallbackImg.style.height = `${ghostH}px`;
+          fallbackImg.style.objectFit = "contain";
+          wrapper.appendChild(fallbackImg);
+        }
+
+        document.body.appendChild(wrapper);
+        activeDragGhostRef.current = wrapper;
+
+        e.dataTransfer.setDragImage(wrapper, Math.round(ghostW / 2), Math.round(ghostH / 2));
+
+        const cleanupGhost = () => {
+          wrapper.remove();
+          if (activeDragGhostRef.current === wrapper) {
+            activeDragGhostRef.current = null;
+          }
+        };
+        if (typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(cleanupGhost);
+        } else {
+          setTimeout(cleanupGhost, 0);
+        }
+      }
+    },
+    [buildSelectionPayload, dragPreviewFit, dragPreviewSize]
   );
 
   const handleImportFiles = useCallback(
@@ -757,7 +903,7 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
         role="tabpanel"
         aria-label={debouncedQuery ? t("sticker.searchResultsLabel") : activeHeaderLabel}
         onDragOver={(e) => {
-          if (activeTab === "custom") {
+          if (activeTab === "custom" && !hasStickerDragPayload(e.dataTransfer)) {
             e.preventDefault();
             setIsDragOverCustom(true);
           }
@@ -766,7 +912,7 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
           if (isDragOverCustom) setIsDragOverCustom(false);
         }}
         onDrop={(e) => {
-          if (activeTab === "custom") {
+          if (activeTab === "custom" && !hasStickerDragPayload(e.dataTransfer)) {
             e.preventDefault();
             setIsDragOverCustom(false);
             if (e.dataTransfer?.files?.length) {
@@ -789,10 +935,11 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
                 <button
                   key={item.id}
                   type="button"
+                  draggable
                   aria-label={item.label}
                   onMouseEnter={() => setHoveredLabel(item.label)}
                   onMouseLeave={() => setHoveredLabel(null)}
-                  onMouseDown={(e) => e.preventDefault()}
+                  onDragStart={(e) => handleDragStartSticker(e, item)}
                   onClick={() => handleSelectSticker(item)}
                   className="group/sticker relative flex h-[54px] w-full items-center justify-center rounded-xl border border-transparent hover:border-border/50 hover:bg-muted/60 focus-visible:outline-none focus-visible:border-primary active:scale-95 transition-all cursor-pointer"
                 >
@@ -854,10 +1001,11 @@ export const StickerPicker = forwardRef<StickerPickerHandle, StickerPickerProps>
                   <div key={item.id} className="relative group/tile">
                     <button
                       type="button"
+                      draggable
                       aria-label={item.label}
                       onMouseEnter={() => setHoveredLabel(item.label)}
                       onMouseLeave={() => setHoveredLabel(null)}
-                      onMouseDown={(e) => e.preventDefault()}
+                      onDragStart={(e) => handleDragStartSticker(e, item)}
                       onClick={() => handleSelectSticker(item)}
                       className="group/sticker flex h-[54px] w-full items-center justify-center rounded-xl border border-transparent hover:border-border/50 hover:bg-muted/60 focus-visible:outline-none focus-visible:border-primary active:scale-95 transition-all cursor-pointer"
                     >

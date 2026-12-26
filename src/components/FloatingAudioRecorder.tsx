@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { FloatingWindow } from "@/components/shared/FloatingWindow";
-import { Mic, Square, Play, Pause, RotateCcw, Check, X, GripHorizontal, AlertCircle, Minus, Maximize2, Plus, Trash2 } from "lucide-react";
+import { Mic, Square, Play, Pause, RotateCcw, Check, X, GripHorizontal, AlertCircle, Minus, Maximize2, Plus, Trash2 } from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,

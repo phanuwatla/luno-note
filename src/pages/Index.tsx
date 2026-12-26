@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { AnimatePresence } from "framer-motion";
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/components/shared/AppIcon";
 import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import WindowControls from "@/components/WindowControls";
 import Sidebar from "@/components/Sidebar";
@@ -37,6 +37,22 @@ import { useAppSettings, saveWorkspaceSettings, loadWorkspaceSettings, type AppS
 import { useTrash, type TrashedNote } from "@/hooks/useTrash";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useTabs, isSystemOrWebTab, isTabAllowedInCompactLayout, isFirstLaunchOnVersion, markVersionAsSeen } from "@/hooks/useTabs";
+import {
+  type TabDragPayload,
+  type TabPaneId,
+  type TwoPaneTabState,
+  clearActiveTabDrag,
+  closeSplitPaneAndMergeTabs,
+  closeTabInSplitPane,
+  filterSplitPaneTabs,
+  hasTabDragData,
+  moveTabBetweenPanes,
+  openTabInSplitPane,
+  readTabDragPayload,
+  reorderPaneTabIds,
+  splitTabFromPane,
+  subscribeActiveTabDrag,
+} from "@/lib/splitTabTransfer";
 import { APP_VERSION } from "@/lib/appVersion";
 import type { CreateNoteOptions } from "@/lib/fileHandles";
 import { clearAllStoredFileHandles, getStoredFileHandle, setStoredFileHandle, getStoredDirectoryHandle, setStoredDirectoryHandle, removeStoredDirectoryHandle, requestPermissionIfAvailable, unmarkNoteAsDeleted, trackDeletedRelativePath, clearDeletedRelativePath, isRelativePathDeleted, globalDeletedRelativePaths } from "@/lib/fileHandles";
@@ -182,15 +198,26 @@ export default function Index() {
     closeAllTabs,
     closeTabsToRight,
     removeTabsForDeletedNotes,
+    replaceTabs,
     reorderTabs,
     resetTabs,
     sanitizeTabsForLayout,
     restoreTabsFromSession,
     setActiveTabId: rawSetActiveTabId,
   } = useTabs(notesRef, openedRootDirHandleRef);
+  const openTabIdsRef = useRef<string[]>(openTabIds);
+  openTabIdsRef.current = openTabIds;
   const recordOpenedNoteByIdRef = useRef<(id: string | null) => void>(() => {});
+  const splitTabIdsRef = useRef<string[]>([]);
+  const splitTabIdRef = useRef<string | null>(null);
+  const selectSplitTabRef = useRef<(id: string) => void>(() => {});
   const openTab = useCallback(
     (id: string) => {
+      if (splitTabIdsRef.current.includes(id) && !openTabIdsRef.current.includes(id)) {
+        selectSplitTabRef.current(id);
+        recordOpenedNoteByIdRef.current(id);
+        return;
+      }
       rawOpenTab(id);
       recordOpenedNoteByIdRef.current(id);
     },
@@ -504,16 +531,104 @@ export default function Index() {
   const [pendingReconnectDirHandle, setPendingReconnectDirHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [openedFolderPaths, setOpenedFolderPaths] = useState<string[]>([]);
   const [clipboardItem, setClipboardItem] = useState<{ kind: "file" | "file-batch" | "folder"; noteId?: string; noteIds?: string[]; folderPath: string; fileName?: string } | null>(null);
+  const [splitTabIds, rawSetSplitTabIds] = useState<string[]>([]);
   const [splitTabId, rawSetSplitTabId] = useState<string | null>(null);
-  const splitTabIdRef = useRef<string | null>(splitTabId);
+  splitTabIdsRef.current = splitTabIds;
   splitTabIdRef.current = splitTabId;
-  const setSplitTabId = useCallback((value: React.SetStateAction<string | null>) => {
-    const nextId = typeof value === "function" ? value(splitTabIdRef.current) : value;
-    splitTabIdRef.current = nextId;
-    rawSetSplitTabId(nextId);
-    if (nextId) {
-      recordOpenedNoteByIdRef.current(nextId);
+
+  const getCurrentTwoPaneState = useCallback(
+    (): TwoPaneTabState => ({
+      mainTabIds: openTabIdsRef.current,
+      mainActiveTabId: activeTabIdRef.current,
+      rightTabIds: splitTabIdsRef.current,
+      rightActiveTabId: splitTabIdRef.current,
+    }),
+    []
+  );
+
+  const applyTwoPaneState = useCallback(
+    (next: TwoPaneTabState) => {
+      const prevMain = openTabIdsRef.current;
+      const prevMainActive = activeTabIdRef.current;
+      const mainChanged =
+        prevMainActive !== next.mainActiveTabId ||
+        prevMain.length !== next.mainTabIds.length ||
+        prevMain.some((id, idx) => id !== next.mainTabIds[idx]);
+
+      if (mainChanged) {
+        openTabIdsRef.current = next.mainTabIds;
+        activeTabIdRef.current = next.mainActiveTabId;
+        replaceTabs(next.mainTabIds, next.mainActiveTabId);
+      }
+
+      const prevRight = splitTabIdsRef.current;
+      const prevRightActive = splitTabIdRef.current;
+      const rightListChanged =
+        prevRight.length !== next.rightTabIds.length ||
+        prevRight.some((id, idx) => id !== next.rightTabIds[idx]);
+
+      if (rightListChanged) {
+        splitTabIdsRef.current = next.rightTabIds;
+        rawSetSplitTabIds(next.rightTabIds);
+      }
+      if (prevRightActive !== next.rightActiveTabId) {
+        splitTabIdRef.current = next.rightActiveTabId;
+        rawSetSplitTabId(next.rightActiveTabId);
+        if (next.rightActiveTabId) {
+          recordOpenedNoteByIdRef.current(next.rightActiveTabId);
+        }
+      }
+    },
+    [replaceTabs]
+  );
+
+  const handleSelectSplitTab = useCallback((id: string) => {
+    if (!splitTabIdsRef.current.includes(id)) {
+      const nextRight = [...splitTabIdsRef.current, id];
+      splitTabIdsRef.current = nextRight;
+      rawSetSplitTabIds(nextRight);
     }
+    splitTabIdRef.current = id;
+    rawSetSplitTabId(id);
+    recordOpenedNoteByIdRef.current(id);
+  }, []);
+  selectSplitTabRef.current = handleSelectSplitTab;
+
+  const setSplitTabId = useCallback(
+    (value: React.SetStateAction<string | null>) => {
+      const nextId = typeof value === "function" ? value(splitTabIdRef.current) : value;
+      if (nextId === null) {
+        splitTabIdsRef.current = [];
+        splitTabIdRef.current = null;
+        rawSetSplitTabIds([]);
+        rawSetSplitTabId(null);
+        return;
+      }
+      const nextState = openTabInSplitPane(getCurrentTwoPaneState(), nextId);
+      applyTwoPaneState(nextState);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState]
+  );
+
+  const removeTabFromSplitPane = useCallback(
+    (id: string) => {
+      if (!splitTabIdsRef.current.includes(id) && splitTabIdRef.current !== id) return;
+      const nextState = closeTabInSplitPane(getCurrentTwoPaneState(), id);
+      applyTwoPaneState(nextState);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState]
+  );
+
+  const [activeTabDragState, setActiveTabDragState] = useState<TabDragPayload | null>(null);
+  const [hoveredDropPane, setHoveredDropPane] = useState<TabPaneId | null>(null);
+
+  useEffect(() => {
+    return subscribeActiveTabDrag((drag) => {
+      setActiveTabDragState(drag);
+      if (!drag) {
+        setHoveredDropPane(null);
+      }
+    });
   }, []);
 
   const [lastActiveSplitNoteId, setLastActiveSplitNoteId] = useState<string | null>(() => {
@@ -523,37 +638,50 @@ export default function Index() {
   useEffect(() => {
     if (splitTabId && !isSystemOrWebTab(splitTabId)) {
       setLastActiveSplitNoteId(splitTabId);
-    } else if (lastActiveSplitNoteId && !openTabIds.includes(lastActiveSplitNoteId)) {
-      const fallbackId = openTabIds.find((id) => !isSystemOrWebTab(id)) ?? null;
+    } else if (
+      lastActiveSplitNoteId &&
+      !splitTabIds.includes(lastActiveSplitNoteId) &&
+      !openTabIds.includes(lastActiveSplitNoteId)
+    ) {
+      const fallbackId =
+        splitTabIds.find((id) => !isSystemOrWebTab(id)) ??
+        openTabIds.find((id) => !isSystemOrWebTab(id)) ??
+        null;
       setLastActiveSplitNoteId(fallbackId);
     }
-  }, [splitTabId, openTabIds, lastActiveSplitNoteId]);
+  }, [splitTabId, splitTabIds, openTabIds, lastActiveSplitNoteId]);
 
   const splitEditorNote = useMemo(() => {
     if (isSystemOrWebTab(splitTabId || "")) {
-      const validLast = lastActiveSplitNoteId && openTabIds.includes(lastActiveSplitNoteId) && !isSystemOrWebTab(lastActiveSplitNoteId)
-        ? notes.find((n) => n.id === lastActiveSplitNoteId)
-        : null;
+      const validLast =
+        lastActiveSplitNoteId &&
+        (splitTabIds.includes(lastActiveSplitNoteId) || openTabIds.includes(lastActiveSplitNoteId)) &&
+        !isSystemOrWebTab(lastActiveSplitNoteId)
+          ? notes.find((n) => n.id === lastActiveSplitNoteId)
+          : null;
       if (validLast) return validLast;
 
-      const fallbackId = openTabIds.find((id) => !isSystemOrWebTab(id));
+      const fallbackId =
+        splitTabIds.find((id) => !isSystemOrWebTab(id)) ??
+        openTabIds.find((id) => !isSystemOrWebTab(id));
       if (fallbackId) {
         return notes.find((n) => n.id === fallbackId) ?? null;
       }
       return null;
     }
     return notes.find((n) => n.id === splitTabId) ?? null;
-  }, [splitTabId, lastActiveSplitNoteId, openTabIds, notes]);
+  }, [splitTabId, splitTabIds, lastActiveSplitNoteId, openTabIds, notes]);
 
   // Automatically close tabs that cannot be opened in compact (Activity Bar) layout when switched
   useEffect(() => {
     if (settings.appLayout === "compact") {
       sanitizeTabsForLayout("compact");
-      if (splitTabId && !isTabAllowedInCompactLayout(splitTabId)) {
-        setSplitTabId(null);
+      const nextState = filterSplitPaneTabs(getCurrentTwoPaneState(), isTabAllowedInCompactLayout);
+      if (nextState.rightTabIds !== splitTabIdsRef.current || nextState.rightActiveTabId !== splitTabIdRef.current) {
+        applyTwoPaneState(nextState);
       }
     }
-  }, [settings.appLayout, sanitizeTabsForLayout, splitTabId]);
+  }, [settings.appLayout, sanitizeTabsForLayout, splitTabIds, splitTabId, applyTwoPaneState, getCurrentTwoPaneState]);
 
   const splitTabNote =
     splitTabId === "home" || splitTabId?.startsWith("home:")
@@ -4912,9 +5040,7 @@ export default function Index() {
           if (settings.fileIcons?.[relPath]) {
             removeFileIcon(relPath);
           }
-          if (splitTabId === targetNote.id) {
-            setSplitTabId(null);
-          }
+          removeTabFromSplitPane(targetNote.id);
           clearNoteEditorHistory(targetNote.id);
           closeTab(targetNote.id, notes.map((item) => item.id));
           deleteNote(targetNote.id);
@@ -5068,9 +5194,7 @@ export default function Index() {
 
               await electronAPI.deleteFileOrFolder(fullPath);
             }
-            if (splitTabId === n.id) {
-              setSplitTabId(null);
-            }
+            removeTabFromSplitPane(n.id);
             clearNoteEditorHistory(n.id);
             closeTab(n.id, notes.map((item) => item.id));
             deleteNote(n.id);
@@ -5173,9 +5297,7 @@ export default function Index() {
               console.warn("Disk file delete error:", err);
             }
           }
-          if (splitTabId === n.id) {
-            setSplitTabId(null);
-          }
+          removeTabFromSplitPane(n.id);
           clearNoteEditorHistory(n.id);
           closeTab(n.id, notes.map((item) => item.id));
           deleteNote(n.id);
@@ -5202,9 +5324,7 @@ export default function Index() {
       if (n.fileName) {
         trackDeletedRelativePath(getRelativePath(n.folderPath || "", n.fileName));
       }
-      if (splitTabId === n.id) {
-        setSplitTabId(null);
-      }
+      removeTabFromSplitPane(n.id);
       clearNoteEditorHistory(n.id);
       closeTab(n.id, notes.map((item) => item.id));
       deleteNote(n.id);
@@ -5249,9 +5369,7 @@ export default function Index() {
         relPaths.add(relPath);
         trackDeletedRelativePath(relPath);
       }
-      if (splitTabId === n.id) {
-        setSplitTabId(null);
-      }
+      removeTabFromSplitPane(n.id);
       clearNoteEditorHistory(n.id);
       closeTab(n.id, notes.map((item) => item.id));
 
@@ -6380,37 +6498,53 @@ export default function Index() {
       existingSet.add(newlyCreatedNoteIdRef.current);
     }
     removeTabsForDeletedNotes(existingSet);
-    if (splitTabId && !isSystemOrWebTab(splitTabId) && !existingSet.has(splitTabId)) {
-      setSplitTabId(null);
+    const nextSplitState = filterSplitPaneTabs(
+      getCurrentTwoPaneState(),
+      (id) => isSystemOrWebTab(id) || existingSet.has(id)
+    );
+    if (
+      nextSplitState.rightTabIds !== splitTabIdsRef.current ||
+      nextSplitState.rightActiveTabId !== splitTabIdRef.current
+    ) {
+      applyTwoPaneState(nextSplitState);
     }
-  }, [notes, removeTabsForDeletedNotes, splitTabId]);
+  }, [notes, removeTabsForDeletedNotes, splitTabIds, splitTabId, applyTwoPaneState, getCurrentTwoPaneState]);
 
-  const openTabNotes = useMemo(() => {
-    return openTabIds
-      .map((id) => {
-        if (id === "home" || id.startsWith("home:")) return { ...HOME_NOTE, id };
-        if (id === "trash" || id.startsWith("trash:")) return { ...TRASH_NOTE, id };
-        if (id === "settings" || id.startsWith("settings:")) return { ...SETTINGS_NOTE, id };
-        if (id === "help" || id.startsWith("help:")) return { ...HELP_NOTE, id };
-        if (id === "whats-new" || id.startsWith("whats-new:")) {
-          const version = id.startsWith("whats-new:") ? id.replace("whats-new:", "") : APP_VERSION;
-          return {
-            ...WHATS_NEW_NOTE,
-            id,
-            title: `Luno Note v${version || APP_VERSION}`,
-            fileName: `Luno Note v${version || APP_VERSION}`,
-          };
-        }
-        if (id === "luno-ai" || id.startsWith("luno-ai:")) return { ...LUNO_AI_NOTE, id };
-        if (id === "templates" || id.startsWith("templates:")) return { ...TEMPLATES_NOTE, id };
-        if (id === "relations" || id.startsWith("relations:")) return { ...RELATIONS_NOTE, id };
-        if (id === "favorites" || id.startsWith("favorites:")) return { ...FAVORITES_NOTE, id };
-        if (id === "tags" || id.startsWith("tags:")) return { ...TAGS_NOTE, id };
-        if (id.startsWith("web:")) return getWebTabNote(id);
-        return notes.find((n) => n.id === id);
-      })
-      .filter((n): n is Note => Boolean(n));
-  }, [openTabIds, notes, HOME_NOTE, TRASH_NOTE, SETTINGS_NOTE, HELP_NOTE, WHATS_NEW_NOTE, LUNO_AI_NOTE, TEMPLATES_NOTE, RELATIONS_NOTE, FAVORITES_NOTE, TAGS_NOTE, getWebTabNote]);
+  const resolveTabNoteById = useCallback(
+    (id: string): Note | undefined => {
+      if (id === "home" || id.startsWith("home:")) return { ...HOME_NOTE, id };
+      if (id === "trash" || id.startsWith("trash:")) return { ...TRASH_NOTE, id };
+      if (id === "settings" || id.startsWith("settings:")) return { ...SETTINGS_NOTE, id };
+      if (id === "help" || id.startsWith("help:")) return { ...HELP_NOTE, id };
+      if (id === "whats-new" || id.startsWith("whats-new:")) {
+        const version = id.startsWith("whats-new:") ? id.replace("whats-new:", "") : APP_VERSION;
+        return {
+          ...WHATS_NEW_NOTE,
+          id,
+          title: `Luno Note v${version || APP_VERSION}`,
+          fileName: `Luno Note v${version || APP_VERSION}`,
+        };
+      }
+      if (id === "luno-ai" || id.startsWith("luno-ai:")) return { ...LUNO_AI_NOTE, id };
+      if (id === "templates" || id.startsWith("templates:")) return { ...TEMPLATES_NOTE, id };
+      if (id === "relations" || id.startsWith("relations:")) return { ...RELATIONS_NOTE, id };
+      if (id === "favorites" || id.startsWith("favorites:")) return { ...FAVORITES_NOTE, id };
+      if (id === "tags" || id.startsWith("tags:")) return { ...TAGS_NOTE, id };
+      if (id.startsWith("web:")) return getWebTabNote(id);
+      return notes.find((n) => n.id === id);
+    },
+    [notes, HOME_NOTE, TRASH_NOTE, SETTINGS_NOTE, HELP_NOTE, WHATS_NEW_NOTE, LUNO_AI_NOTE, TEMPLATES_NOTE, RELATIONS_NOTE, FAVORITES_NOTE, TAGS_NOTE, getWebTabNote]
+  );
+
+  const openTabNotes = useMemo(
+    () => openTabIds.map(resolveTabNoteById).filter((n): n is Note => Boolean(n)),
+    [openTabIds, resolveTabNoteById]
+  );
+
+  const splitTabNotes = useMemo(
+    () => splitTabIds.map(resolveTabNoteById).filter((n): n is Note => Boolean(n)),
+    [splitTabIds, resolveTabNoteById]
+  );
 
   const openNoteTabs = useMemo(() => {
     const list: Note[] = [];
@@ -6426,7 +6560,7 @@ export default function Index() {
       list.push(visibleCompanionNote);
     }
 
-    for (const note of openTabNotes) {
+    for (const note of [...openTabNotes, ...splitTabNotes]) {
       if (!note || isSystemOrWebTab(note.id) || note.fileType === "web-viewer") continue;
       if (!seen.has(note.id)) {
         seen.add(note.id);
@@ -6435,7 +6569,7 @@ export default function Index() {
     }
 
     return list;
-  }, [openTabNotes, splitTabNote, activeTabNote]);
+  }, [openTabNotes, splitTabNotes, splitTabNote, activeTabNote]);
 
   // Cycle open tabs with Ctrl+Tab / Ctrl+Shift+Tab
   const cycleActiveTab = useCallback((direction: 1 | -1) => {
@@ -6827,18 +6961,34 @@ export default function Index() {
       }
       void finalizePdfTabSession(id);
       clearNoteEditorHistory(id);
-      if (splitTabId === id) {
-        setSplitTabId(null);
-      }
+      removeTabFromSplitPane(id);
       if (lastActiveNoteId === id) {
         const nextValid = openTabIds.find((t) => t !== id && !isSystemOrWebTab(t)) ?? null;
         setLastActiveNoteId(nextValid);
       }
       if (lastActiveSplitNoteId === id) {
-        const nextValid = openTabIds.find((t) => t !== id && !isSystemOrWebTab(t)) ?? null;
+        const nextValid =
+          splitTabIdsRef.current.find((t) => t !== id && !isSystemOrWebTab(t)) ??
+          openTabIds.find((t) => t !== id && !isSystemOrWebTab(t)) ??
+          null;
         setLastActiveSplitNoteId(nextValid);
       }
-      closeTab(id, notes.map((n) => n.id));
+      const remainingMain = openTabIdsRef.current.filter((t) => t !== id);
+      const remainingRight = splitTabIdsRef.current.filter((t) => t !== id);
+      if (remainingMain.length === 0 && remainingRight.length > 0) {
+        const promotedActive =
+          splitTabIdRef.current && remainingRight.includes(splitTabIdRef.current)
+            ? splitTabIdRef.current
+            : remainingRight[0];
+        applyTwoPaneState({
+          mainTabIds: remainingRight,
+          mainActiveTabId: promotedActive,
+          rightTabIds: [],
+          rightActiveTabId: null,
+        });
+      } else {
+        closeTab(id, notes.map((n) => n.id));
+      }
       if (id.startsWith("web:")) {
         setWebTabs((prev) => {
           const next = { ...prev };
@@ -6847,7 +6997,7 @@ export default function Index() {
         });
       }
     },
-    [closeTab, notes, lastActiveNoteId, lastActiveSplitNoteId, openTabIds, splitTabId]
+    [closeTab, notes, lastActiveNoteId, lastActiveSplitNoteId, openTabIds, removeTabFromSplitPane, applyTwoPaneState]
   );
 
   const handleCloseTab = useCallback(
@@ -7190,32 +7340,198 @@ export default function Index() {
     void createNoteInFolder();
   }, [createNoteInFolder]);
 
-  const handleSplitTab = useCallback((id: string) => {
-    setSplitTabId((prev) => (prev === id ? null : id));
+  const handleMoveTabBetweenPanes = useCallback(
+    (tabId: string, sourcePane: TabPaneId, targetPane: TabPaneId, targetIndex?: number) => {
+      if (!tabId) return;
+      if (sourcePane !== targetPane && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: tabId } }));
+      }
+      const nextState = moveTabBetweenPanes(getCurrentTwoPaneState(), {
+        tabId,
+        sourcePane,
+        targetPane,
+        targetIndex,
+      });
+      applyTwoPaneState(nextState);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState]
+  );
+
+  const handleMoveTabToMain = useCallback(
+    (tabId: string, sourcePane: TabPaneId, targetIndex?: number) => {
+      handleMoveTabBetweenPanes(tabId, sourcePane, "main", targetIndex);
+    },
+    [handleMoveTabBetweenPanes]
+  );
+
+  const handleMoveTabToRight = useCallback(
+    (tabId: string, sourcePane: TabPaneId, targetIndex?: number) => {
+      handleMoveTabBetweenPanes(tabId, sourcePane, "right", targetIndex);
+    },
+    [handleMoveTabBetweenPanes]
+  );
+
+  const handleNewRightTab = useCallback(() => {
+    void createNoteInFolder().then((created) => {
+      if (created?.id) {
+        handleMoveTabBetweenPanes(created.id, "main", "right");
+      }
+    });
+  }, [createNoteInFolder, handleMoveTabBetweenPanes]);
+
+  const handleSplitTab = useCallback(
+    (id: string) => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+      }
+      const nextState = splitTabFromPane(getCurrentTwoPaneState(), id, "main");
+      applyTwoPaneState(nextState);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState]
+  );
+
+  const handleSplitRightTab = useCallback(
+    (id: string) => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+      }
+      const nextState = splitTabFromPane(getCurrentTwoPaneState(), id, "right");
+      applyTwoPaneState(nextState);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState]
+  );
+
+  const handleReorderSplitTabs = useCallback((fromIndex: number, toIndex: number) => {
+    const nextRight = reorderPaneTabIds(splitTabIdsRef.current, fromIndex, toIndex);
+    if (nextRight !== splitTabIdsRef.current) {
+      splitTabIdsRef.current = nextRight;
+      rawSetSplitTabIds(nextRight);
+    }
   }, []);
 
   const handleCloseSplitTab = useCallback(
     (id: string) => {
-      if (id === splitTabId) {
+      if (splitTabIdsRef.current.includes(id) || id === splitTabIdRef.current) {
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
         }
-        if (!openTabIds.includes(id)) {
+        if (!openTabIdsRef.current.includes(id)) {
+          void finalizePdfTabSession(id);
           clearNoteEditorHistory(id);
+          if (id.startsWith("web:")) {
+            setWebTabs((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+          }
         }
-        setSplitTabId(null);
+        const nextState = closeTabInSplitPane(getCurrentTwoPaneState(), id);
+        applyTwoPaneState(nextState);
       } else {
         handleCloseTab(id);
       }
     },
-    [splitTabId, openTabIds, handleCloseTab]
+    [applyTwoPaneState, getCurrentTwoPaneState, handleCloseTab]
   );
 
-  const handleCloseSplitPane = useCallback(() => {
-    if (splitTabId) {
-      handleCloseSplitTab(splitTabId);
+  const handleCloseOtherSplitTabs = useCallback(
+    (keepId: string) => {
+      const toClose = splitTabIdsRef.current.filter((id) => id !== keepId);
+      toClose.forEach((id) => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+        }
+        if (!openTabIdsRef.current.includes(id)) {
+          void finalizePdfTabSession(id);
+          clearNoteEditorHistory(id);
+        }
+      });
+      if (toClose.some((id) => id.startsWith("web:") && !openTabIdsRef.current.includes(id))) {
+        setWebTabs((prev) => {
+          const next = { ...prev };
+          toClose.forEach((id) => {
+            if (id.startsWith("web:") && !openTabIdsRef.current.includes(id)) delete next[id];
+          });
+          return next;
+        });
+      }
+      splitTabIdsRef.current = [keepId];
+      splitTabIdRef.current = keepId;
+      rawSetSplitTabIds([keepId]);
+      rawSetSplitTabId(keepId);
+    },
+    []
+  );
+
+  const handleCloseSplitTabsToRight = useCallback((targetId: string) => {
+    const idx = splitTabIdsRef.current.indexOf(targetId);
+    if (idx === -1) return;
+    const toClose = splitTabIdsRef.current.slice(idx + 1);
+    toClose.forEach((id) => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+      }
+      if (!openTabIdsRef.current.includes(id)) {
+        void finalizePdfTabSession(id);
+        clearNoteEditorHistory(id);
+      }
+    });
+    if (toClose.some((id) => id.startsWith("web:") && !openTabIdsRef.current.includes(id))) {
+      setWebTabs((prev) => {
+        const next = { ...prev };
+        toClose.forEach((id) => {
+          if (id.startsWith("web:") && !openTabIdsRef.current.includes(id)) delete next[id];
+        });
+        return next;
+      });
     }
-  }, [splitTabId, handleCloseSplitTab]);
+    const nextRight = splitTabIdsRef.current.slice(0, idx + 1);
+    const nextActive =
+      splitTabIdRef.current && nextRight.includes(splitTabIdRef.current)
+        ? splitTabIdRef.current
+        : targetId;
+    splitTabIdsRef.current = nextRight;
+    splitTabIdRef.current = nextActive;
+    rawSetSplitTabIds(nextRight);
+    rawSetSplitTabId(nextActive);
+  }, []);
+
+  const handleCloseAllSplitTabs = useCallback(() => {
+    const toClose = [...splitTabIdsRef.current];
+    toClose.forEach((id) => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+      }
+      if (!openTabIdsRef.current.includes(id)) {
+        void finalizePdfTabSession(id);
+        clearNoteEditorHistory(id);
+      }
+    });
+    if (toClose.some((id) => id.startsWith("web:") && !openTabIdsRef.current.includes(id))) {
+      setWebTabs((prev) => {
+        const next = { ...prev };
+        toClose.forEach((id) => {
+          if (id.startsWith("web:") && !openTabIdsRef.current.includes(id)) delete next[id];
+        });
+        return next;
+      });
+    }
+    splitTabIdsRef.current = [];
+    splitTabIdRef.current = null;
+    rawSetSplitTabIds([]);
+    rawSetSplitTabId(null);
+  }, []);
+
+  const handleCloseSplitPane = useCallback(() => {
+    splitTabIdsRef.current.forEach((id) => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("luno:flush-note-before-close", { detail: { noteId: id } }));
+      }
+    });
+    const nextState = closeSplitPaneAndMergeTabs(getCurrentTwoPaneState());
+    applyTwoPaneState(nextState);
+  }, [applyTwoPaneState, getCurrentTwoPaneState]);
 
   const persistModifiedNotesToDisk = useCallback(
     async (modifiedNotes: Note[]) => {
@@ -8058,7 +8374,7 @@ export default function Index() {
     const isMatch = (key: string) => tabId === key || Boolean(tabId?.startsWith(`${key}:`));
     const isMounted = (key: string) =>
       isRight
-        ? isMatch(key)
+        ? splitTabIds.some((id) => id === key || id.startsWith(`${key}:`))
         : openTabIds.some((id) => id === key || id.startsWith(`${key}:`));
 
     const handleToggleFavorite = (id: string) => {
@@ -8070,7 +8386,7 @@ export default function Index() {
 
     const handleCloseSystemView = (fallbackId: string) => {
       if (isRight) {
-        setSplitTabId(null);
+        handleCloseSplitTab(tabId || fallbackId);
       } else {
         closeTab(tabId || fallbackId, notes.map((n) => n.id));
       }
@@ -8084,40 +8400,38 @@ export default function Index() {
 
     return (
       <>
-        {!isRight && (
-          <div className={isMatch("home") ? "flex-1 min-h-0 flex flex-col luno-view-enter" : "hidden"}>
-            {isMounted("home") && (
-              <HomeView
-                notes={notes}
-                recentFiles={workspaceRecentFiles.items}
-                onOpenNote={(id) => openTab(id)}
-                onCreateWithTemplate={handleCreateFromHomeTemplate}
-                onCreateBlankNote={handleCreateBlankFromHome}
-                onViewAllTemplates={() => openTab("templates")}
-                onToggleFavorite={handleToggleFavorite}
-                onOpenSearch={() => {
-                  const homeSearchInput = document.querySelector<HTMLInputElement>(
-                    'input[data-home-search="true"]'
-                  );
-                  if (homeSearchInput) {
-                    homeSearchInput.focus();
-                    homeSearchInput.select();
-                    return;
-                  }
-                  setSidebarOpen(true);
-                  window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
-                }}
-                onViewAllNotes={() => {
-                  setSidebarOpen(true);
-                  window.dispatchEvent(new CustomEvent("luno:filter-notes", { detail: "all" }));
-                }}
-                onViewAllFavorites={() => openTab("favorites")}
-                sharedState={workspaceSharedState}
-                rootFolderName={openedFolderName}
-              />
-            )}
-          </div>
-        )}
+        <div className={isMatch("home") ? "flex-1 min-h-0 flex flex-col luno-view-enter" : "hidden"}>
+          {isMounted("home") && (
+            <HomeView
+              notes={notes}
+              recentFiles={workspaceRecentFiles.items}
+              onOpenNote={(id) => openTarget(id)}
+              onCreateWithTemplate={handleCreateFromHomeTemplate}
+              onCreateBlankNote={handleCreateBlankFromHome}
+              onViewAllTemplates={() => openTarget("templates")}
+              onToggleFavorite={handleToggleFavorite}
+              onOpenSearch={() => {
+                const homeSearchInput = document.querySelector<HTMLInputElement>(
+                  'input[data-home-search="true"]'
+                );
+                if (homeSearchInput) {
+                  homeSearchInput.focus();
+                  homeSearchInput.select();
+                  return;
+                }
+                setSidebarOpen(true);
+                window.dispatchEvent(new CustomEvent("luno:focus-sidebar-search"));
+              }}
+              onViewAllNotes={() => {
+                setSidebarOpen(true);
+                window.dispatchEvent(new CustomEvent("luno:filter-notes", { detail: "all" }));
+              }}
+              onViewAllFavorites={() => openTarget("favorites")}
+              sharedState={workspaceSharedState}
+              rootFolderName={openedFolderName}
+            />
+          )}
+        </div>
         <div className={isMatch("templates") ? "flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-hidden luno-view-enter" : "hidden"}>
           {isMounted("templates") && (
             <Suspense fallback={paneSuspenseFallback}>
@@ -8275,35 +8589,48 @@ export default function Index() {
                 }}
                 onOpenSettings={(cat) => handleOpenSettings((cat as SettingsCategory) || "ai")}
                 onOpenWebTab={handleOpenWebTab}
+                isVisible={isMatch("luno-ai")}
+                onFocusAiView={() => {
+                  if (isRight) {
+                    setSplitTabId("luno-ai");
+                  } else {
+                    openTab("luno-ai");
+                  }
+                }}
               />
             </Suspense>
           )}
         </div>
         {isRight ? (
-          splitTabId?.startsWith("web:") && (
-            <div className="w-full flex-1 flex flex-col min-h-0 min-w-0 luno-view-enter">
-              <Suspense fallback={paneSuspenseFallback}>
-                <WebViewerView
-                  tabId={splitTabId}
-                  initialUrl={
-                    webTabs[splitTabId]?.url ||
-                    (splitTabId.startsWith("web:http") ? splitTabId.replace(/^web:/, "") : "https://www.google.com")
-                  }
-                  title={webTabs[splitTabId]?.title}
-                  displayUrl={webTabs[splitTabId]?.displayUrl}
-                  filePath={webTabs[splitTabId]?.filePath}
-                  onUrlChange={(newUrl) => handleWebTabUrlChange(splitTabId, newUrl)}
-                  onTitleChange={(newTitle) => handleWebTabTitleChange(splitTabId, newTitle)}
-                  onFaviconChange={(icon) => handleWebTabFaviconChange(splitTabId, icon)}
-                  onInsertToActiveNote={handleInsertLinkToActiveNote}
-                  activeNotes={openNoteTabs}
-                  onClose={() => setSplitTabId(null)}
-                  onSplit={() => setSplitTabId(null)}
-                  isSplit={true}
-                />
-              </Suspense>
-            </div>
-          )
+          splitTabIds
+            .filter((id) => id.startsWith("web:") || (id === splitTabId && splitTabNote?.fileType === "web-viewer"))
+            .map((webId) => (
+              <div
+                key={webId}
+                className={splitTabId === webId ? "w-full flex-1 flex flex-col min-h-0 min-w-0 luno-view-enter" : "hidden"}
+              >
+                <Suspense fallback={paneSuspenseFallback}>
+                  <WebViewerView
+                    tabId={webId}
+                    initialUrl={
+                      webTabs[webId]?.url ||
+                      (webId.startsWith("web:http") ? webId.replace(/^web:/, "") : "https://www.google.com")
+                    }
+                    title={webTabs[webId]?.title}
+                    displayUrl={webTabs[webId]?.displayUrl}
+                    filePath={webTabs[webId]?.filePath}
+                    onUrlChange={(newUrl) => handleWebTabUrlChange(webId, newUrl)}
+                    onTitleChange={(newTitle) => handleWebTabTitleChange(webId, newTitle)}
+                    onFaviconChange={(icon) => handleWebTabFaviconChange(webId, icon)}
+                    onInsertToActiveNote={handleInsertLinkToActiveNote}
+                    activeNotes={openNoteTabs}
+                    onClose={() => handleCloseSplitTab(webId)}
+                    onSplit={() => handleSplitRightTab(webId)}
+                    isSplit={true}
+                  />
+                </Suspense>
+              </div>
+            ))
         ) : (
           openTabIds
             .filter((id) => id.startsWith("web:") || (id === activeTabId && activeTabNote?.fileType === "web-viewer"))
@@ -8328,7 +8655,7 @@ export default function Index() {
                     onInsertToActiveNote={handleInsertLinkToActiveNote}
                     activeNotes={openNoteTabs}
                     onClose={() => handleCloseTab(webId)}
-                    onSplit={() => setSplitTabId((prev) => (prev === webId ? null : webId))}
+                    onSplit={() => handleSplitTab(webId)}
                     isSplit={splitTabId === webId}
                   />
                 </Suspense>
@@ -8513,7 +8840,7 @@ export default function Index() {
       {/* Editor area responsive (unified container so Main Pane never unmounts when toggling Split View) */}
       <div className="flex-1 min-h-0 min-w-0 flex flex-col h-full overflow-hidden">
         {(() => {
-          const isSplitOpen = Boolean(splitTabId && splitTabId !== activeTabId);
+          const isSplitOpen = splitTabIds.length > 0 && Boolean(splitTabId);
           return (
             <div className="flex flex-1 min-h-0 min-w-0 flex-row w-full h-full overflow-hidden">
               {/* Primary / Left Pane Group: stays mounted across Single <-> Split View transitions */}
@@ -8530,6 +8857,7 @@ export default function Index() {
                 }
               >
                 <TabBar
+                  paneId="main"
                   tabs={openTabNotes}
                   activeTabId={activeTabId}
                   onSelectTab={setActiveTabId}
@@ -8542,6 +8870,7 @@ export default function Index() {
                   onSplitTab={handleSplitTab}
                   onNewTab={handleNewTab}
                   onReorderTabs={reorderTabs}
+                  onMoveTabFromPane={handleMoveTabToMain}
                   showWindowControls={isSplitOpen ? false : undefined}
                 />
                 {activeTabNote && !isSystemOrWebTab(activeTabNote.id) && activeTabNote.fileType !== "web-viewer" && (
@@ -8576,6 +8905,46 @@ export default function Index() {
                       {renderPaneViews("main")}
                     </>
                   )}
+                  {isSplitOpen && activeTabDragState?.sourcePane === "right" && (
+                    <div
+                      data-pane-tab-dropzone="main"
+                      onDragOver={(e) => {
+                        if (!hasTabDragData(e.dataTransfer)) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        setHoveredDropPane("main");
+                      }}
+                      onDragLeave={(e) => {
+                        const nextTarget = e.relatedTarget as Node | null;
+                        if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+                        setHoveredDropPane((prev) => (prev === "main" ? null : prev));
+                      }}
+                      onDrop={(e) => {
+                        if (!hasTabDragData(e.dataTransfer)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const payload = readTabDragPayload(e.dataTransfer);
+                        setHoveredDropPane(null);
+                        clearActiveTabDrag();
+                        if (payload && payload.sourcePane !== "main") {
+                          handleMoveTabBetweenPanes(payload.tabId, payload.sourcePane, "main");
+                        }
+                      }}
+                      className={`absolute inset-0 z-30 flex items-center justify-center p-3 transition-colors ${
+                        hoveredDropPane === "main"
+                          ? "bg-primary/[0.08]"
+                          : "bg-transparent"
+                      }`}
+                    >
+                      {hoveredDropPane === "main" && (
+                        <div className="pointer-events-none flex h-full w-full items-center justify-center rounded-2xl border-2 border-dashed border-primary/60 luno-section-enter">
+                          <span className="rounded-xl border border-primary/40 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-md backdrop-blur-md luno-bar-enter">
+                            {t("editor.moveTabHere")}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <AgentCursorOverlay scope="main" />
                 </div>
               </div>
@@ -8599,22 +8968,20 @@ export default function Index() {
                   {/* Right Pane Group: TabBar + Breadcrumb + Editor */}
                   <div className="min-w-0 flex-1 flex flex-col h-full overflow-hidden">
                     <TabBar
-                      tabs={(() => {
-                        const matched = openTabNotes.filter((n) => n.id === splitTabId);
-                        if (matched.length > 0) return matched;
-                        return splitTabNote ? [splitTabNote] : [];
-                      })()}
+                      paneId="right"
+                      tabs={splitTabNotes.length > 0 ? splitTabNotes : (splitTabNote ? [splitTabNote] : [])}
                       activeTabId={splitTabId}
-                      onSelectTab={setSplitTabId}
+                      onSelectTab={handleSelectSplitTab}
                       onCloseTab={handleCloseSplitTab}
-                      onCloseOtherTabs={handleCloseOtherTabs}
-                      onCloseAllTabs={handleCloseAllTabs}
-                      onCloseTabsToRight={handleCloseTabsToRight}
+                      onCloseOtherTabs={handleCloseOtherSplitTabs}
+                      onCloseAllTabs={handleCloseAllSplitTabs}
+                      onCloseTabsToRight={handleCloseSplitTabsToRight}
                       onDuplicateTab={handleDuplicateTab}
                       onReloadTab={handleReloadTab}
-                      onSplitTab={handleSplitTab}
-                      onNewTab={handleNewTab}
-                      onReorderTabs={reorderTabs}
+                      onSplitTab={handleSplitRightTab}
+                      onNewTab={handleNewRightTab}
+                      onReorderTabs={handleReorderSplitTabs}
+                      onMoveTabFromPane={handleMoveTabToRight}
                       onCloseSplit={handleCloseSplitPane}
                     />
                     {splitTabNote && !isSystemOrWebTab(splitTabNote.id) && splitTabNote.fileType !== "web-viewer" && (
@@ -8634,6 +9001,46 @@ export default function Index() {
                       className="relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
                     >
                       {renderPaneViews("right")}
+                      {activeTabDragState?.sourcePane === "main" && (
+                        <div
+                          data-pane-tab-dropzone="right"
+                          onDragOver={(e) => {
+                            if (!hasTabDragData(e.dataTransfer)) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = "move";
+                            setHoveredDropPane("right");
+                          }}
+                          onDragLeave={(e) => {
+                            const nextTarget = e.relatedTarget as Node | null;
+                            if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+                            setHoveredDropPane((prev) => (prev === "right" ? null : prev));
+                          }}
+                          onDrop={(e) => {
+                            if (!hasTabDragData(e.dataTransfer)) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const payload = readTabDragPayload(e.dataTransfer);
+                            setHoveredDropPane(null);
+                            clearActiveTabDrag();
+                            if (payload && payload.sourcePane !== "right") {
+                              handleMoveTabBetweenPanes(payload.tabId, payload.sourcePane, "right");
+                            }
+                          }}
+                          className={`absolute inset-0 z-30 flex items-center justify-center p-3 transition-colors ${
+                            hoveredDropPane === "right"
+                              ? "bg-primary/[0.08]"
+                              : "bg-transparent"
+                          }`}
+                        >
+                          {hoveredDropPane === "right" && (
+                            <div className="pointer-events-none flex h-full w-full items-center justify-center rounded-2xl border-2 border-dashed border-primary/60 luno-section-enter">
+                              <span className="rounded-xl border border-primary/40 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-md backdrop-blur-md luno-bar-enter">
+                                {t("editor.moveTabHere")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <AgentCursorOverlay scope="split" />
                     </div>
                   </div>

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { NodeViewWrapper, NodeViewContent, NodeViewProps } from "@tiptap/react";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check } from "@/components/shared/AppIcon";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import {

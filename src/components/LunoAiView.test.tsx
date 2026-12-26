@@ -9,12 +9,28 @@ import LunoAiView, {
   WorkspaceFolderIcon,
   AttachedFileChipIcon,
   getSessionLastModified,
+  compareChatSessions,
   type ChatSession,
 } from "./LunoAiView";
 import AiAssistantPanel from "./AiAssistantPanel";
 import { AppSettingsProvider } from "@/hooks/useAppSettings";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toast, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
 import type { Note } from "@/hooks/useNotes";
+import {
+  LUNO_AI_CLICK_ANIMATIONS,
+  clearLunoAiClickAnimationCache,
+  isLunoAiClickAnimationLoaded,
+  type LunoAiClickAnimationId,
+} from "@/lib/lunoAiClickAnimations";
+import {
+  GINO_SNEAK_PEEK_DURATION_MS,
+  hasPlayedGinoSneakPeekInSession,
+  isGinoSneakPeekLoaded,
+  markGinoSneakPeekAutoPlayed,
+  resetGinoSneakPeekState,
+} from "@/lib/ginoSneakPeek";
 
 describe("LunoAiView Workspace Note and Folder Icons", () => {
   const storageMap = new Map<string, string>();
@@ -29,6 +45,8 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
 
   beforeEach(() => {
     storageMap.clear();
+    resetGinoSneakPeekState();
+    markGinoSneakPeekAutoPlayed();
     Object.defineProperty(window, "localStorage", {
       value: localStorageMock,
       writable: true,
@@ -691,11 +709,12 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     }
   });
 
-  it("shows a direct Free Tier unsupported notice with Settings shortcut when Gemini Free Tier blocks image generation", async () => {
+  it("shows a direct Free Tier unsupported notice with Settings shortcut and manual Pollinations action when auto-fallback is disabled", async () => {
     storageMap.set(
       "notes-app-settings",
       JSON.stringify({
         geminiApiKey: "free-tier-key",
+        autoFallbackImageToPollinations: false,
         language: "en",
       })
     );
@@ -709,6 +728,19 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
           json: async () => ({
             error: { message: "Imagen API is only accessible to billed users at this time." },
           }),
+        };
+      }
+      if (url.includes("image.pollinations.ai")) {
+        const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "image/jpeg",
+            "x-model-used": "sana",
+          }),
+          arrayBuffer: async () => bytes.buffer,
         };
       }
       return {
@@ -748,6 +780,269 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       const settingsBtn = screen.getByRole("button", { name: /ai settings/i });
       fireEvent.click(settingsBtn);
       expect(onOpenSettings).toHaveBeenCalledWith("ai");
+
+      const tryPollinationsBtn = screen.getByRole("button", { name: /generate with pollinations ai/i });
+      await act(async () => {
+        fireEvent.click(tryPollinationsBtn);
+      });
+
+      const generatedImg = await screen.findByAltText("A watercolor cat");
+      expect(generatedImg.getAttribute("src")).toContain("data:image/jpeg;base64,");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("automatically falls back to gen.pollinations.ai when Gemini Free Tier blocks image generation", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "free-tier-key",
+        pollinationsApiKey: "sk_test_pollinations_key",
+        autoFallbackImageToPollinations: true,
+        language: "en",
+      })
+    );
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes(":predict")) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          json: async () => ({
+            error: { message: "Imagen API is only accessible to billed users at this time." },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          json: async () => ({
+            error: {
+              message:
+                "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0",
+            },
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/image/")) {
+        const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "image/jpeg",
+            "x-model-used": "tongyi-mai/z-image-turbo",
+          }),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      fireEvent.click(container.querySelector('[data-luno-ai-image-mode-toggle="true"]') as HTMLButtonElement);
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Cozy sunlit bookstore" } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      });
+
+      const generatedImg = await screen.findByAltText("Cozy sunlit bookstore");
+      expect(generatedImg.getAttribute("src")).toContain("data:image/jpeg;base64,");
+      expect(await screen.findByText(/Pollinations \(Z-Image Turbo\)/i)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("remembers previous image subject on multi-turn follow-up ('ขอสมจริง') and uses AI-generated image titles in Lightbox", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "free-tier-key",
+        pollinationsApiKey: "sk_test_pollinations_key",
+        autoFallbackImageToPollinations: true,
+        language: "th",
+      })
+    );
+
+    const pollinationsUrls: string[] = [];
+    const pollinationsEditPayloads: Array<{ prompt?: string; image?: Array<{ image_url?: string }> }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes(":predict")) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          json: async () => ({
+            error: { message: "Imagen API is only accessible to billed users at this time." },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com") && url.includes("-image")) {
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          json: async () => ({
+            error: {
+              message:
+                "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0",
+            },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        const bodyStr = String(init?.body || "");
+        if (bodyStr.includes("imagePrompt") && bodyStr.includes("imageTitle")) {
+          if (bodyStr.includes("ขอสมจริง") && bodyStr.includes("Cute tabby cat illustration")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            mode: "edit",
+                            imagePrompt:
+                              "Photorealistic DSLR photograph of a cute tabby cat, sharp fur detail, natural lighting",
+                            editPrompt:
+                              "Transform the cute tabby cat in this image into a photorealistic DSLR photograph with natural fur detail and soft daylight",
+                            imageTitle: "ภาพถ่ายแมวลายสลิดสมจริง",
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          mode: "generate",
+                          imagePrompt: "Cute tabby cat illustration, pastel pink background",
+                          editPrompt: "",
+                          imageTitle: "แมวลายสลิดน่ารัก",
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "สร้างภาพแมวน่ารัก" }] } }],
+          }),
+        };
+      }
+      if (url === "https://gen.pollinations.ai/v1/images/edits") {
+        pollinationsEditPayloads.push(
+          JSON.parse(String(init?.body || "{}")) as {
+            prompt?: string;
+            image?: Array<{ image_url?: string }>;
+          }
+        );
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "application/json",
+            "x-model-used": "black-forest-labs/flux.2-klein-4b",
+          }),
+          json: async () => ({
+            data: [{ b64_json: "iVBORw0KGgo=", media_type: "image/jpeg" }],
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/image/")) {
+        pollinationsUrls.push(url);
+        const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "image/jpeg",
+            "x-model-used": "tongyi-mai/z-image-turbo",
+          }),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Turn 1: สร้างภาพแมว -> fresh T2I generation
+      fireEvent.click(container.querySelector('[data-luno-ai-image-mode-toggle="true"]') as HTMLButtonElement);
+      let textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "สร้างภาพแมว" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^ส่ง$/i }));
+      });
+
+      const firstImg = await screen.findByAltText("แมวลายสลิดน่ารัก");
+      expect(firstImg).toBeInTheDocument();
+
+      // Open lightbox -> should show AI title, not raw command "สร้างภาพแมว"
+      fireEvent.click(firstImg);
+      expect(screen.getByRole("dialog", { name: "แมวลายสลิดน่ารัก" })).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      // Turn 2: ขอสมจริง -> edits directly from Turn 1 image pixels via /v1/images/edits
+      textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "ขอสมจริง" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^ส่ง$/i }));
+      });
+
+      const secondImg = await screen.findByAltText("ภาพถ่ายแมวลายสลิดสมจริง");
+      expect(secondImg).toBeInTheDocument();
+      expect(pollinationsUrls).toHaveLength(1);
+      expect(pollinationsEditPayloads).toHaveLength(1);
+      expect(pollinationsEditPayloads[0].image?.[0]?.image_url).toMatch(/^data:image\/jpeg;base64,/);
+      expect(pollinationsEditPayloads[0].prompt).toContain("photorealistic DSLR photograph");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1379,8 +1674,21 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       </TooltipProvider>
     );
 
-    const deleteButtons = screen.getAllByRole("button", { name: /^Delete chat$/i });
-    fireEvent.click(deleteButtons[0]);
+    const openHistoryActionMenu = (trigger: HTMLElement) => {
+      fireEvent(
+        trigger,
+        new MouseEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          ctrlKey: false,
+        })
+      );
+    };
+
+    const menuButtons = screen.getAllByRole("button", { name: /^More options$/i });
+    openHistoryActionMenu(menuButtons[0]);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Delete chat$/i }));
 
     expect(await screen.findByText("Delete this chat?")).toBeInTheDocument();
     expect(
@@ -1394,8 +1702,10 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     });
     expect(screen.getByText("Delete Me Chat")).toBeInTheDocument();
 
-    // Re-open and confirm deletes only that session
-    fireEvent.click(screen.getAllByRole("button", { name: /^Delete chat$/i })[0]);
+    // Re-open 3-dot menu and confirm deletes only that session
+    const menuButtonsAgain = screen.getAllByRole("button", { name: /^More options$/i });
+    openHistoryActionMenu(menuButtonsAgain[0]);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Delete chat$/i }));
     expect(await screen.findByText("Delete this chat?")).toBeInTheDocument();
     const confirmDeleteBtns = screen.getAllByRole("button", { name: /^Delete chat$/i });
     fireEvent.click(confirmDeleteBtns[confirmDeleteBtns.length - 1]);
@@ -1524,6 +1834,1746 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       expect(container.querySelector('[data-luno-ai-live-status="true"]')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("notifies with an Open chat action only when user is away from the asked AI chat (other chat or other tab)", async () => {
+    const TestToastHarness = () => {
+      const { toasts } = useToast();
+      return (
+        <ToastProvider>
+          {toasts.map(({ id, title, description, action, ...props }) => (
+            <Toast key={id} {...props}>
+              <div>
+                {title && <ToastTitle>{title}</ToastTitle>}
+                {description && <ToastDescription>{description}</ToastDescription>}
+              </div>
+              {action}
+            </Toast>
+          ))}
+          <ToastViewport />
+        </ToastProvider>
+      );
+    };
+
+    const existingSession: ChatSession = {
+      id: "session-other-notify",
+      title: "Other Chat",
+      isAiTitleGenerated: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [
+        { id: "n-u1", role: "user", content: "Old question", timestamp: 1000 },
+        { id: "n-a1", role: "assistant", content: "Old answer", timestamp: 1001 },
+      ],
+    };
+
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([existingSession]));
+    storageMap.set("luno-ai-last-active-session-id", "new");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    let resolveChat1!: (value: unknown) => void;
+    let resolveChat2!: (value: unknown) => void;
+    let resolveChat3!: (value: unknown) => void;
+    let chatTurn = 0;
+
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      const bodyStr = String(init?.body || "");
+      if (bodyStr.includes("Generate a clear, descriptive, natural chat title")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Background AI Summary" }] } }],
+          }),
+        });
+      }
+      chatTurn += 1;
+      if (chatTurn === 1) {
+        return new Promise((resolve) => {
+          resolveChat1 = resolve;
+        });
+      }
+      if (chatTurn === 2) {
+        return new Promise((resolve) => {
+          resolveChat2 = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveChat3 = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onFocusAiView = vi.fn();
+
+    try {
+      const { container, rerender } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} onFocusAiView={onFocusAiView} />
+            <TestToastHarness />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Case 1: Staying on the same AI chat -> must NOT show "Luno AI finished replying" notification
+      const textarea1 = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea1, { target: { value: "Stay on this chat" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveChat1({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Foreground answer ready." }] } }],
+          }),
+        });
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector(".editor-markdown-content")?.textContent).toContain(
+          "Foreground answer ready."
+        );
+      });
+      expect(screen.queryByText("Luno AI finished replying")).not.toBeInTheDocument();
+
+      // Case 2: Ask in a new chat, then switch to "Other Chat" before reply arrives -> MUST notify and jump back on click
+      const newChatBtn = screen.getByRole("button", { name: /new chat/i });
+      fireEvent.click(newChatBtn);
+      const textarea2 = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea2, { target: { value: "Summarize my week" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+
+      const otherCard = screen
+        .getAllByText("Other Chat")
+        .find((el) => el.closest('[data-luno-ai-history-card="true"]'));
+      fireEvent.click(otherCard!.closest('[data-luno-ai-history-card="true"]')!);
+
+      await act(async () => {
+        resolveChat2({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Weekly summary completed." }] } }],
+          }),
+        });
+      });
+
+      expect(await screen.findByText("Luno AI finished replying")).toBeInTheDocument();
+      const openChatBtn = screen.getByRole("button", { name: /open chat/i });
+      fireEvent.click(openChatBtn);
+
+      await waitFor(() => {
+        expect(container.querySelector(".editor-markdown-content")?.textContent).toContain(
+          "Weekly summary completed."
+        );
+      });
+      expect(onFocusAiView).toHaveBeenCalledTimes(1);
+
+      // Case 3: Ask while on AI tab, then switch to another app tab (isVisible=false) -> MUST notify and focus AI tab on click
+      const textarea3 = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea3, { target: { value: "Follow up while on another tab" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+
+      rerender(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={false} onFocusAiView={onFocusAiView} />
+            <TestToastHarness />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      await act(async () => {
+        resolveChat3({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Replied while you were in another tab." }] } }],
+          }),
+        });
+      });
+
+      expect(await screen.findByText("Luno AI finished replying")).toBeInTheDocument();
+      const openTabChatBtn = screen.getByRole("button", { name: /open chat/i });
+      fireEvent.click(openTabChatBtn);
+      expect(onFocusAiView).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("switches the hero Luno AI logo animation from idle to thinking whenever any chat is processing in the background", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-api-key",
+        language: "en",
+      })
+    );
+    storageMap.set("luno-ai-last-active-session-id", "new");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    let resolveChat!: (value: unknown) => void;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      const bodyStr = String(init?.body || "");
+      if (bodyStr.includes("Generate a clear, descriptive, natural chat title")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Background Task Chat" }] } }],
+          }),
+        });
+      }
+      return new Promise((resolve) => {
+        resolveChat = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Initially idle on hero screen
+      expect(
+        container.querySelector('svg[data-luno-ai-logo-animation="idle"]')?.classList.contains("luno-ai-idle")
+      ).toBe(true);
+
+      // Start generating a reply, then switch back to New Chat (hero view) while it is still processing
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Process something long" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      expect(await screen.findByText("Thinking...")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /new chat/i }));
+
+      // Hero logo must now use the thinking SVG animation while the background chat is processing
+      await waitFor(() => {
+        const heroLogo = container.querySelector('svg[data-luno-ai-logo-animation="thinking"]');
+        expect(heroLogo).not.toBeNull();
+        expect(heroLogo?.classList.contains("luno-ai-thinking")).toBe(true);
+      });
+
+      // Once the background chat completes, hero logo switches back to idle
+      await act(async () => {
+        resolveChat({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "All done!" }] } }],
+          }),
+        });
+      });
+
+      await waitFor(() => {
+        const heroLogo = container.querySelector('svg[data-luno-ai-logo-animation="idle"]');
+        expect(heroLogo).not.toBeNull();
+        expect(heroLogo?.classList.contains("luno-ai-idle")).toBe(true);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("plays the idle-play hero SVG animation every 20s of not typing and resets cleanly when typing", () => {
+    vi.useFakeTimers();
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          geminiApiKey: "test-api-key",
+          language: "en",
+          enableAnimations: true,
+        })
+      );
+      storageMap.set("luno-ai-last-active-session-id", "new");
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Starts in idle
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+
+      // Still idle at 19.5s
+      act(() => {
+        vi.advanceTimersByTime(19_500);
+      });
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+
+      // At 20s of inactivity -> switches to idle-play (luno-play)
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      const playLogo = container.querySelector('svg[data-luno-ai-logo-animation="idle-play"]');
+      expect(playLogo).not.toBeNull();
+      expect(playLogo?.classList.contains("luno-play")).toBe(true);
+
+      // After 3.2s playback finishes -> returns to idle
+      act(() => {
+        vi.advanceTimersByTime(3_200);
+      });
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+
+      // Typing at 10s resets the 20s inactivity countdown
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "H" } });
+
+      // 15s after typing (25s total since previous play) -> still idle because typing reset the timer
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+
+      // Full 20s after last keystroke -> triggers idle-play again
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle-play"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lazy-loads a random click SVG animation when the hero mascot is clicked, plays once, and returns to idle", async () => {
+    clearLunoAiClickAnimationCache();
+    const realSetTimeout = globalThis.setTimeout;
+    const waitForDom = async (predicate: () => boolean, timeoutMs = 3_000) => {
+      const start = Date.now();
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error("Timed out waiting for lazy click animation to render");
+        }
+        await act(async () => {
+          await new Promise<void>((resolve) => realSetTimeout(resolve, 10));
+        });
+      }
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValueOnce(0.4).mockReturnValueOnce(0.9);
+    const createObjectUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:luno-click-1")
+      .mockReturnValueOnce("blob:luno-click-2");
+    const revokeObjectUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          geminiApiKey: "test-api-key",
+          language: "en",
+          theme: "lime",
+          enableAnimations: true,
+        })
+      );
+      storageMap.set("luno-ai-last-active-session-id", "new");
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Before clicking, NO click-animation SVG is loaded
+      expect(isLunoAiClickAnimationLoaded("spin-360")).toBe(false);
+      expect(isLunoAiClickAnimationLoaded("double-bounce")).toBe(false);
+      expect(isLunoAiClickAnimationLoaded("star-toss")).toBe(false);
+
+      const mascotBtn = container.querySelector('button[data-luno-ai-hero-mascot="true"]') as HTMLButtonElement;
+      expect(mascotBtn).not.toBeNull();
+      expect(mascotBtn.getAttribute("aria-label")).toBe("Play Luno AI animation");
+      expect(mascotBtn.hasAttribute("title")).toBe(false);
+
+      // First click (Math.random -> 0.4 => "double-bounce", 1320ms)
+      fireEvent.click(mascotBtn);
+      await waitForDom(() => Boolean(container.querySelector('img[data-luno-ai-click-animation="double-bounce"]')));
+
+      const firstImg = container.querySelector('img[data-luno-ai-click-animation="double-bounce"]') as HTMLImageElement;
+      expect(firstImg).not.toBeNull();
+      expect(firstImg.getAttribute("src")).toBe("blob:luno-click-1");
+      expect(isLunoAiClickAnimationLoaded("double-bounce")).toBe(true);
+      expect(isLunoAiClickAnimationLoaded("spin-360")).toBe(false);
+      expect(isLunoAiClickAnimationLoaded("star-toss")).toBe(false);
+
+      // Simulate browser finishing SVG image decode -> swaps smoothly to visible <img> and runs once for 1320ms
+      act(() => {
+        fireEvent.load(firstImg);
+      });
+      expect(container.querySelector("svg[data-luno-ai-logo-animation]")).toBeNull();
+
+      const bounceDuration = LUNO_AI_CLICK_ANIMATIONS.find((a) => a.id === "double-bounce")!.durationMs;
+      act(() => {
+        vi.advanceTimersByTime(bounceDuration - 50);
+      });
+      expect(container.querySelector('img[data-luno-ai-click-animation="double-bounce"]')).not.toBeNull();
+
+      // Once duration completes, playback stops (does not loop), revokes Blob URL, and returns to idle
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      expect(container.querySelector("img[data-luno-ai-click-animation]")).toBeNull();
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:luno-click-1");
+
+      // Second click picks another animation from the remaining pool ("star-toss", 1750ms)
+      fireEvent.click(mascotBtn);
+      await waitForDom(() => Boolean(container.querySelector('img[data-luno-ai-click-animation="star-toss"]')));
+
+      const secondImg = container.querySelector("img[data-luno-ai-click-animation]") as HTMLImageElement;
+      expect(secondImg).not.toBeNull();
+      const secondId = secondImg.getAttribute("data-luno-ai-click-animation") as LunoAiClickAnimationId;
+      expect(secondId).toBe("star-toss");
+      expect(isLunoAiClickAnimationLoaded("star-toss")).toBe(true);
+      expect(isLunoAiClickAnimationLoaded("spin-360")).toBe(false);
+
+      act(() => {
+        fireEvent.load(secondImg);
+      });
+      const tossDuration = LUNO_AI_CLICK_ANIMATIONS.find((a) => a.id === "star-toss")!.durationMs;
+      act(() => {
+        vi.advanceTimersByTime(tossDuration);
+      });
+      expect(container.querySelector("img[data-luno-ai-click-animation]")).toBeNull();
+      expect(container.querySelector('svg[data-luno-ai-logo-animation="idle"]')).not.toBeNull();
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:luno-click-2");
+    } finally {
+      randomSpy.mockRestore();
+      createObjectUrlSpy.mockRestore();
+      revokeObjectUrlSpy.mockRestore();
+      clearLunoAiClickAnimationCache();
+      vi.useRealTimers();
+    }
+  });
+
+  it("orders pinned chat sessions above unpinned sessions via compareChatSessions", () => {
+    const recentUnpinned: ChatSession = {
+      id: "unpinned-new",
+      title: "Recent Unpinned",
+      createdAt: 5000,
+      updatedAt: 5000,
+      messages: [],
+    };
+    const oldPinnedFirst: ChatSession = {
+      id: "pinned-old",
+      title: "Old Pinned First",
+      isPinned: true,
+      pinnedAt: 10000,
+      createdAt: 1000,
+      updatedAt: 1000,
+      messages: [],
+    };
+    const oldPinnedSecond: ChatSession = {
+      id: "pinned-new",
+      title: "Old Pinned Second",
+      isPinned: true,
+      pinnedAt: 12000,
+      createdAt: 500,
+      updatedAt: 500,
+      messages: [],
+    };
+    const olderUnpinned: ChatSession = {
+      id: "unpinned-old",
+      title: "Older Unpinned",
+      createdAt: 2000,
+      updatedAt: 2000,
+      messages: [],
+    };
+
+    const sorted = [olderUnpinned, oldPinnedFirst, recentUnpinned, oldPinnedSecond].sort(
+      compareChatSessions
+    );
+    expect(sorted.map((s) => s.id)).toEqual([
+      "pinned-new",
+      "pinned-old",
+      "unpinned-new",
+      "unpinned-old",
+    ]);
+  });
+
+  it("allows pinning and unpinning AI chat history sessions in full-tab panel, persists to localStorage, and preserves original timestamp", async () => {
+    const existingSessions: ChatSession[] = [
+      {
+        id: "pin-s1",
+        title: "Newest Chat",
+        createdAt: 3000,
+        updatedAt: 3000,
+        messages: [{ id: "m1", role: "user", content: "React hooks", timestamp: 3000 }],
+      },
+      {
+        id: "pin-s2",
+        title: "Middle Chat",
+        createdAt: 2000,
+        updatedAt: 2000,
+        messages: [{ id: "m2", role: "user", content: "TypeScript types", timestamp: 2000 }],
+      },
+      {
+        id: "pin-s3",
+        title: "Oldest Chat",
+        createdAt: 1000,
+        updatedAt: 1000,
+        messages: [{ id: "m3", role: "user", content: "React router", timestamp: 1000 }],
+      },
+    ];
+
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "en" }));
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify(existingSessions));
+    storageMap.set("luno-ai-last-active-session-id", "pin-s1");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    // Initially no Pinned section is shown
+    expect(container.querySelector('[data-luno-ai-history-section="pinned"]')).toBeNull();
+    expect(container.querySelector('[data-luno-ai-history-section="recent"]')).not.toBeNull();
+
+    // Pin "Oldest Chat" (currently 3rd item) via 3-dot action menu
+    const initialCards = Array.from(
+      container.querySelectorAll('[data-luno-ai-history-card="true"]')
+    );
+    expect(initialCards).toHaveLength(3);
+    const oldestMenuBtn = initialCards[2].querySelector(
+      'button[data-luno-ai-history-menu-btn="true"]'
+    ) as HTMLButtonElement;
+    expect(oldestMenuBtn).not.toBeNull();
+    expect(oldestMenuBtn.getAttribute("aria-label")).toBe("More options");
+    expect(oldestMenuBtn.hasAttribute("title")).toBe(false);
+
+    fireEvent(
+      oldestMenuBtn,
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ctrlKey: false,
+      })
+    );
+    const pinMenuItem = await screen.findByRole("menuitem", { name: /^Pin chat$/i });
+    fireEvent.click(pinMenuItem);
+
+    // "Oldest Chat" moves to Pinned Chats at top without switching active session ("pin-s1")
+    const pinnedSection = container.querySelector('[data-luno-ai-history-section="pinned"]');
+    expect(pinnedSection).not.toBeNull();
+    expect(pinnedSection?.textContent).toContain("Pinned Chats");
+    expect(pinnedSection?.textContent).toContain("Oldest Chat");
+    expect(storageMap.get("luno-ai-last-active-session-id")).toBe("pin-s1");
+
+    // Verify localStorage persistence and untouched updatedAt
+    await waitFor(() => {
+      const saved = JSON.parse(
+        storageMap.get("luno-ai-chat-sessions-v2") || "[]"
+      ) as ChatSession[];
+      const savedOldest = saved.find((s) => s.id === "pin-s3");
+      expect(savedOldest?.isPinned).toBe(true);
+      expect(typeof savedOldest?.pinnedAt).toBe("number");
+      expect(savedOldest?.updatedAt).toBe(1000);
+    });
+
+    // Search filters both Pinned and Recent sections while keeping Pinned first
+    const searchInput = container.querySelector(
+      'input[data-luno-ai-history-search="true"]'
+    ) as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "React" } });
+    const filteredCards = Array.from(
+      container.querySelectorAll('[data-luno-ai-history-card="true"]')
+    );
+    expect(filteredCards).toHaveLength(2);
+    expect(filteredCards[0].textContent).toContain("Oldest Chat");
+    expect(filteredCards[0].getAttribute("data-luno-ai-history-pinned")).toBe("true");
+    expect(filteredCards[1].textContent).toContain("Newest Chat");
+    expect(filteredCards[1].getAttribute("data-luno-ai-history-pinned")).toBe("false");
+
+    // Clear search and unpin "Oldest Chat" via 3-dot menu -> returns to 3rd position and hides Pinned section
+    fireEvent.change(searchInput, { target: { value: "" } });
+    const pinnedMenuBtn = container.querySelector(
+      '[data-luno-ai-history-section="pinned"] button[data-luno-ai-history-menu-btn="true"]'
+    ) as HTMLButtonElement;
+    fireEvent(
+      pinnedMenuBtn,
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ctrlKey: false,
+      })
+    );
+    const unpinMenuItem = await screen.findByRole("menuitem", { name: /^Unpin chat$/i });
+    fireEvent.click(unpinMenuItem);
+
+    expect(container.querySelector('[data-luno-ai-history-section="pinned"]')).toBeNull();
+    const cardsAfterUnpin = Array.from(
+      container.querySelectorAll('[data-luno-ai-history-card="true"]')
+    );
+    expect(cardsAfterUnpin[0].textContent).toContain("Newest Chat");
+    expect(cardsAfterUnpin[1].textContent).toContain("Middle Chat");
+    expect(cardsAfterUnpin[2].textContent).toContain("Oldest Chat");
+  });
+
+  it("pins chat sessions in sidebar history mode via 3-dot menu without closing the history view or switching active session", async () => {
+    const existingSessions: ChatSession[] = [
+      {
+        id: "sb-1",
+        title: "Active Sidebar Chat",
+        createdAt: 2000,
+        updatedAt: 2000,
+        messages: [{ id: "m1", role: "user", content: "Hello", timestamp: 2000 }],
+      },
+      {
+        id: "sb-2",
+        title: "Older Sidebar Chat",
+        createdAt: 1000,
+        updatedAt: 1000,
+        messages: [{ id: "m2", role: "user", content: "Archive", timestamp: 1000 }],
+      },
+    ];
+
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "th" }));
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify(existingSessions));
+    storageMap.set("luno-ai-last-active-session-id", "sb-1");
+    storageMap.set("luno-ai-history-panel-open", "true");
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={true} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const cards = Array.from(container.querySelectorAll('[data-luno-ai-history-card="true"]'));
+    expect(cards).toHaveLength(2);
+    const menuBtn = cards[1].querySelector('button[data-luno-ai-history-menu-btn="true"]') as HTMLButtonElement;
+    expect(menuBtn.getAttribute("aria-label")).toBe("ตัวเลือกเพิ่มเติม");
+
+    fireEvent(
+      menuBtn,
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ctrlKey: false,
+      })
+    );
+    const pinMenuItem = await screen.findByRole("menuitem", { name: /^ปักหมุดแชต$/i });
+    fireEvent.click(pinMenuItem);
+
+    // Sidebar history stays open, shows Thai Pinned section, and keeps active session untouched
+    const pinnedSection = container.querySelector('[data-luno-ai-history-section="pinned"]');
+    expect(pinnedSection).not.toBeNull();
+    expect(pinnedSection?.textContent).toContain("แชตที่ปักหมุด");
+    expect(pinnedSection?.textContent).toContain("Older Sidebar Chat");
+    expect(storageMap.get("luno-ai-last-active-session-id")).toBe("sb-1");
+  });
+
+  it("toggles Video Mode with aspect ratio & duration pickers and shows Paid Key notice without paid keys", async () => {
+    const onOpenSettings = vi.fn();
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "en", aiProvider: "gemini", geminiApiKey: "" }));
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} onOpenSettings={onOpenSettings} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const videoToggle = container.querySelector(
+      'button[data-luno-ai-video-mode-toggle="true"]'
+    ) as HTMLButtonElement;
+    expect(videoToggle).not.toBeNull();
+    expect(videoToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector('[data-luno-ai-video-aspect-ratio="true"]')).toBeNull();
+
+    fireEvent.click(videoToggle);
+    expect(videoToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('[data-luno-ai-video-aspect-ratio="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-luno-ai-video-duration="true"]')).not.toBeNull();
+
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea).not.toBeNull();
+    fireEvent.change(textarea, { target: { value: "Ocean waves at sunset" } });
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+    // Without a paid key, Paid Key notice card appears with AI Settings CTA
+    const paidNotice = await waitFor(() => {
+      const el = container.querySelector('[data-luno-ai-video-paid-notice="true"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(paidNotice.textContent).toContain("Video generation requires a paid API key");
+
+    const settingsBtn = Array.from(paidNotice.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("AI Settings")
+    );
+    expect(settingsBtn).toBeDefined();
+    fireEvent.click(settingsBtn!);
+    expect(onOpenSettings).toHaveBeenCalledWith("ai");
+  });
+
+  it("generates and displays a real video card when a Paid Pollinations API key is configured", async () => {
+    const tinyMp4 = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("gen.pollinations.ai/video/")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "video/mp4",
+            "x-model-used": "alibaba/wan-2.2-fast",
+          }),
+          arrayBuffer: async () =>
+            tinyMp4.buffer.slice(tinyMp4.byteOffset, tinyMp4.byteOffset + tinyMp4.byteLength),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "en",
+          aiProvider: "gemini",
+          geminiApiKey: "",
+          pollinationsApiKey: "sk_paid_pollen_demo",
+        })
+      );
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const videoToggle = container.querySelector(
+        'button[data-luno-ai-video-mode-toggle="true"]'
+      ) as HTMLButtonElement;
+      fireEvent.click(videoToggle);
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Calm mountain river" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      await waitFor(() => {
+        const videoGrid = container.querySelector('[data-luno-ai-generated-videos="true"]');
+        expect(videoGrid).not.toBeNull();
+        expect(videoGrid?.querySelector("video")).not.toBeNull();
+      });
+      expect(container.textContent).toContain("Pollinations (Wan 2.2)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows the inline Paid Key notice card when both Free Gemini key (429) and Free Pollinations key (403) reject paid video", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes(":predictLongRunning")) {
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          json: async () => ({
+            error: {
+              message: "You exceeded your current quota, please check your plan and billing details.",
+            },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Video title" }] } }],
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/video/")) {
+        return {
+          ok: false,
+          status: 403,
+          statusText: "Forbidden",
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            error: {
+              code: "FORBIDDEN",
+              message: "Access denied! You don't have the required permissions for this resource or model.",
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const onOpenSettings = vi.fn();
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "en",
+          aiProvider: "gemini",
+          geminiApiKey: "free-gemini-key",
+          pollinationsApiKey: "sk_free_pollen",
+          autoFallbackImageToPollinations: true,
+        })
+      );
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} onOpenSettings={onOpenSettings} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const videoToggle = container.querySelector(
+        'button[data-luno-ai-video-mode-toggle="true"]'
+      ) as HTMLButtonElement;
+      fireEvent.click(videoToggle);
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Waves crashing at sunset" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      const notice = await waitFor(() => {
+        const el = container.querySelector('[data-luno-ai-video-paid-notice="true"]');
+        expect(el).not.toBeNull();
+        return el as HTMLElement;
+      });
+      expect(notice.textContent).toContain("Video generation requires a paid API key");
+      // Pollinations was already tried and returned 403 -> do not show redundant Pollinations retry button
+      expect(notice.querySelector('[data-luno-ai-try-pollinations-video="true"]')).toBeNull();
+      const settingsBtn = Array.from(notice.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("AI Settings")
+      );
+      expect(settingsBtn).toBeDefined();
+      fireEvent.click(settingsBtn!);
+      expect(onOpenSettings).toHaveBeenCalledWith("ai");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows manual Pollinations Video button on Paid Key notice when auto-fallback is disabled and allows retrying with Pollinations", async () => {
+    const tinyMp4 = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes(":predictLongRunning")) {
+        return {
+          ok: false,
+          status: 403,
+          statusText: "Forbidden",
+          json: async () => ({
+            error: { message: "Veo requires billing enabled." },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Mountain stream" }] } }],
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/video/")) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "video/mp4",
+            "x-model-used": "alibaba/wan-2.2-fast",
+          }),
+          arrayBuffer: async () =>
+            tinyMp4.buffer.slice(tinyMp4.byteOffset, tinyMp4.byteOffset + tinyMp4.byteLength),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "en",
+          aiProvider: "gemini",
+          geminiApiKey: "free-gemini-key",
+          pollinationsApiKey: "sk_paid_pollen",
+          autoFallbackImageToPollinations: false,
+        })
+      );
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} onOpenSettings={() => {}} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const videoToggle = container.querySelector(
+        'button[data-luno-ai-video-mode-toggle="true"]'
+      ) as HTMLButtonElement;
+      fireEvent.click(videoToggle);
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Mountain stream" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      const notice = await waitFor(() => {
+        const el = container.querySelector('[data-luno-ai-video-paid-notice="true"]');
+        expect(el).not.toBeNull();
+        return el as HTMLElement;
+      });
+      const retryPollinationsBtn = notice.querySelector(
+        'button[data-luno-ai-try-pollinations-video="true"]'
+      ) as HTMLButtonElement;
+      expect(retryPollinationsBtn).not.toBeNull();
+      expect(retryPollinationsBtn.textContent).toContain("Generate with Pollinations AI");
+
+      fireEvent.click(retryPollinationsBtn);
+
+      await waitFor(() => {
+        const videoGrid = container.querySelector('[data-luno-ai-generated-videos="true"]');
+        expect(videoGrid?.querySelector("video")).not.toBeNull();
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("renders Editor-style compact broken-media pills when generated images or videos fail to load", async () => {
+    const brokenSession: ChatSession = {
+      id: "broken-media-session",
+      title: "Broken Media Check",
+      createdAt: 1000,
+      updatedAt: 2000,
+      messages: [
+        {
+          id: "bm-u1",
+          role: "user",
+          content: "Show media",
+          timestamp: 1000,
+        },
+        {
+          id: "bm-a1",
+          role: "assistant",
+          content: "",
+          timestamp: 1500,
+          isImageGeneration: true,
+          generatedImages: [
+            {
+              id: "missing-img-1",
+              mimeType: "image/png",
+              alt: "Missing Cat Artwork",
+            },
+            {
+              id: "errored-img-2",
+              mimeType: "image/png",
+              dataUrl: "data:image/png;base64,BROKEN",
+              alt: "Corrupt Sunset Artwork",
+            },
+          ],
+        },
+        {
+          id: "bm-a2",
+          role: "assistant",
+          content: "",
+          timestamp: 2000,
+          isVideoGeneration: true,
+          generatedVideos: [
+            {
+              id: "missing-vid-1",
+              mimeType: "video/mp4",
+              title: "Missing Ocean Clip",
+            },
+            {
+              id: "errored-vid-2",
+              mimeType: "video/mp4",
+              dataUrl: "data:video/mp4;base64,BROKEN",
+              title: "Golden Sunset Ocean Waves",
+            },
+          ],
+        },
+      ],
+    };
+
+    storageMap.set("notes-app-settings", JSON.stringify({ language: "en" }));
+    storageMap.set("luno-ai-chat-sessions-v2", JSON.stringify([brokenSession]));
+    storageMap.set("luno-ai-last-active-session-id", brokenSession.id);
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isSidebar={false} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    // Missing image & missing video immediately render Editor-style compact dashed pills
+    await waitFor(() => {
+      const imgErrs = container.querySelectorAll('[data-luno-ai-image-error="true"]');
+      const vidErrs = container.querySelectorAll('[data-luno-ai-video-error="true"]');
+      expect(imgErrs).toHaveLength(1);
+      expect(vidErrs).toHaveLength(1);
+      expect(imgErrs[0].className).toContain("border-dashed");
+      expect(imgErrs[0].textContent).toContain("Missing Cat Artwork");
+      expect(vidErrs[0].className).toContain("border-dashed");
+      expect(vidErrs[0].textContent).toContain("Missing Ocean Clip");
+    });
+
+    // Trigger runtime <img onError> -> switches to Editor-style broken image pill
+    const liveImg = container.querySelector(
+      '[data-luno-ai-generated-images="true"] img'
+    ) as HTMLImageElement;
+    expect(liveImg).not.toBeNull();
+    fireEvent.error(liveImg);
+
+    await waitFor(() => {
+      const imgErrs = container.querySelectorAll('[data-luno-ai-image-error="true"]');
+      expect(imgErrs).toHaveLength(2);
+      expect(imgErrs[1].textContent).toContain("Corrupt Sunset Artwork");
+    });
+
+    // Trigger runtime <video onError> inside VideoPlayer -> switches to Editor-style broken video pill
+    const liveVideo = container.querySelector(
+      '[data-luno-ai-generated-videos="true"] video'
+    ) as HTMLVideoElement;
+    expect(liveVideo).not.toBeNull();
+    fireEvent.error(liveVideo);
+
+    await waitFor(() => {
+      const vidErrs = container.querySelectorAll('[data-luno-ai-video-error="true"]');
+      expect(vidErrs).toHaveLength(2);
+      expect(vidErrs[1].className).toContain("border-dashed");
+      expect(vidErrs[1].textContent).toContain("Golden Sunset Ocean Waves");
+      // Never shows VideoPlayer's tall unsupported error box inside the chat bubble
+      expect(container.textContent).not.toContain("cannot be previewed in the browser");
+    });
+  });
+
+  it("auto-activates Image Generation with extracted aspect ratio from prompt even when Image Mode is NOT toggled", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "free-tier-key",
+        pollinationsApiKey: "sk_test_pollinations_key",
+        autoFallbackImageToPollinations: true,
+        language: "th",
+      })
+    );
+
+    const pollinationsUrls: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes(":predict")) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          json: async () => ({
+            error: { message: "Imagen API is only accessible to billed users at this time." },
+          }),
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          json: async () => ({
+            error: {
+              message:
+                "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0",
+            },
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/image/")) {
+        pollinationsUrls.push(url);
+        const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "image/jpeg",
+            "x-model-used": "tongyi-mai/z-image-turbo",
+          }),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Do NOT click Image mode toggle! Ensure it is OFF
+      const imageToggle = container.querySelector('[data-luno-ai-image-mode-toggle="true"]') as HTMLButtonElement;
+      expect(imageToggle.getAttribute("aria-pressed")).toBe("false");
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "สร้างภาพแมวส้มน่ารักๆ 16:9" } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^ส่ง$/i }));
+      });
+
+      await waitFor(() => {
+        expect(pollinationsUrls).toHaveLength(1);
+      });
+      // 16:9 Pollinations dimensions are 1024x576
+      expect(pollinationsUrls[0]).toContain("width=1024");
+      expect(pollinationsUrls[0]).toContain("height=576");
+      expect(container.querySelector('[data-luno-ai-generated-images="true"] img')).not.toBeNull();
+      // Image Mode UI toggle remains OFF so subsequent text prompts aren't trapped in image mode
+      expect(imageToggle.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("auto-activates Video Generation with extracted ratio & duration even when Video Mode is NOT toggled", async () => {
+    const tinyMp4 = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+    const videoUrls: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("gen.pollinations.ai/video/")) {
+        videoUrls.push(url);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "video/mp4",
+            "x-model-used": "alibaba/wan-2.2-fast",
+          }),
+          arrayBuffer: async () =>
+            tinyMp4.buffer.slice(tinyMp4.byteOffset, tinyMp4.byteOffset + tinyMp4.byteLength),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "th",
+          aiProvider: "gemini",
+          geminiApiKey: "",
+          pollinationsApiKey: "sk_paid_pollen_demo",
+        })
+      );
+
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Do NOT click Video mode toggle! Ensure it is OFF
+      const videoToggle = container.querySelector(
+        'button[data-luno-ai-video-mode-toggle="true"]'
+      ) as HTMLButtonElement;
+      expect(videoToggle.getAttribute("aria-pressed")).toBe("false");
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "สร้างวิดีโอคลื่นทะเลตอนพระอาทิตย์ตก 9:16 8 วินาที" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      await waitFor(() => {
+        const videoGrid = container.querySelector('[data-luno-ai-generated-videos="true"]');
+        expect(videoGrid).not.toBeNull();
+        expect(videoGrid?.querySelector("video")).not.toBeNull();
+      });
+      expect(videoUrls).toHaveLength(1);
+      expect(videoUrls[0]).toContain("aspectRatio=9%3A16");
+      expect(videoUrls[0]).toContain("duration=8");
+      // Video Mode UI toggle remains OFF afterward
+      expect(videoToggle.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("auto-activates Agent Mode on interactive browser prompts even when Agent toggle is OFF", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "test-gemini-key",
+        language: "th",
+      })
+    );
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("generativelanguage.googleapis.com")) {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        // Ignore background chat title generation calls (which omit systemInstruction)
+        if (!parsed.systemInstruction) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              candidates: [{ content: { role: "model", parts: [{ text: "ฟังเพลงนาฬิกาทรายบนยูทูป" }] } }],
+            }),
+          };
+        }
+        capturedBodies.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { role: "model", parts: [{ text: "กำลังเปิดยูทูปให้ครับ" }] } }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      // Do NOT click Agent mode toggle! Ensure it is OFF
+      const agentToggle = container.querySelector('[data-luno-ai-agent-mode-toggle="true"]') as HTMLButtonElement;
+      expect(agentToggle.getAttribute("aria-pressed")).toBe("false");
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "เปิดยูทูปเพื่อฟังเพลงนาฬิกาทราย" } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^ส่ง$/i }));
+      });
+
+      await screen.findByText("กำลังเปิดยูทูปให้ครับ");
+      expect(capturedBodies.length).toBeGreaterThanOrEqual(1);
+      // System instruction must have been elevated to AGENT MODE ON automatically
+      const systemText = JSON.stringify(capturedBodies[0].systemInstruction || {});
+      expect(systemText).toContain("AGENT MODE ON");
+      // Full tool declarations (including browser_click) must have been supplied
+      const toolsText = JSON.stringify(capturedBodies[0].tools || []);
+      expect(toolsText).toContain("browser_click");
+      // Agent UI toggle stays OFF afterward so normal chat resumes cleanly
+      expect(agentToggle.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("handles compound text+image prompts without Image Mode by rendering both text and inline tool-generated image", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        geminiApiKey: "free-tier-key",
+        pollinationsApiKey: "sk_test_pollinations_key",
+        autoFallbackImageToPollinations: true,
+        language: "th",
+      })
+    );
+
+    let chatRound = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes(":predict")) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          json: async () => ({
+            error: { message: "Imagen API is only accessible to billed users at this time." },
+          }),
+        };
+      }
+      if (url.includes("gen.pollinations.ai/image/")) {
+        const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+        return {
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: new Headers({
+            "content-type": "image/jpeg",
+            "x-model-used": "tongyi-mai/z-image-turbo",
+          }),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        if (!parsed.systemInstruction) {
+          // Utility calls: title generation or image planner or Gemini image model attempt
+          if (url.includes("image")) {
+            return {
+              ok: false,
+              status: 429,
+              statusText: "Too Many Requests",
+              json: async () => ({
+                error: {
+                  message:
+                    "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0",
+                },
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              candidates: [{ content: { role: "model", parts: [{ text: "บทความกาแฟดริป" }] } }],
+            }),
+          };
+        }
+
+        chatRound += 1;
+        if (chatRound === 1) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [
+                      {
+                        functionCall: {
+                          name: "generate_image",
+                          args: { prompt: "Warm watercolor pour-over coffee illustration", aspectRatio: "16:9" },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "กาแฟดริปเป็นศิลปะการชงที่เน้นความหอมละมุนของเมล็ดกาแฟครับ" }],
+                },
+              },
+            ],
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const imageToggle = container.querySelector('[data-luno-ai-image-mode-toggle="true"]') as HTMLButtonElement;
+      expect(imageToggle.getAttribute("aria-pressed")).toBe("false");
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, {
+        target: { value: "ช่วยเขียนบทความสั้นๆ เรื่องกาแฟแล้วสร้างภาพประกอบให้ด้วย" },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^ส่ง$/i }));
+      });
+
+      await screen.findByText(/กาแฟดริปเป็นศิลปะการชง/);
+      expect(container.querySelector('[data-luno-ai-generated-images="true"] img')).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("plays the Gino sneak peek once per app session on New Chat, reveals the top-left GINO button after passing, and replays on click", async () => {
+    resetGinoSneakPeekState();
+    const realSetTimeout = globalThis.setTimeout;
+    const waitForDom = async (predicate: () => boolean, timeoutMs = 3_000) => {
+      const start = Date.now();
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error("Timed out waiting for Gino sneak peek overlay");
+        }
+        await act(async () => {
+          await new Promise<void>((resolve) => realSetTimeout(resolve, 10));
+        });
+      }
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "th",
+          enableAnimations: true,
+        })
+      );
+
+      expect(isGinoSneakPeekLoaded()).toBe(false);
+      expect(hasPlayedGinoSneakPeekInSession()).toBe(false);
+
+      const { container, unmount } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      await waitForDom(() => Boolean(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')));
+
+      const overlay = container.querySelector('[data-luno-ai-gino-sneak-peek="true"]') as HTMLDivElement;
+      const mainArea = container.querySelector('[data-luno-ai-main-area="true"]') as HTMLDivElement;
+      const img = container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]') as HTMLImageElement;
+      expect(overlay).not.toBeNull();
+      expect(mainArea).not.toBeNull();
+      expect(mainArea.contains(overlay)).toBe(true);
+      expect(mainArea.className).toContain("overflow-hidden");
+      expect(mainArea.className).toContain("relative");
+      expect(img).not.toBeNull();
+      expect(overlay.className).toContain("pointer-events-none");
+      expect(overlay.className).toContain("bottom-0");
+      expect(overlay.className).toContain("inset-x-0");
+      expect(overlay.getAttribute("aria-hidden")).toBe("true");
+      expect(img.getAttribute("alt")).toBe("");
+      expect(isGinoSneakPeekLoaded()).toBe(true);
+
+      // Opening Chat History panel keeps the overlay strictly inside mainArea (never overlapping the history panel)
+      fireEvent.click(screen.getByRole("button", { name: /ประวัติการสนทนา|chat history/i }));
+      const historyPanel = container.querySelector('[data-luno-ai-history-panel="true"]') as HTMLElement;
+      expect(historyPanel).not.toBeNull();
+      expect(mainArea.contains(overlay)).toBe(true);
+      expect(historyPanel.contains(overlay)).toBe(false);
+      expect(mainArea.contains(historyPanel)).toBe(false);
+
+      // GINO replay button is NOT visible while the initial walk is still running
+      expect(container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+
+      act(() => {
+        fireEvent.load(img);
+      });
+      expect(hasPlayedGinoSneakPeekInSession()).toBe(true);
+      expect(img.className).toContain("opacity-100");
+      expect(container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+
+      // Remains mounted through the 9.6s run
+      act(() => {
+        vi.advanceTimersByTime(GINO_SNEAK_PEEK_DURATION_MS - 100);
+      });
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).not.toBeNull();
+      expect(container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+
+      // After finishing the walk, overlay unmounts and GINO replay button appears right before Chat History
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+
+      const header = container.querySelector('[data-luno-ai-header="true"]') as HTMLDivElement;
+      const ginoBtn = header.querySelector('button[data-luno-ai-gino-replay-btn="true"]') as HTMLButtonElement;
+      const headerButtons = Array.from(header.querySelectorAll("button"));
+      expect(ginoBtn).not.toBeNull();
+      expect(headerButtons).toHaveLength(2);
+      expect(headerButtons[0]).toBe(ginoBtn);
+      expect(headerButtons[1].textContent).toMatch(/ประวัติการสนทนา|chat history/i);
+      expect(ginoBtn.nextElementSibling).toBe(headerButtons[1]);
+      expect(ginoBtn.getAttribute("aria-label")).toBe("เล่นตัวอย่าง Gino ซ้ำ");
+      expect(ginoBtn.hasAttribute("title")).toBe(false);
+      expect(ginoBtn.className).toContain("px-2.5");
+      expect(ginoBtn.className).toContain("py-1.5");
+      expect(ginoBtn.className).toContain("rounded-lg");
+      expect(ginoBtn.querySelector("svg")).not.toBeNull();
+
+      // Clicking the GINO button replays the sneak peek animation from the start
+      fireEvent.click(ginoBtn);
+      await waitForDom(() => Boolean(container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]')));
+
+      const replayImg = container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]') as HTMLImageElement;
+      expect(replayImg).not.toBeNull();
+      if (!/^(data|blob):/i.test(replayImg.getAttribute("src") || "")) {
+        expect(replayImg.getAttribute("src")).toContain("play=2");
+      }
+
+      act(() => {
+        fireEvent.load(replayImg);
+      });
+      act(() => {
+        vi.advanceTimersByTime(GINO_SNEAK_PEEK_DURATION_MS);
+      });
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+
+      unmount();
+
+      // Re-opening Luno AI within the SAME app session does NOT auto-play again,
+      // and keeps the top-left GINO replay button ready on New Chat
+      const secondRender = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 40));
+      });
+      expect(secondRender.container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+      expect(secondRender.container.querySelector('button[data-luno-ai-gino-replay-btn="true"]')).not.toBeNull();
+      secondRender.unmount();
+
+      // Simulating a fresh app relaunch resets session state so it auto-plays once again
+      resetGinoSneakPeekState();
+      const freshLaunchRender = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await waitForDom(() =>
+        Boolean(freshLaunchRender.container.querySelector('[data-luno-ai-gino-sneak-peek="true"]'))
+      );
+      expect(freshLaunchRender.container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+      freshLaunchRender.unmount();
+    } finally {
+      resetGinoSneakPeekState();
+      vi.useRealTimers();
+    }
+  });
+
+  it("restricts the Gino sneak peek and replay button to New Chat only and defers when hidden, in sidebar mode, or with animations disabled", async () => {
+    resetGinoSneakPeekState();
+    const realSetTimeout = globalThis.setTimeout;
+    const waitForDom = async (predicate: () => boolean, timeoutMs = 3_000) => {
+      const start = Date.now();
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error("Timed out waiting for deferred Gino sneak peek overlay");
+        }
+        await act(async () => {
+          await new Promise<void>((resolve) => realSetTimeout(resolve, 10));
+        });
+      }
+    };
+
+    try {
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "th",
+          enableAnimations: true,
+        })
+      );
+
+      // 1. Opening directly onto an existing chat session (not New Chat) must NOT play or show the GINO button
+      const existingSessionId = "existing-chat-gino-test";
+      storageMap.set(
+        "luno-ai-chat-sessions-v2",
+        JSON.stringify([
+          {
+            id: existingSessionId,
+            title: "Existing Chat",
+            createdAt: Date.now(),
+            messages: [{ id: "m1", role: "user", content: "Hello", timestamp: Date.now() }],
+          },
+        ])
+      );
+      storageMap.set("luno-ai-last-active-session-id", existingSessionId);
+
+      const existingChatRender = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 40));
+      });
+      expect(isGinoSneakPeekLoaded()).toBe(false);
+      expect(existingChatRender.container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+      expect(existingChatRender.container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+
+      // Clicking "New Chat" transitions to messages.length === 0 -> triggers first-open sneak peek!
+      fireEvent.click(screen.getByRole("button", { name: /แชตใหม่|new chat/i }));
+      await waitForDom(() =>
+        Boolean(existingChatRender.container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]'))
+      );
+      const firstImg = existingChatRender.container.querySelector(
+        'img[data-luno-ai-gino-sneak-peek-img="true"]'
+      ) as HTMLImageElement;
+      act(() => {
+        fireEvent.load(firstImg);
+      });
+      existingChatRender.unmount();
+
+      // 2. Sidebar mode does not trigger or consume the desktop Luno AI page sneak peek
+      resetGinoSneakPeekState();
+      storageMap.set("luno-ai-last-active-session-id", "new");
+
+      const sidebarRender = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={true} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 30));
+      });
+      expect(isGinoSneakPeekLoaded()).toBe(false);
+      expect(hasPlayedGinoSneakPeekInSession()).toBe(false);
+      sidebarRender.unmount();
+
+      // 3. Hidden Luno AI page defers until it actually becomes visible
+      const { container, rerender, unmount } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 30));
+      });
+      expect(isGinoSneakPeekLoaded()).toBe(false);
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+
+      // Becoming visible for the first time triggers the sneak peek
+      rerender(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await waitForDom(() => Boolean(container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]')));
+      const img = container.querySelector('img[data-luno-ai-gino-sneak-peek-img="true"]') as HTMLImageElement;
+      act(() => {
+        fireEvent.load(img);
+      });
+      expect(hasPlayedGinoSneakPeekInSession()).toBe(true);
+
+      // Switching away mid-animation cleanly unmounts the overlay, reveals the replay button, and does not auto-replay on return
+      rerender(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={false} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+
+      rerender(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 30));
+      });
+      expect(container.querySelector('[data-luno-ai-gino-sneak-peek="true"]')).toBeNull();
+      expect(container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).not.toBeNull();
+      unmount();
+
+      // 4. Disabled animations setting skips loading and hides the replay button
+      storageMap.set(
+        "notes-app-settings",
+        JSON.stringify({
+          language: "th",
+          enableAnimations: false,
+        })
+      );
+      resetGinoSneakPeekState();
+      const disabledRender = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+      await act(async () => {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 30));
+      });
+      expect(isGinoSneakPeekLoaded()).toBe(false);
+      expect(disabledRender.container.querySelector('[data-luno-ai-gino-replay-btn="true"]')).toBeNull();
+      disabledRender.unmount();
+    } finally {
+      resetGinoSneakPeekState();
     }
   });
 });

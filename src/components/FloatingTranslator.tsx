@@ -13,7 +13,7 @@ import {
   Minus,
   Maximize2,
   Trash2,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   Select,

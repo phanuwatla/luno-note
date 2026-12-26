@@ -75,6 +75,11 @@ describe("lunoKnowledge", () => {
     expect(plainTextTh).toContain("Plain Text (.txt) Studio Tools");
     expect(plainTextTh).toContain("Ctrl+H");
 
+    const videoAndPollinationsTh = getRelevantLunoKnowledge("สร้างวิดีโอด้วย AI หรือสร้างภาพผ่าน Pollinations AI และปักหมุดประวัติแชตทำยังไง");
+    expect(videoAndPollinationsTh).toContain("Pollinations AI");
+    expect(videoAndPollinationsTh).toContain("Video Generation");
+    expect(videoAndPollinationsTh).toContain("pinnable AI chat history");
+
     const unrelated = getRelevantLunoKnowledge("ช่วยสรุปบทความเรื่องการบริหารเวลาหน่อย");
     expect(unrelated).toBe("");
   });

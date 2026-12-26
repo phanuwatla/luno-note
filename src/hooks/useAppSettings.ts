@@ -1844,7 +1844,9 @@ export interface AppSettings {
   // AI Assistant Settings
   aiProvider: "gemini" | "ollama";
   autoFallbackToOllama: boolean;
+  autoFallbackImageToPollinations: boolean;
   geminiApiKey: string;
+  pollinationsApiKey: string;
   aiModel: string;
   ollamaBaseUrl: string;
   ollamaModel: string;
@@ -2074,7 +2076,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   aiProvider: "gemini",
   autoFallbackToOllama: true,
+  autoFallbackImageToPollinations: true,
   geminiApiKey: "",
+  pollinationsApiKey: "",
   aiModel: "auto",
   ollamaBaseUrl: "http://localhost:11434",
   ollamaModel: "auto",
@@ -2327,7 +2331,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
 
   const aiProvider: "gemini" | "ollama" = raw?.aiProvider === "ollama" ? "ollama" : "gemini";
   const autoFallbackToOllama = raw?.autoFallbackToOllama !== false;
+  const autoFallbackImageToPollinations = raw?.autoFallbackImageToPollinations !== false;
   const geminiApiKey = typeof raw?.geminiApiKey === "string" ? raw.geminiApiKey.trim() : "";
+  const pollinationsApiKey = typeof raw?.pollinationsApiKey === "string" ? raw.pollinationsApiKey.trim() : "";
   const ollamaBaseUrl =
     typeof raw?.ollamaBaseUrl === "string" && raw.ollamaBaseUrl.trim()
       ? raw.ollamaBaseUrl.trim()
@@ -2493,7 +2499,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     hiddenToolbarItems,
     aiProvider,
     autoFallbackToOllama,
+    autoFallbackImageToPollinations,
     geminiApiKey,
+    pollinationsApiKey,
     aiModel: typeof raw?.aiModel === "string" && raw.aiModel.trim() ? raw.aiModel.trim() : DEFAULT_SETTINGS.aiModel,
     ollamaBaseUrl,
     ollamaModel,
@@ -2531,6 +2539,7 @@ export function sanitizeWorkspaceSettingsPayload(settings: Partial<AppSettings>)
   const payload = { ...settings };
   delete (payload as any).userName;
   delete (payload as any).geminiApiKey;
+  delete (payload as any).pollinationsApiKey;
   delete (payload as any).googleDriveClientId;
   delete (payload as any).ollamaBaseUrl;
   delete (payload as any).aiMemoryNotes;
@@ -2547,12 +2556,14 @@ export function parseWorkspaceSettings(jsonString: string): Partial<AppSettings>
     if (!parsed || typeof parsed !== "object") return null;
     delete parsed.userName;
     delete parsed.geminiApiKey;
+    delete parsed.pollinationsApiKey;
     delete parsed.googleDriveClientId;
     delete parsed.ollamaBaseUrl;
     delete parsed.aiMemoryNotes;
     const normalized = normalizeSettings(parsed);
     delete (normalized as Partial<AppSettings>).userName;
     delete (normalized as Partial<AppSettings>).geminiApiKey;
+    delete (normalized as Partial<AppSettings>).pollinationsApiKey;
     delete (normalized as Partial<AppSettings>).googleDriveClientId;
     delete (normalized as Partial<AppSettings>).ollamaBaseUrl;
     delete (normalized as Partial<AppSettings>).aiMemoryNotes;
@@ -2644,6 +2655,7 @@ export interface KeyboardLanguageContextValue {
 }
 
 const AppSettingsContext = createContext<AppSettingsContextValue | undefined>(undefined);
+const IconPackContext = createContext<IconPackId>("lucide");
 const KeyboardLanguageContext = createContext<KeyboardLanguageContextValue | undefined>(undefined);
 
 function KeyboardLanguageProvider({ children }: { children: ReactNode }) {
@@ -3026,6 +3038,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         folderIcons: prev.folderIcons || {},
         fileIcons: prev.fileIcons || {},
         geminiApiKey: prev.geminiApiKey || "",
+        pollinationsApiKey: prev.pollinationsApiKey || "",
         googleDriveClientId: prev.googleDriveClientId || "",
         userName: prev.userName || "",
       };
@@ -3289,18 +3302,31 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     AppSettingsContext.Provider,
     { value },
     createElement(
-      KeyboardLanguageProvider,
-      null,
+      IconPackContext.Provider,
+      { value: settings.iconPack },
       createElement(
-        MotionConfig,
-        {
-          reducedMotion: settings.enableAnimations !== false ? "never" : "always",
-          transition: settings.enableAnimations === false ? { duration: 0 } : undefined,
-        },
-        children
+        KeyboardLanguageProvider,
+        null,
+        createElement(
+          MotionConfig,
+          {
+            reducedMotion: settings.enableAnimations !== false ? "never" : "always",
+            transition: settings.enableAnimations === false ? { duration: 0 } : undefined,
+          },
+          children
+        )
       )
     )
   );
+}
+
+/**
+ * Dedicated isolated icon-pack context hook (LN-PERF-02 / LN-ICON-01).
+ * Subscribes components strictly to `settings.iconPack` without re-rendering on unrelated setting updates.
+ * Safely falls back to `"lucide"` when rendered outside `<AppSettingsProvider>`.
+ */
+export function useIconPack(): IconPackId {
+  return useContext(IconPackContext);
 }
 
 export function useKeyboardLanguage(): KeyboardLanguageContextValue {

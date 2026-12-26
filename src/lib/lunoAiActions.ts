@@ -22,7 +22,7 @@ import {
   sanitizeAiContextText,
   sanitizeRelativeFolderPath,
 } from "@/lib/lunoAiContext";
-import { isSystemTab, isWebViewerTab } from "@/lib/systemTabs";
+import { isAiEligibleWorkspaceNote } from "@/lib/workspaceVisibility";
 import { isValidSettingsCategory, type SettingsCategory } from "@/types/settingsCategory";
 import {
   generateAiCanvasBoard,
@@ -299,6 +299,7 @@ const VALID_CANVAS_TEMPLATES = new Set([
  */
 export const FORBIDDEN_SETTING_KEYS = new Set<string>([
   "geminiApiKey",
+  "pollinationsApiKey",
   "googleDriveClientId",
   "ollamaBaseUrl",
   "storageMode",
@@ -398,6 +399,7 @@ export const SENSITIVE_TIER1_SETTING_KEYS = new Set<string>([
   "aiModel",
   "ollamaModel",
   "autoFallbackToOllama",
+  "autoFallbackImageToPollinations",
   "globalFixLanguage",
   "backgroundFixLanguageHelper",
   "fixLanguageSwitchKeyboard",
@@ -821,7 +823,7 @@ function resolveTargetNote(
   notes: Note[],
   activeNote?: Note | null
 ): { note: Note | null; matchedLocked: boolean } {
-  const realNotes = (notes || []).filter((n) => !isSystemTab(n) && !isWebViewerTab(n));
+  const realNotes = (notes || []).filter((n) => isAiEligibleWorkspaceNote(n));
   const noteId = typeof payload.noteId === "string" ? payload.noteId.trim() : "";
   const query = typeof payload.query === "string"
     ? payload.query.trim().toLowerCase()
@@ -847,7 +849,7 @@ function resolveTargetNote(
           (n.title || "").toLowerCase().includes(query)
       ) ??
       null;
-  } else if (activeNote && !isSystemTab(activeNote) && !isWebViewerTab(activeNote)) {
+  } else if (activeNote && isAiEligibleWorkspaceNote(activeNote)) {
     matched = activeNote;
   }
 
@@ -2074,10 +2076,10 @@ const DYNAMIC_STYLE_AND_THEME_TOKEN_RE = new RegExp(
 );
 
 const SETTINGS_CONTROL_CUE_RE =
-  /\b(theme|tone|color\s*tone|sub-tone|tricolor|dark\s*mode|light\s*mode|color\s*scheme|appearance|style|font|font\s*size|text\s*size|scale|zoom|icon\s*pack|icons?|language|username|display\s*name|rename\s*(?:me|myself)|call\s+me|toolbar|preset|animation|animations|focus\s*(?:mode|preset)?|reading\s*mode|night\s*writing|coder\s*mode|minimal\s*mode|timer|pomodoro|stopwatch|clock|calculator|translator|recorder|audio\s*recorder|sidebar|settings?|remember|memory|memories|forget|wallpaper|background|auto\s*save|spell\s*check|shortcut|shortcuts|layout|compact|comfortable|accent|color)\b|ธีม|โทนสี|โทน|สี(?:ม่วง|ชมพู|แดง|ส้ม|เหลือง|ทอง|เขียว|มิ้นต์|มะนาว|ฟ้า|น้ำเงิน|คราม|เทา|ดำ|ขาว|บานเย็น|ทับทิม|ลาเวนเดอร์|ปะการัง|เน้น|ตัวอักษร|ข้อความ)|โหมดมืด|โหมดสว่าง|มืดไป|สว่างไป|แสบตา|สไตล์|ฟอนต์|แบบอักษร|ขนาดอักษร|ตัวเล็กไป|ตัวใหญ่ไป|ไอคอน|เปลี่ยนภาษา|สลับภาษา|เปลี่ยนชื่อ|ตั้งชื่อฉัน|เรียกฉันว่า|ทูลบาร์|แถบเครื่องมือ|อนิเมชัน|แอนิเมชัน|โฟกัส|โหมดอ่าน|จับเวลา|โพโมโดโร|นาฬิกา|เครื่องคิดเลข|แปลภาษา|อัดเสียง|แถบด้านข้าง|ตั้งค่า|จำไว้|ความจำ|ลืมเรื่อง|วอลเปเปอร์|พื้นหลัง|บันทึกอัตโนมัติ|คีย์ลัด|ปุ่มลัด|เลย์เอาต์|มีธีมอะไร|มีฟอนต์อะไร|มีสไตล์อะไร/i;
+  /\b(theme|tone|color\s*tone|sub-tone|tricolor|dark\s*mode|light\s*mode|color\s*scheme|appearance|style|font|font\s*size|text\s*size|scale|zoom|icon\s*pack|icons?|language|username|display\s*name|rename\s*(?:me|myself)|call\s+me|toolbar|preset|animation|animations|focus\s*(?:mode|preset)?|reading\s*mode|night\s*writing|coder\s*mode|minimal\s*mode|timer|countdown|pomodoro|stopwatch|clock|calculator|translator|recorder|audio\s*recorder|voice\s*memo|sidebar|settings?|remember|memory|memories|forget|wallpaper|background|auto\s*save|spell\s*check|shortcut|shortcuts|layout|compact|comfortable|accent|color)\b|ธีม|โทนสี|โทน|สี(?:ม่วง|ชมพู|แดง|ส้ม|เหลือง|ทอง|เขียว|มิ้นต์|มะนาว|ฟ้า|น้ำเงิน|คราม|เทา|ดำ|ขาว|บานเย็น|ทับทิม|ลาเวนเดอร์|ปะการัง|เน้น|ตัวอักษร|ข้อความ)|โหมดมืด|โหมดสว่าง|มืดไป|สว่างไป|แสบตา|ถนอมสายตา|สบายตา|สไตล์|ฟอนต์|แบบอักษร|ขนาดอักษร|ตัวเล็กไป|ตัวใหญ่ไป|ไอคอน|เปลี่ยนภาษา|สลับภาษา|เปลี่ยนชื่อ|ตั้งชื่อฉัน|เรียกฉันว่า|ทูลบาร์|แถบเครื่องมือ|อนิเมชัน|แอนิเมชัน|โฟกัส|ตั้งสมาธิ|โหมดอ่าน|จับเวลา|ตั้งเวลา|นับถอยหลัง|โพโมโดโร|นาฬิกา|เครื่องคิดเลข|แปลภาษา|อัดเสียง|บันทึกเสียง|แถบด้านข้าง|ตั้งค่า|จำไว้|ความจำ|ลืมเรื่อง|วอลเปเปอร์|พื้นหลัง|บันทึกอัตโนมัติ|คีย์ลัด|ปุ่มลัด|เลย์เอาต์|มีธีมอะไร|มีฟอนต์อะไร|มีสไตล์อะไร/i;
 
 const WORKSPACE_TOOL_CUE_RE =
-  /\b(notes?|folders?|workspace|files?|tags?|favorites?|favourites?|star|starred|trash|bin|tasks?|todos?|to-?dos?|checklists?|pending|unfinished|remaining\s+tasks?|open\s+tasks?|action\s+items?|work\s+left|canvas|mind\s*map|flowchart|kanban|diagram|board|daily\s*note|templates?|wikilinks?|backlinks?|relations?|graph|diff|versions?|history|revisions?|exports?|pdf|word|\.doc|split\s*view|side\s*by\s*side|web\s*view(?:er)?|webview|browser|web\s*page|webpage|website|google|bing|duckduckgo|youtube|wikipedia|github|reddit|tiktok|spotify|pantip|shopee|lazada|amazon|browse|surf|navigate|click|scroll|play\s+(?:song|music|video)|watch\s+(?:video|youtube)|listen\s+to|search\s+(?:the\s+)?(?:web|online|google|for)|https?:\/\/|www\.|open\s+(?:note|file|tab|url|link|website|browser)|edit\s+(?:note|this)|patch|replace\s+in|fix\s+(?:typos?|grammar)|check\s+off|mark\s+.*\s+done)\b|โน้ต|โฟลเดอร์|ไฟล์|เอกสาร|เวิร์กสเปซ|ในคลัง|แท็ก|รายการโปรด|ติดดาว|ถังขยะ|งาน(?:ที่)?ค้าง|งานที่ยังไม่เสร็จ|ยังไม่เสร็จ|ค้างอยู่|รายการงาน|สรุปงาน|สิ่งที่ต้องทำ|ต้องทำอะไร|เช็กลิสต์|เช็คลิสต์|แคนวาส|มายด์แมป|ผังงาน|คัมบัง|ไดอะแกรม|บอร์ด|เดลี่|บันทึกประจำวัน|เทมเพลต|แม่แบบ|ลิงก์|เชื่อมโยง|กราฟ|ประวัติเวอร์ชัน|เทียบเวอร์ชัน|ส่งออก|แบ่งหน้าจอ|เปิดเว็บ|บราวเซอร์|เบราว์เซอร์|เบราวเซอร์|เว็บวิว|เปิดกูเกิล|กูเกิล|ยูทูป|ยูทูบ|วิกิพีเดีย|กิตฮับ|ติ๊กต็อก|ติ๊กต๊อก|สปอติฟาย|พันทิป|ช้อปปี้|ลาซาด้า|ฟังเพลง|เปิดเพลง|ดูคลิป|ดูวิดีโอ|เปิดดู|อ่านเรื่อง|ท่องเว็บ|เข้าเว็บ|หาข้อมูล|หน้าเว็บ|เว็บไซต์|ค้นหา|เสิร์ช|หาโน้ต|อ่านโน้ต|สรุปโน้ต|สร้างโน้ต|ลบโน้ต|ย้ายไปถังขยะ|เปิดแท็บ|หน้าหลัก|ความช่วยเหลือ|มีอะไรใหม่|แก้คำผิด|แก้ข้อความ|แก้ตรง|ปรับประโยค|ติ๊ก(?:ถูก|เสร็จ)|เช็กถูก|อัปเดตโน้ต/i;
+  /\b(notes?|folders?|workspace|files?|tags?|favorites?|favourites?|star|starred|trash|bin|tasks?|todos?|to-?dos?|checklists?|pending|unfinished|remaining\s+tasks?|open\s+tasks?|action\s+items?|work\s+left|canvas|mind\s*map|flowchart|kanban|diagram|board|daily\s*note|today'?s\s+note|templates?|wikilinks?|backlinks?|relations?|graph|diff|versions?|history|revisions?|exports?|pdf|word|\.doc|split\s*view|side\s*by\s*side|web\s*view(?:er)?|webview|browser|web\s*page|webpage|website|google|bing|duckduckgo|youtube|wikipedia|github|reddit|tiktok|spotify|pantip|shopee|lazada|amazon|facebook|instagram|twitter|netflix|twitch|soundcloud|canva|figma|notion|stackoverflow|mdn|maps|browse|surf|navigate|click|scroll|skip\s+ads?|play\s+(?:song|music|video)|watch\s+(?:video|youtube)|listen\s+to|search\s+(?:the\s+)?(?:web|online|google|for)|https?:\/\/|www\.|open\s+(?:note|file|tab|url|link|website|browser)|edit\s+(?:note|this)|patch|replace\s+in|fix\s+(?:typos?|grammar)|check\s+off|mark\s+.*\s+done|(?:generate|create|draw|paint|make|illustrate|design|render)\s+(?:me\s+)?(?:an?\s+)?(?:\w+\s+){0,2}(?:image|picture|photo|illustration|artwork|poster|wallpaper|cover|logo|avatar))\b|โน้ต|โฟลเดอร์|ไฟล์|เอกสาร|เวิร์กสเปซ|ในคลัง|แท็ก|รายการโปรด|ติดดาว|ถังขยะ|งาน(?:ที่)?ค้าง|งานที่ยังไม่เสร็จ|ยังไม่เสร็จ|ค้างอยู่|รายการงาน|สรุปงาน|สิ่งที่ต้องทำ|ต้องทำอะไร|เช็กลิสต์|เช็คลิสต์|แคนวาส|มายด์แมป|ผังงาน|คัมบัง|ไดอะแกรม|บอร์ด|เดลี่|บันทึกประจำวัน|บันทึกวันนี้|ไดอารี่วันนี้|เทมเพลต|แม่แบบ|ลิงก์|ลิ้งก์|เชื่อมโยง|กราฟ|ประวัติเวอร์ชัน|เทียบเวอร์ชัน|ส่งออก|แบ่งหน้าจอ|เปิดเว็บ|บราวเซอร์|เบราว์เซอร์|เบราวเซอร์|เว็บวิว|เปิดกูเกิล|กูเกิล|ยูทูป|ยูทูบ|วิกิพีเดีย|กิตฮับ|ติ๊กต็อก|ติ๊กต๊อก|สปอติฟาย|พันทิป|ช้อปปี้|ลาซาด้า|เฟซบุ๊ก|เฟสบุ๊ค|อินสตาแกรม|ทวิตเตอร์|เน็ตฟลิกซ์|ทวิช|ฟังเพลง|เปิดเพลง|ดูคลิป|ดูวิดีโอ|เปิดดู|อ่านเรื่อง|ท่องเว็บ|เข้าเว็บ|หาข้อมูล|หน้าเว็บ|เว็บไซต์|ค้นหา|เสิร์ช|ข้ามโฆษณา|คลิก|เลื่อนหน้าเว็บ|หาโน้ต|อ่านโน้ต|สรุปโน้ต|สร้างโน้ต|ลบโน้ต|ย้ายไปถังขยะ|เปิดแท็บ|หน้าหลัก|ความช่วยเหลือ|มีอะไรใหม่|แก้คำผิด|แก้ข้อความ|แก้ตรง|ปรับประโยค|ติ๊ก(?:ถูก|เสร็จ)|เช็กถูก|อัปเดตโน้ต|สร้างภาพ|สร้างรูป|วาดภาพ|วาดรูป|เจนภาพ|เจนรูป|ทำภาพ|ทำรูป|ออกแบบภาพ|ออกแบบรูป|ออกแบบโลโก้|สร้างโปสเตอร์|ภาพประกอบ|รูปประกอบ|ภาพปก|รูปปก/i;
 
 const BROAD_APP_CONTROL_CUE_RE =
   /\b(luno|open\s+(?:home|help|trash|tags|favorites|templates|relations|whats-?new|search)|search\s+app|reset\s+settings|do\s+it|go\s+ahead|apply\s+it|switch\s+back|undo\s+that|change\s+it\s+to)\b|ลูโน|ทำเลย|จัดเลย|ปรับให้หน่อย|จัดการให้หน่อย|เปลี่ยนให้หน่อย|ทำให้หน่อย|เปลี่ยนกลับ|เอาอันเดิม|เปลี่ยนเป็น|สลับเป็น/i;
@@ -2119,6 +2121,7 @@ const WORKSPACE_SCOPE_TOOL_NAMES = new Set<string>([
   "browser_type",
   "browser_scroll",
   "open_app_view",
+  "generate_image",
 ]);
 
 /**
@@ -2178,7 +2181,7 @@ export function shouldIncludeOllamaActionInstructions(prompt: string): boolean {
   if (!prompt || typeof prompt !== "string") return false;
   return (
     DYNAMIC_STYLE_AND_THEME_TOKEN_RE.test(prompt) ||
-    /\b(change|switch|set|turn\s+(?:on|off)|enable|disable|toggle|open|create|make|new\s+(?:note|folder|canvas|daily)|rename|delete|trash|favorite|star|tag|theme|tone|color\s*tone|dark\s*mode|light\s*mode|style|font|size|scale|sidebar|calculator|clock|timer|pomodoro|translator|recorder|settings|templates?|relations|home|layout|name|username|split|focus|reading|canvas|mind\s*map|flowchart|kanban|wikilink|remember|memory|export|pdf|word)\b|เปลี่ยน|สลับ|ตั้งค่า|เปิด|ปิด|ปรับ|สร้าง|ตั้งชื่อ|แก้ชื่อ|เปลี่ยนชื่อ|ลบ|ถังขยะ|ติดดาว|รายการโปรด|แท็ก|ธีม|โทนสี|สี(?:ม่วง|ชมพู|แดง|ส้ม|เหลือง|เขียว|ฟ้า|น้ำเงิน|เทา)|โหมดมืด|โหมดสว่าง|สไตล์|ฟอนต์|ขนาดอักษร|เครื่องคิดเลข|นาฬิกา|จับเวลา|โพโมโดโร|แปลภาษา|อัดเสียง|แถบด้านข้าง|หน้าหลัก|เทมเพลต|แบ่งหน้าจอ|โฟกัส|อ่านหนังสือ|แคนวาส|มายด์แมป|ผังงาน|คัมบัง|ลิงก์เชื่อม|จำไว้|ความจำ|ส่งออก/i.test(
+    /\b(change|switch|set|turn\s+(?:on|off)|enable|disable|toggle|open|create|make|new\s+(?:note|folder|canvas|daily)|rename|delete|trash|favorite|star|tag|theme|tone|color\s*tone|dark\s*mode|light\s*mode|style|font|size|scale|sidebar|calculator|clock|timer|countdown|pomodoro|translator|recorder|settings|templates?|relations|home|layout|name|username|split|focus|reading|canvas|mind\s*map|flowchart|kanban|wikilink|remember|memory|export|pdf|word|browser|web\s*view|https?:\/\/|youtube|google)\b|เปลี่ยน|สลับ|ตั้งค่า|เปิด|ปิด|ปรับ|สร้าง|ตั้งชื่อ|แก้ชื่อ|เปลี่ยนชื่อ|ลบ|ถังขยะ|ติดดาว|รายการโปรด|แท็ก|ธีม|โทนสี|สี(?:ม่วง|ชมพู|แดง|ส้ม|เหลือง|เขียว|ฟ้า|น้ำเงิน|เทา)|โหมดมืด|โหมดสว่าง|สไตล์|ฟอนต์|ขนาดอักษร|เครื่องคิดเลข|นาฬิกา|จับเวลา|ตั้งเวลา|นับถอยหลัง|โพโมโดโร|แปลภาษา|อัดเสียง|บันทึกเสียง|แถบด้านข้าง|หน้าหลัก|เทมเพลต|แบ่งหน้าจอ|โฟกัส|อ่านหนังสือ|แคนวาส|มายด์แมป|ผังงาน|คัมบัง|ลิงก์เชื่อม|จำไว้|ความจำ|ส่งออก|เปิดเว็บ|เบราว์เซอร์|บราวเซอร์|ยูทูป|กูเกิล|เช็กลิสต์|ติ๊กถูก/i.test(
       prompt
     )
   );
@@ -2200,7 +2203,8 @@ export const OLLAMA_LUNO_ACTION_INSTRUCTIONS = [
  */
 export function getGeminiLunoToolDeclarations(
   actionsEnabled: boolean,
-  scope: GeminiToolScope = "all"
+  scope: GeminiToolScope = "all",
+  options?: { includeImageTool?: boolean }
 ) {
   if (scope === "none") {
     return undefined;
@@ -2208,7 +2212,8 @@ export function getGeminiLunoToolDeclarations(
   const declarations: Array<Record<string, unknown>> = [
     {
       name: "search_workspace_notes",
-      description: "Search unlocked workspace notes by keyword, folder, tag, or favorite (excludes PIN-locked).",
+      description:
+        "Search unlocked workspace files/notes by keyword, folder, tag, or favorite (strictly excludes PIN-locked, cache, temp, hidden, and attachment files). For total workspace file counts, prefer totalFiles in <luno_live_state>.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -2712,6 +2717,28 @@ export function getGeminiLunoToolDeclarations(
         },
       }
     );
+  }
+
+  if (options?.includeImageTool) {
+    declarations.push({
+      name: "generate_image",
+      description:
+        "Generate or edit an image using Luno AI Image Generation whenever the user asks to create, draw, illustrate, design, visualize, or edit an image/photo/poster/artwork/cover/logo — even if Image Generation mode was not manually toggled on. Provide a vivid, pure-positive visual `prompt` and optional `aspectRatio` ('1:1', '16:9', '9:16', '4:3', '3:4'). Do NOT use this for Mermaid diagrams, Canvas boards (use create_canvas_board instead), or writing text-only prompts.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          prompt: {
+            type: "STRING",
+            description: "Detailed visual description of the image to generate or edit.",
+          },
+          aspectRatio: {
+            type: "STRING",
+            enum: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+          },
+        },
+        required: ["prompt"],
+      },
+    });
   }
 
   const scopedDeclarations =

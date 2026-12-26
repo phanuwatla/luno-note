@@ -70,7 +70,7 @@ import {
   ALargeSmall,
   AlignLeft,
   MoreHorizontal,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -792,6 +792,7 @@ export default function SettingsTabView({
     }
   }, [settings.iconPack]);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const navScrollRef = useRef<HTMLDivElement | null>(null);
   const prevInitialCategoryRef = useRef<SettingsCategory>(initialCategory);
 
   useCollectionSearchShortcut(searchInputRef);
@@ -825,6 +826,7 @@ export default function SettingsTabView({
     [onCategoryChange]
   );
   const [showApiKey, setShowApiKey] = useState(false);
+  const [showPollinationsApiKey, setShowPollinationsApiKey] = useState(false);
   const [newAiMemoryInput, setNewAiMemoryInput] = useState("");
   const [editingAiMemoryIndex, setEditingAiMemoryIndex] = useState<number | null>(null);
   const [editingAiMemoryValue, setEditingAiMemoryValue] = useState("");
@@ -1373,6 +1375,11 @@ export default function SettingsTabView({
 
   const currentCategory = categories.find((c) => c.id === safeActiveCategory) || categories[0];
 
+  useEffect(() => {
+    const activeBtn = navScrollRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    activeBtn?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [safeActiveCategory]);
+
   const isSearching = searchQuery.trim().length > 0;
   const driveConnected = isGoogleDriveConnected();
   const toolbarToolLabelKeys = useMemo(
@@ -1579,22 +1586,22 @@ export default function SettingsTabView({
     <TooltipProvider delayDuration={150}>
       <div
         data-settings-view="true"
-        className="flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none"
+        className="@container flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none"
       >
         {/* Main 2-Column Responsive Content View */}
-        <div className="flex-1 min-h-0 min-w-0 flex flex-col md:flex-row overflow-hidden">
-          {/* Left Navigation Category Column (Collapses to horizontal scrollable nav below md) */}
+        <div className="flex-1 min-h-0 min-w-0 flex flex-col @md:flex-row overflow-hidden">
+          {/* Left Navigation Category Column (Collapses to horizontal scrollable nav below @md) */}
           <nav
             data-settings-nav="true"
             aria-label={t("settings.title")}
-            className="w-full md:w-56 border-b md:border-b-0 md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
+            className="w-full @md:w-56 border-b @md:border-b-0 @md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
           >
-            <div className="px-4 py-3 md:px-5 md:py-3.5 border-b border-border/40 font-bold text-lg text-foreground flex items-center justify-between">
+            <div className="px-4 py-3 @md:px-5 @md:py-3.5 border-b border-border/40 font-bold text-lg text-foreground flex items-center justify-between">
               <h1 className="text-lg font-bold leading-none">{t("settings.title")}</h1>
             </div>
 
             {/* Settings Search Box */}
-            <div className="px-2 pt-2 pb-0.5 md:pb-1 shrink-0">
+            <div className="px-2 pt-2 pb-0.5 @md:pb-1 shrink-0">
               <div
                 data-settings-search-box="true"
                 className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary transition-all shadow-none group"
@@ -1627,7 +1634,17 @@ export default function SettingsTabView({
               </div>
             </div>
 
-            <div className="flex flex-row md:flex-col md:flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto p-2 md:p-2.5 gap-1 md:gap-0 md:space-y-1 no-scrollbar overscroll-contain">
+            <div
+              ref={navScrollRef}
+              data-settings-nav-scroll="true"
+              className="flex flex-row @md:flex-col @md:flex-1 w-full min-w-0 min-h-0 overflow-x-auto @md:overflow-x-hidden @md:overflow-y-auto p-2 @md:p-2.5 gap-1 @md:gap-0 @md:space-y-1 nav-strip-scrollbar overscroll-contain"
+              onWheel={(e) => {
+                const el = e.currentTarget;
+                if (e.deltaY !== 0 && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+                  el.scrollLeft += e.deltaY;
+                }
+              }}
+            >
               {categories.map((cat) => {
                 const Icon = getToolbarIcon(cat.iconKey, pack);
                 const isActive = !isSearching && safeActiveCategory === cat.id;
@@ -1639,7 +1656,7 @@ export default function SettingsTabView({
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => handleSelectCategory(cat.id)}
-                    className={`shrink-0 md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                    className={`shrink-0 @md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                       isActive
                         ? "bg-primary/10 text-primary font-semibold shadow-sm"
                         : isSearching && matchCount === 0
@@ -1673,15 +1690,15 @@ export default function SettingsTabView({
           {/* Right Content Panel View */}
           <main
             data-settings-main="true"
-            className="flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden"
+            className="@container flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden"
           >
             {/* Category Header */}
             <div
               data-settings-header="true"
-              className="px-4 py-3.5 sm:px-6 md:px-8 md:py-4 border-b border-border/40 bg-card/20 shrink-0"
+              className="px-4 py-3.5 @sm:px-6 @md:px-8 @md:py-4 border-b border-border/40 bg-card/20 shrink-0"
             >
               <div key={isSearching ? "__search__" : safeActiveCategory} className="luno-section-enter min-w-0">
-                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground truncate">
+                <h2 className="text-lg @md:text-xl font-bold tracking-tight text-foreground truncate">
                   {isSearching ? t("settings.searchResultsTitle") : currentCategory.label}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5 truncate">
@@ -1699,7 +1716,7 @@ export default function SettingsTabView({
             <div
               ref={scrollContainerRef}
               key={isSearching ? "__search__" : safeActiveCategory}
-              className={`flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 md:p-6 no-scrollbar w-full overscroll-contain luno-section-enter ${
+              className={`flex-1 min-h-0 overflow-y-auto p-4 @sm:p-5 @md:p-6 no-scrollbar w-full overscroll-contain luno-section-enter ${
                 isSearching && searchResults.orderedMatches.length === 0 ? "flex flex-col" : "space-y-5"
               }`}
             >
@@ -1833,7 +1850,7 @@ export default function SettingsTabView({
               {safeActiveCategory === "general" && (
                 <div className="space-y-6">
                   {/* User Profile Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.profileGroup")}</h3>
 
                     <div
@@ -1883,7 +1900,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Startup Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.startupGroup")}</h3>
 
                     <div
@@ -1938,7 +1955,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Language Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.languageGroup")}</h3>
 
                     <div
@@ -1962,7 +1979,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Date & Time Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.dateTimeGroup")}</h3>
 
                     <div
@@ -2029,7 +2046,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Other Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.otherGroup")}</h3>
 
                     <div
@@ -2063,7 +2080,7 @@ export default function SettingsTabView({
               {safeActiveCategory === "appearance" && (
                 <div className="space-y-6">
                   {/* Theme & Colors */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.colorSchemeGroup")}</h3>
 
                     {/* Color Scheme Mode */}
@@ -2146,7 +2163,10 @@ export default function SettingsTabView({
                           </button>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1">
+                      <div
+                        key={showAllThemes ? "all" : safeThemePage}
+                        className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 gap-2.5 pt-1 luno-section-enter"
+                      >
                         {visibleAppearanceStyles.map((style) => {
                           const isSelected = (settings.appearanceStyle || "default") === style.id;
                           const activeTone = settings.appearanceStyleTone || "match-accent";
@@ -3319,7 +3339,7 @@ export default function SettingsTabView({
                   {/* Editor Background Image Card */}
                   <div
                     data-setting-id="appearance-editor-background"
-                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("appearance-editor-background")}`}
+                    className={`rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("appearance-editor-background")}`}
                   >
                     <div className="flex items-center justify-between gap-4">
                       <div>
@@ -3346,7 +3366,7 @@ export default function SettingsTabView({
                     </div>
 
                     {/* Live Preview Box */}
-                    <div className="relative h-28 sm:h-32 w-full rounded-xl border border-border/60 bg-background overflow-hidden flex items-center justify-center">
+                    <div className="relative h-28 @sm:h-32 w-full rounded-xl border border-border/60 bg-background overflow-hidden flex items-center justify-center">
                       <EditorBackgroundLayer
                         imageUrlOverride={settings.editorBackgroundImage ? editorBgUrl : null}
                         enabledOverride={Boolean(settings.editorBackgroundImage && editorBgUrl && settings.editorBackgroundEnabled)}
@@ -3555,7 +3575,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Icon Pack Selection Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     {(() => {
                       const totalIconPackPages = Math.max(
                         1,
@@ -3610,7 +3630,10 @@ export default function SettingsTabView({
                             )}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                          <div
+                            key={showAllIconPacks ? "all" : safeIconPackPage}
+                            className="grid grid-cols-1 @[460px]:grid-cols-2 @sm:grid-cols-3 gap-3 pt-1 luno-section-enter"
+                          >
                             {visibleIconPacks.map((pack) => {
                               const isSelected = (settings.iconPack || "lucide") === pack.id;
                               const FolderIcon = getToolbarIcon("folder", pack.id);
@@ -3697,7 +3720,7 @@ export default function SettingsTabView({
                   </div>
 
                     {/* Typography */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.typographyGroup")}</h3>
                       <button
@@ -3824,7 +3847,7 @@ export default function SettingsTabView({
                             {customFonts.length}
                           </span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 @sm:grid-cols-2 gap-2">
                           {customFonts.map((font) => {
                             const sizeText = getFontDisplayFileSize(font);
                             return (
@@ -3885,7 +3908,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Layout Density */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.layoutGroup")}</h3>
 
                     <div
@@ -4011,7 +4034,7 @@ export default function SettingsTabView({
               {/* 3. EDITOR */}
               {safeActiveCategory === "editor" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.writingBehaviorGroup")}</h3>
 
                     <div
@@ -4177,7 +4200,7 @@ export default function SettingsTabView({
                     )}
                   </div>
 
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.formattingHelpersGroup")}</h3>
 
                     <div
@@ -4239,7 +4262,7 @@ export default function SettingsTabView({
                   {/* Custom Toolbar */}
                   <div
                     data-setting-id="editor-custom-toolbar"
-                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("editor-custom-toolbar")}`}
+                    className={`rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("editor-custom-toolbar")}`}
                   >
                     <div className="flex items-center justify-between gap-4">
                       <div>
@@ -4269,7 +4292,7 @@ export default function SettingsTabView({
                       <div className="flex items-center justify-between px-0.5 text-xs text-muted-foreground">
                         <span className="font-medium">{t("settings.toolbarPresets")}</span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 gap-2">
                       {TOOLBAR_PRESETS.map((preset) => {
                         const currHidden = settings.hiddenToolbarItems || DEFAULT_HIDDEN_TOOLBAR_ITEMS;
                         const isMatch =
@@ -4399,7 +4422,7 @@ export default function SettingsTabView({
                                   <IconComp className="h-3.5 w-3.5" />
                                 </div>
                                 <span className="text-xs font-medium truncate">{t(def.labelKey)}</span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0 hidden sm:inline">
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0 hidden @sm:inline">
                                   {t(def.categoryKey)}
                                 </span>
                               </div>
@@ -4508,7 +4531,7 @@ export default function SettingsTabView({
               )}
               {safeActiveCategory === "files" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.fileCreationGroup")}</h3>
 
                     <div
@@ -4573,7 +4596,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* File Display Settings */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.fileDisplayGroup")}</h3>
 
                     <div
@@ -4609,7 +4632,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Trash & Deletion Settings */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("trash.title")}</h3>
 
                     <div
@@ -4659,7 +4682,7 @@ export default function SettingsTabView({
               {/* 5. MARKDOWN */}
               {safeActiveCategory === "markdown" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.syntaxGroup")}</h3>
 
                     <div
@@ -4710,7 +4733,7 @@ export default function SettingsTabView({
               {/* 6. TEMPLATES */}
               {safeActiveCategory === "templates" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.templatesGroup")}</h3>
 
                     {/* Markdown (.md) */}
@@ -4861,7 +4884,7 @@ export default function SettingsTabView({
               {safeActiveCategory === "ai" && (
                 <div className="space-y-6">
                   {/* Active AI Provider Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       {t("settings.aiProviderGroup")}
                     </h3>
@@ -4916,10 +4939,70 @@ export default function SettingsTabView({
                         />
                       </div>
                     )}
+
+                    <div
+                      data-setting-id="ai-image-fallback-pollinations"
+                      className={`flex items-center justify-between gap-4 pt-3 border-t border-border/40 ${getSettingHighlightClass("ai-image-fallback-pollinations")}`}
+                    >
+                      <div>
+                        <label className="text-xs font-semibold text-foreground">{t("settings.aiImageFallbackPollinationsLabel")}</label>
+                        <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiImageFallbackPollinationsDesc")}</p>
+                      </div>
+                      <Switch
+                        data-testid="ai-image-fallback-pollinations-switch"
+                        checked={settings.autoFallbackImageToPollinations !== false}
+                        onCheckedChange={(val) => updateSetting("autoFallbackImageToPollinations", val)}
+                        className="cursor-pointer shrink-0"
+                      />
+                    </div>
+
+                    {settings.autoFallbackImageToPollinations !== false && (
+                      <div
+                        data-setting-id="ai-pollinations-api-key"
+                        className={`pt-3 border-t border-border/40 space-y-2 ${getSettingHighlightClass("ai-pollinations-api-key")}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-foreground">
+                            {t("settings.pollinationsApiKeyLabel")}
+                          </label>
+                          <a
+                            href="https://enter.pollinations.ai/keys"
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openExternalUrl("https://enter.pollinations.ai/keys");
+                            }}
+                            className="text-xs text-primary hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
+                          >
+                            {t("settings.getPollinationsKey")} <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{t("settings.pollinationsApiKeyDesc")}</p>
+                        <div className="relative flex items-center">
+                          <input
+                            data-testid="ai-pollinations-api-key-input"
+                            type={showPollinationsApiKey ? "text" : "password"}
+                            placeholder="sk_... / pk_..."
+                            value={settings.pollinationsApiKey || ""}
+                            onChange={(e) => updateSetting("pollinationsApiKey", e.target.value)}
+                            className="h-9 w-full rounded-xl border border-border/80 bg-background px-3.5 py-2 text-[13px] text-foreground placeholder:text-muted-foreground/50 outline-none transition-all focus:border-primary focus:ring-0 shadow-none pr-9"
+                          />
+                          <button
+                            type="button"
+                            aria-label={showPollinationsApiKey ? t("common.close") : t("settings.pollinationsApiKeyLabel")}
+                            onClick={() => setShowPollinationsApiKey(!showPollinationsApiKey)}
+                            className="absolute right-2.5 text-muted-foreground hover:text-foreground p-1 transition-colors cursor-pointer"
+                          >
+                            {showPollinationsApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Real-Time App Awareness & Safe In-App Control Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       {t("settings.aiAwarenessGroup")}
                     </h3>
@@ -4977,7 +5060,7 @@ export default function SettingsTabView({
                     {settings.aiAppActionsEnabled && (
                       <div
                         data-setting-id="ai-agent-workspace-policy"
-                        className={`pt-3 border-t border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${getSettingHighlightClass("ai-agent-workspace-policy")}`}
+                        className={`pt-3 border-t border-border/50 flex flex-col @sm:flex-row @sm:items-center justify-between gap-3 ${getSettingHighlightClass("ai-agent-workspace-policy")}`}
                       >
                         <div>
                           <label className="text-xs font-semibold text-foreground">
@@ -4995,7 +5078,7 @@ export default function SettingsTabView({
                         >
                           <SelectTrigger
                             data-testid="ai-agent-workspace-policy-select"
-                            className="w-full sm:w-56 h-8 text-xs rounded-xl shrink-0"
+                            className="w-full @sm:w-56 h-8 text-xs rounded-xl shrink-0"
                           >
                             <SelectValue />
                           </SelectTrigger>
@@ -5040,7 +5123,7 @@ export default function SettingsTabView({
                   {/* Opt-in Personal AI Preferences Memory Card (Local-Only) */}
                   <div
                     data-setting-id="ai-memory-notes"
-                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-memory-notes")}`}
+                    className={`rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-memory-notes")}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -5263,7 +5346,7 @@ export default function SettingsTabView({
 
                   <div
                     data-setting-id="ai-gemini-api-key"
-                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-gemini-api-key")}`}
+                    className={`rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-gemini-api-key")}`}
                   >
                     <div className="flex items-center justify-between">
                       <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
@@ -5304,7 +5387,7 @@ export default function SettingsTabView({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.aiModelGroup")}</h3>
                       <div className="flex items-center gap-2">
@@ -5374,7 +5457,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Ollama (Local AI) Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         {t("settings.ollamaGroup")}
@@ -5464,7 +5547,7 @@ export default function SettingsTabView({
                   {/* One-Click Model Setup Card (Standalone, no nested card) */}
                   <div
                     data-setting-id="ai-ollama-quick-install"
-                    className={`rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-ollama-quick-install")}`}
+                    className={`rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm ${getSettingHighlightClass("ai-ollama-quick-install")}`}
                   >
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -5666,7 +5749,7 @@ export default function SettingsTabView({
                               </button>
 
                               {isExpanded && (
-                                <div className="mt-1.5 ml-2 pl-4 border-l border-border/50 divide-y divide-border/30">
+                                <div className="mt-1.5 ml-2 pl-4 border-l border-border/50 divide-y divide-border/30 luno-tree-reveal">
                                   {group.models.map((rec) =>
                                     renderRecommendedOllamaModelRow(rec, { showIcon: false, nested: true })
                                   )}
@@ -5694,7 +5777,7 @@ export default function SettingsTabView({
               {safeActiveCategory === "storage" && (
                 <div className="space-y-6">
                   {/* Local Storage Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.storageGroup")}</h3>
                     <div
                       data-setting-id="storage-local"
@@ -5730,7 +5813,7 @@ export default function SettingsTabView({
                   </div>
 
                   {/* Google Drive Cloud Storage Card */}
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.cloudSyncGroup")}</h3>
                     <div
                       data-setting-id="storage-google-drive"
@@ -5796,7 +5879,7 @@ export default function SettingsTabView({
 
                     {isGoogleDriveConnected() && (
                       <div className="space-y-4 pt-2 border-t border-border/40 text-xs">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-muted/40 border border-border/50">
+                        <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-muted/40 border border-border/50">
                           <div>
                             <span className="text-muted-foreground font-medium block text-[11px] uppercase tracking-wider">{t("settings.account")}</span>
                             <Tooltip>
@@ -6020,7 +6103,7 @@ export default function SettingsTabView({
               {/* 10. BACKUP */}
               {safeActiveCategory === "backup" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.backupGroup")}</h3>
 
                     <div
@@ -6054,7 +6137,7 @@ export default function SettingsTabView({
               {/* 11. PRIVACY */}
               {safeActiveCategory === "privacy" && (
                 <div className="space-y-6">
-                  <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3.5 shadow-sm">
+                  <div className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3.5 shadow-sm">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t("settings.privacyGroup")}</h3>
                     <div
                       data-setting-id="privacy-local-processing"
@@ -6086,7 +6169,7 @@ export default function SettingsTabView({
             {/* Bottom Sticky Action Bar (Matching Screenshot) */}
             <div
               data-settings-footer="true"
-              className="px-4 sm:px-5 py-2.5 border-t border-border/50 bg-card/80 backdrop-blur-sm flex items-center justify-between shrink-0"
+              className="px-4 @sm:px-5 py-2.5 border-t border-border/50 bg-card/80 backdrop-blur-sm flex items-center justify-between shrink-0"
             >
               <button
                 type="button"

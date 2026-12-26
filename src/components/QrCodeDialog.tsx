@@ -39,7 +39,7 @@ import {
   Eye,
   ChevronLeft,
   ChevronRight,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useToast } from "@/hooks/use-toast";
 import {

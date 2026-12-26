@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
 import { motion, useDragControls } from "framer-motion";
-import { GripHorizontal, Maximize2, Minus, X } from "lucide-react";
+import { GripHorizontal, Maximize2, Minus, X } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";

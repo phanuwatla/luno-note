@@ -1,5 +1,6 @@
 import { escapeHtml } from "@/lib/htmlUtils";
 import { imageLocalCache } from "@/components/editor/ImageNodeView";
+import { videoLocalCache } from "@/components/editor/VideoNodeView";
 
 export interface SaveAiImageOptions {
   dataUrl: string;
@@ -218,6 +219,187 @@ export async function saveAiImageToWorkspaceAttachment(
     htmlTag: `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(safeAlt)}" />`,
     src: dataUrl,
     alt: safeAlt,
+    fileName: baseFileName,
+  };
+}
+
+export interface SaveAiVideoOptions {
+  src: string;
+  title?: string;
+  mimeType?: string;
+  targetFolderPath?: string;
+}
+
+export interface SavedAiVideoAttachment {
+  markdown: string;
+  htmlTag: string;
+  src: string;
+  title: string;
+  relativeSrc?: string;
+  fileName: string;
+}
+
+function getVideoExtensionFromMime(mimeType: string): string {
+  const lower = (mimeType || "").toLowerCase();
+  if (lower.includes("webm")) return "webm";
+  if (lower.includes("quicktime") || lower.includes("mov")) return "mov";
+  if (lower.includes("ogg")) return "ogv";
+  return "mp4";
+}
+
+function buildAiVideoFileName(title: string | undefined, mimeType: string): string {
+  const cleanSlug = (title || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0E00-\u0E7F_-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 28);
+  const timeTag = Date.now().toString().slice(-6);
+  const ext = getVideoExtensionFromMime(mimeType);
+  return cleanSlug ? `luno_ai_video_${cleanSlug}_${timeTag}.${ext}` : `luno_ai_video_${timeTag}.${ext}`;
+}
+
+async function resolveVideoBlobFromSrc(src: string, fallbackMime: string): Promise<Blob | null> {
+  if (!src) return null;
+  if (src.startsWith("data:")) {
+    return dataUrlToBlob(src);
+  }
+  if (src.startsWith("blob:")) {
+    try {
+      const res = await fetch(src);
+      if (res.ok) {
+        const blob = await res.blob();
+        return blob.type ? blob : new Blob([blob], { type: fallbackMime });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+/**
+ * Persists a generated AI video into the workspace's `attachments/` folder (Electron or Web FS API)
+ * and returns a `<video>` tag recognized natively by Luno Note's TipTap VideoNodeView.
+ */
+export async function saveAiVideoToWorkspaceAttachment(
+  options: SaveAiVideoOptions
+): Promise<SavedAiVideoAttachment> {
+  const { src, title, targetFolderPath } = options;
+  const mimeMatch = src.startsWith("data:") ? src.match(/^data:([^;]+);base64,/i) : null;
+  const mimeType = options.mimeType || (mimeMatch ? mimeMatch[1] : "video/mp4");
+  const safeTitle = sanitizeMarkdownAlt(title || "AI Generated Video");
+  const baseFileName = buildAiVideoFileName(title, mimeType);
+  const blob = await resolveVideoBlobFromSrc(src, mimeType);
+  const rawBase64 = src.startsWith("data:") && src.includes("base64,") ? src.split("base64,")[1] : "";
+
+  const electronAPI = typeof window !== "undefined" ? window.electronAPI : undefined;
+
+  if (electronAPI?.getSavedWorkspace && (electronAPI.writeFileBuffer || electronAPI.writeFileBase64)) {
+    try {
+      const saved = await electronAPI.getSavedWorkspace();
+      const workspacePath = saved?.folderPath || saved?.path;
+      if (workspacePath) {
+        let uniqueName = baseFileName;
+        if (electronAPI.readDirectoryFiles) {
+          try {
+            const existingFiles = (await electronAPI.readDirectoryFiles(`${workspacePath}/attachments`)) || [];
+            const existingNames = new Set(existingFiles.map((f) => f.name));
+            const lastDot = baseFileName.lastIndexOf(".");
+            const namePart = lastDot > 0 ? baseFileName.slice(0, lastDot) : baseFileName;
+            const extPart = lastDot > 0 ? baseFileName.slice(lastDot) : "";
+            let counter = 1;
+            while (existingNames.has(uniqueName)) {
+              uniqueName = `${namePart}_${counter}${extPart}`;
+              counter++;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+
+        const fullAttachmentPath = `${workspacePath}/attachments/${uniqueName}`.replace(/\\/g, "/");
+        let wrote = false;
+        if (blob && electronAPI.writeFileBuffer) {
+          const buffer = await blob.arrayBuffer();
+          wrote = Boolean(await electronAPI.writeFileBuffer({ fullPath: fullAttachmentPath, buffer }));
+        }
+        if (!wrote && rawBase64 && electronAPI.writeFileBase64) {
+          wrote = Boolean(await electronAPI.writeFileBase64({ fullPath: fullAttachmentPath, base64: rawBase64 }));
+        }
+
+        if (wrote) {
+          const relPath = getRelativeAttachmentPathForFolder(uniqueName, targetFolderPath);
+          const cleanRel = `attachments/${uniqueName}`;
+          const blobUrl =
+            blob && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+              ? URL.createObjectURL(blob)
+              : src;
+
+          videoLocalCache.set(cleanRel, blobUrl);
+          videoLocalCache.set(relPath, blobUrl);
+          videoLocalCache.set(fullAttachmentPath, blobUrl);
+
+          const tag = `<video src="${escapeHtml(relPath)}" data-relative-src="${escapeHtml(relPath)}" controls="true" title="${escapeHtml(safeTitle)}"></video>`;
+          return {
+            markdown: tag,
+            htmlTag: tag,
+            src: blobUrl,
+            title: safeTitle,
+            relativeSrc: relPath,
+            fileName: uniqueName,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to save AI video attachment in Electron workspace:", err);
+    }
+  }
+
+  const globalRootDir =
+    typeof window !== "undefined"
+      ? ((window as unknown as { __luno_rootDirHandle?: WebDirectoryHandleLike }).__luno_rootDirHandle ?? null)
+      : null;
+
+  if (globalRootDir && typeof globalRootDir.getDirectoryHandle === "function" && blob) {
+    try {
+      const attachmentsDir = await globalRootDir.getDirectoryHandle("attachments", { create: true });
+      const fileHandle = await attachmentsDir.getFileHandle(baseFileName, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+
+      const relPath = getRelativeAttachmentPathForFolder(baseFileName, targetFolderPath);
+      const cleanRel = `attachments/${baseFileName}`;
+      const blobUrl =
+        typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+          ? URL.createObjectURL(blob)
+          : src;
+
+      videoLocalCache.set(cleanRel, blobUrl);
+      videoLocalCache.set(relPath, blobUrl);
+
+      const tag = `<video src="${escapeHtml(relPath)}" data-relative-src="${escapeHtml(relPath)}" controls="true" title="${escapeHtml(safeTitle)}"></video>`;
+      return {
+        markdown: tag,
+        htmlTag: tag,
+        src: blobUrl,
+        title: safeTitle,
+        relativeSrc: relPath,
+        fileName: baseFileName,
+      };
+    } catch (err) {
+      console.warn("Failed to save AI video attachment via File System Access API:", err);
+    }
+  }
+
+  const fallbackTag = `<video src="${escapeHtml(src)}" controls="true" title="${escapeHtml(safeTitle)}"></video>`;
+  return {
+    markdown: fallbackTag,
+    htmlTag: fallbackTag,
+    src,
+    title: safeTitle,
     fileName: baseFileName,
   };
 }

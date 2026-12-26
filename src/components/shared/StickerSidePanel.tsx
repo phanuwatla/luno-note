@@ -1,7 +1,11 @@
 import React, { memo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Loader2, WifiOff } from "lucide-react";
-import { StickerPicker, type StickerPickerHandle } from "@/components/shared/StickerPicker";
+import { Loader2, WifiOff } from "@/components/shared/AppIcon";
+import {
+  StickerPicker,
+  type StickerDragPreviewFit,
+  type StickerPickerHandle,
+} from "@/components/shared/StickerPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -13,6 +17,8 @@ export interface StickerSidePanelProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (payload: StickerSelectionPayload) => void;
+  dragPreviewSize?: number;
+  dragPreviewFit?: StickerDragPreviewFit;
 }
 
 /**
@@ -23,6 +29,8 @@ function StickerSidePanelComponent({
   isOpen,
   onClose,
   onSelect,
+  dragPreviewSize,
+  dragPreviewFit,
 }: StickerSidePanelProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
@@ -119,6 +127,8 @@ function StickerSidePanelComponent({
           ref={pickerRef}
           variant="panel"
           onSelect={onSelect}
+          dragPreviewSize={dragPreviewSize}
+          dragPreviewFit={dragPreviewFit}
           onImportingChange={setIsImporting}
           onOfflineChange={setIsOffline}
         />

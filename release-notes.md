@@ -1,3 +1,37 @@
+## Release Notes - Luno Note v1.6.4
+
+### Overview
+Luno Note version 1.6.4 achieves **100% System-Wide Icon Pack Coverage (`LN-ICON-01`)** powered by an isolated high-performance `IconPackContext`, introduces **AI Video Generation (Google Veo & Pollinations Paid Pollen)**, **Automatic Pollinations AI Image Fallback**, and **Smart AI Intent Routing**, adds **Pinned AI Chats**, **Pinned Version History Snapshots**, and **Background AI Completion Notifications**, upgrades Split View with **Drag-and-Drop Tab Transfer** and **Container-Query Responsive Panes**, and continues Luno's **System-Wide Motion Design** across newer UI components alongside interactive Luno AI mascot animations.
+
+### Key Improvements & New Features
+
+#### 1. 100% System-Wide Icon Pack Enforcement (`LN-ICON-01`)
+- **Complete UI Icon Coverage**: Migrated 140+ components, modals, context menus, toolbars, floating tools, and Radix primitives to pack-aware `AppIcon` so switching across all 6 Icon Packs (`Lucide`, `Tabler`, `Phosphor`, `Phosphor Duotone`, `Remix`, `Iconoir`) updates every standard icon consistently while preserving custom brand logos.
+- **High-Performance Isolated Context**: Dedicated `IconPackContext` and memoized icon wrappers avoid unnecessary editor or sidebar re-renders when changing unrelated settings.
+
+#### 2. AI Video Generation, Pollinations Fallback & Smart Intent Routing
+- **AI Video Generation**: Generate videos in Luno AI with Google Veo or Pollinations Paid Pollen (configurable aspect ratio and duration, in-chat preview, download, regenerate, and 1-click note insertion).
+- **Pollinations AI Image Fallback & Visual Editing**: Automatically fall back to Pollinations AI (free keyless mode or optional `Pollinations API Key` in **Settings > AI Assistant**) when the active API plan does not support image generation, plus multi-turn image editing from previous visuals.
+- **Smart Intent Router**: Automatically recognizes natural Thai/English requests for Agent workflows, Image Generation/Editing, and Video Generation even without manual mode toggles.
+
+#### 3. Pinned Chats, Pinned Version Snapshots & Background Completion Alerts
+- **Pin Important Items**: Pin frequently referenced Luno AI chats and important Version History snapshots to the top of their panels with quick 3-dot option menus.
+- **Background AI Notifications**: Get clickable completion toasts (`Open chat`) whenever Luno AI finishes replying or generating images/videos while you work in another tab.
+
+#### 4. Split View Drag-and-Drop Tab Transfer & Container-Query Responsive Panes
+- **Drag Tabs Across Panes**: Reorganize Split View smoothly by dragging open tabs directly onto the opposite pane with live drop target feedback.
+- **Container-Query Layouts**: Added Tailwind `@container` variants so Settings, Templates, Luno AI, and Editors respond naturally to narrow split pane widths.
+
+#### 5. Unified System-Wide Motion Polish & Interactive AI Mascot
+- **Consistent System Motion**: Extended Luno's existing GPU-composited reveal/enter transitions (`luno-tree-reveal`, `luno-section-enter`, `luno-bar-enter`, `luno-check-pop`) across Workspace Folder Trees, Media Pickers, Luno AI Action Cards, Find & Replace, Table Insert Picker, Version History & Chat pinned groups, Settings pagination & Ollama groups, and Split View drop targets (automatically clamping to instant when UI Animations are disabled).
+- **Interactive Mascot & Gino Preview**: Click the Luno AI hero mascot to trigger 3 crisp SVG micro-animations and discover the Gino desktop sneak-peek preview.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.4.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via the sidebar Luno logo menu or **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.6.3
 
 ### Overview

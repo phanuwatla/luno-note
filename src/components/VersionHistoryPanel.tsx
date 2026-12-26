@@ -4,16 +4,31 @@ import {
   History,
   X,
   Plus,
+  Clock,
   RotateCcw,
   Copy,
   Trash2,
   Columns2,
   Check,
-  Sparkles,
-  AlertCircle,
-  FileText,
-} from "lucide-react";
+  Pin,
+  PinOff,
+  MoreHorizontal,
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -28,7 +43,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
-import { getToolbarIcon } from "@/lib/iconPacks";
 import { useToast } from "@/hooks/use-toast";
 import {
   type Note,
@@ -38,6 +52,7 @@ import {
 import {
   getNoteVersionHistory,
   saveVersionSnapshot,
+  toggleVersionSnapshotPin,
   deleteVersionSnapshot,
   groupVersionSnapshots,
   loadWorkspaceHistoryFromDisk,
@@ -54,6 +69,7 @@ interface VersionHistoryPanelProps {
   isOpen: boolean;
   onClose: () => void;
   note: Note | null;
+  activeVersionId?: string | null;
   currentWordCount?: number;
   currentCharCount?: number;
   onManualSnapshot?: () => NoteVersionSnapshot | null;
@@ -65,6 +81,7 @@ function VersionHistoryPanelComponent({
   isOpen,
   onClose,
   note,
+  activeVersionId = null,
   currentWordCount,
   currentCharCount,
   onManualSnapshot,
@@ -81,17 +98,6 @@ function VersionHistoryPanelComponent({
   const [copiedVersionId, setCopiedVersionId] = useState<string | null>(null);
 
   const isTh = settings.language === "th";
-  const locale = isTh ? "th-TH" : "en-US";
-  const pack = settings?.iconPack || "lucide";
-  const HistoryIcon = getToolbarIcon("history", pack);
-  const PlusIcon = getToolbarIcon("plus", pack);
-  const CloseIcon = getToolbarIcon("x", pack);
-  const ClockIcon = getToolbarIcon("clock", pack);
-  const ColumnsIcon = getToolbarIcon("columns", pack);
-  const CopyIcon = getToolbarIcon("copy", pack);
-  const CheckIcon = getToolbarIcon("check", pack);
-  const RotateCcwIcon = getToolbarIcon("rotateCcw", pack);
-  const TrashIcon = getToolbarIcon("trash", pack);
 
   // Reload version history whenever note changes or panel opens
   useEffect(() => {
@@ -202,8 +208,14 @@ function VersionHistoryPanelComponent({
     });
   };
 
-  const handleCopy = async (ver: NoteVersionSnapshot, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleTogglePin = (ver: NoteVersionSnapshot) => {
+    if (!note) return;
+    toggleVersionSnapshotPin(note, ver.id);
+    setHistory(getNoteVersionHistory(note));
+  };
+
+  const handleCopy = async (ver: NoteVersionSnapshot, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     try {
       await navigator.clipboard.writeText(ver.content || "");
       setCopiedVersionId(ver.id);
@@ -225,9 +237,19 @@ function VersionHistoryPanelComponent({
     }
   };
 
+  const pinnedHistory = useMemo(() => {
+    return history
+      .filter((v) => Boolean(v.isPinned))
+      .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.timestamp - a.timestamp);
+  }, [history]);
+
+  const unpinnedHistory = useMemo(() => {
+    return history.filter((v) => !v.isPinned);
+  }, [history]);
+
   const groupedHistory = useMemo(() => {
     return groupVersionSnapshots(
-      history,
+      unpinnedHistory,
       settings.dateFormat,
       settings.language,
       {
@@ -238,10 +260,191 @@ function VersionHistoryPanelComponent({
         older: t("versionHistoryPanel.older"),
       }
     );
-  }, [history, settings.dateFormat, settings.language, isTh, t]);
+  }, [unpinnedHistory, settings.dateFormat, settings.language, isTh, t]);
+
+  const hasAnySnapshots = pinnedHistory.length > 0 || groupedHistory.length > 0;
 
   const formatSnapshotTime = (ts: number) => {
     return formatRelativeDateTime(ts, settings.dateFormat, settings.timeFormat, settings.language);
+  };
+
+  const renderVersionItem = (ver: NoteVersionSnapshot, isSingleDay: boolean) => {
+    const isCopied = copiedVersionId === ver.id;
+    const isPinned = Boolean(ver.isPinned);
+    const isActive = activeVersionId === ver.id;
+    const triggerLabel =
+      ver.trigger === "manual"
+        ? t("versionHistoryPanel.manualSnapshot")
+        : ver.trigger === "pre-restore"
+        ? t("versionHistoryPanel.preRestoreBackup")
+        : t("versionHistoryPanel.autoSnapshot");
+
+    const timeLabel = isSingleDay
+      ? formatTime(ver.timestamp, settings.timeFormat, settings.language)
+      : formatRelativeDateTime(ver.timestamp, settings.dateFormat, settings.timeFormat, settings.language);
+    const pinLabel = isPinned ? t("versionHistoryPanel.unpinVersion") : t("versionHistoryPanel.pinVersion");
+
+    return (
+      <ContextMenu key={ver.id}>
+        <ContextMenuTrigger asChild>
+          <div
+            data-version-card="true"
+            data-version-pinned={isPinned ? "true" : "false"}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onCompareVersion(ver);
+              }
+            }}
+            onClick={() => onCompareVersion(ver)}
+            className={`group relative flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              isActive
+                ? "bg-sidebar-accent text-foreground font-semibold"
+                : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
+            }`}
+          >
+            <div className="min-w-0 flex-1">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div
+                    className={`truncate text-[13px] leading-snug ${
+                      isActive ? "font-semibold text-primary" : "font-normal"
+                    }`}
+                  >
+                    {timeLabel}
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-xs">
+                  {formatSnapshotTime(ver.timestamp)}
+                </TooltipContent>
+              </Tooltip>
+              <div className="mt-0.5 truncate text-[10.5px] font-normal leading-tight text-muted-foreground/80">
+                {ver.label || triggerLabel} · {ver.wordCount || 0} {t("versionHistory.words")}
+              </div>
+            </div>
+
+            <div
+              className="shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t("versionHistoryPanel.moreOptions")}
+                        data-version-history-menu-btn="true"
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3.5"
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" sideOffset={4}>
+                    {t("versionHistoryPanel.moreOptions")}
+                  </TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-48"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <DropdownMenuItem
+                    onSelect={() => handleTogglePin(ver)}
+                    className="gap-2"
+                  >
+                    {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                    <span>{pinLabel}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => onCompareVersion(ver)}
+                    className="gap-2"
+                  >
+                    <Columns2 className="h-4 w-4" />
+                    <span>{t("versionHistoryPanel.compare")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleCopy(ver);
+                    }}
+                    className="gap-2"
+                  >
+                    {isCopied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
+                    <span>{t("versionHistoryPanel.copyContent")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setConfirmRestoreVersion(ver)}
+                    className="gap-2"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>{t("versionHistoryPanel.restore")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setConfirmDeleteVersion(ver)}
+                    className="gap-2 text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                    <span>{t("versionHistoryPanel.deleteVersion")}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-48">
+          <ContextMenuItem
+            onSelect={() => handleTogglePin(ver)}
+            className="gap-2"
+          >
+            {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            <span>{pinLabel}</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => onCompareVersion(ver)}
+            className="gap-2"
+          >
+            <Columns2 className="h-4 w-4" />
+            <span>{t("versionHistoryPanel.compare")}</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => {
+              void handleCopy(ver);
+            }}
+            className="gap-2"
+          >
+            {isCopied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
+            <span>{t("versionHistoryPanel.copyContent")}</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => setConfirmRestoreVersion(ver)}
+            className="gap-2"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>{t("versionHistoryPanel.restore")}</span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            variant="destructive"
+            onSelect={() => setConfirmDeleteVersion(ver)}
+            className="gap-2 text-destructive focus:text-destructive"
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+            <span>{t("versionHistoryPanel.deleteVersion")}</span>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
   };
 
   if (!note || !isOpen) return null;
@@ -261,7 +464,7 @@ function VersionHistoryPanelComponent({
         className="flex h-10 items-center justify-between border-b border-border/40 px-3.5 shrink-0"
       >
         <div className="flex items-center gap-2 text-[13px] font-bold text-foreground">
-          <HistoryIcon className="h-4 w-4 text-primary" />
+          <History className="h-4 w-4 text-primary" />
           <span>{t("versionHistoryPanel.title")}</span>
         </div>
 
@@ -274,7 +477,7 @@ function VersionHistoryPanelComponent({
                 className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
                 aria-label={t("versionHistoryPanel.saveSnapshot")}
               >
-                <PlusIcon className="h-4 w-4" />
+                <Plus className="h-4 w-4" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.saveSnapshot")}</TooltipContent>
@@ -288,7 +491,7 @@ function VersionHistoryPanelComponent({
                 className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
                 aria-label={t("common.close")}
               >
-                <CloseIcon className="h-4 w-4" />
+                <X className="h-4 w-4" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={4}>{t("common.close")}</TooltipContent>
@@ -297,9 +500,9 @@ function VersionHistoryPanelComponent({
       </div>
 
       {/* Snapshot List */}
-      <div className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 ${groupedHistory.length === 0 ? "flex flex-col" : ""}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 ${!hasAnySnapshots ? "flex flex-col" : ""}`}>
         {/* Current State Card */}
-        <div className="rounded-xl border-[1.5px] border-primary/40 bg-primary/5 p-2.5 space-y-1">
+        <div className="rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-2 space-y-0.5">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-bold text-primary">
               <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
@@ -314,160 +517,46 @@ function VersionHistoryPanelComponent({
           </p>
         </div>
 
-        {/* History Items Grouped by Subheadings */}
-        {groupedHistory.length > 0 ? (
-          <div className="space-y-3 pt-1">
-            <div className="px-1 text-[11px] font-semibold text-muted-foreground flex items-center justify-between">
+        {/* History Items Grouped by Pinned & Date Subheadings */}
+        {hasAnySnapshots ? (
+          <div className="space-y-3 pt-0.5">
+            <div className="px-2.5 text-[11px] font-semibold text-muted-foreground flex items-center justify-between">
               <span>{t("versionHistoryPanel.savedVersions")}</span>
               <span className="text-[10px] text-muted-foreground/85 font-medium">
                 {history.length} {t(history.length === 1 ? "versionHistory.versionSingular" : "versionHistory.versionPlural")}
               </span>
             </div>
 
-            {groupedHistory.map((group) => (
-              <div key={group.id} className="space-y-1.5">
-                <div className="px-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
-                  <span>{group.title}</span>
-                  <span className="text-[10px] font-normal text-muted-foreground/85">({group.items.length})</span>
+            {pinnedHistory.length > 0 && (
+              <div className="space-y-1 luno-section-enter" data-version-history-section="pinned">
+                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0 select-none">
+                  {t("versionHistoryPanel.pinnedVersions")}
                 </div>
-
-                {group.items.map((ver) => {
-                  const isCopied = copiedVersionId === ver.id;
-                  const triggerLabel =
-                    ver.trigger === "manual"
-                      ? t("versionHistoryPanel.manualSnapshot")
-                      : ver.trigger === "pre-restore"
-                      ? t("versionHistoryPanel.preRestoreBackup")
-                      : t("versionHistoryPanel.autoSnapshot");
-
-                  const isSingleDay = group.id === "today" || group.id === "yesterday" || group.id.startsWith("date_");
-                  const timeLabel = isSingleDay
-                    ? formatTime(ver.timestamp, settings.timeFormat, settings.language)
-                    : formatRelativeDateTime(ver.timestamp, settings.dateFormat, settings.timeFormat, settings.language);
-
-                  return (
-                    <div
-                      key={ver.id}
-                      data-version-card="true"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onCompareVersion(ver);
-                        }
-                      }}
-                      onClick={() => onCompareVersion(ver)}
-                      className="group relative rounded-xl border-[1.5px] border-border/40 hover:border-primary/60 focus-visible:border-primary hover:bg-muted/50 active:scale-[0.99] p-2.5 transition-all duration-150 cursor-pointer hover:shadow-sm outline-none"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <ClockIcon className="h-3 w-3 text-muted-foreground shrink-0" />
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <span className="text-xs font-semibold text-foreground truncate cursor-default">
-                                {timeLabel}
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="text-xs">
-                              {formatSnapshotTime(ver.timestamp)}
-                            </TooltipContent>
-                          </Tooltip>
-                        </div>
-                        <span className="text-[10px] text-muted-foreground shrink-0">
-                          {ver.wordCount || 0} {t("versionHistory.words")}
-                        </span>
-                      </div>
-
-                      <div className="mt-1 flex items-center justify-between">
-                        <span className="inline-block text-[10px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">
-                          {ver.label || triggerLabel}
-                        </span>
-
-                        {/* Action buttons on hover or focus */}
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onCompareVersion(ver);
-                                }}
-                                aria-label={t("versionHistoryPanel.compare")}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
-                              >
-                                <ColumnsIcon className="h-3.5 w-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.compare")}</TooltipContent>
-                          </Tooltip>
-
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={(e) => handleCopy(ver, e)}
-                                aria-label={t("versionHistoryPanel.copyContent")}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
-                              >
-                                {isCopied ? <CheckIcon className="h-3.5 w-3.5 text-primary" /> : <CopyIcon className="h-3.5 w-3.5" />}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.copyContent")}</TooltipContent>
-                          </Tooltip>
-
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setConfirmRestoreVersion(ver);
-                                }}
-                                aria-label={t("versionHistoryPanel.restore")}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
-                              >
-                                <RotateCcwIcon className="h-3.5 w-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.restore")}</TooltipContent>
-                          </Tooltip>
-
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setConfirmDeleteVersion(ver);
-                                }}
-                                aria-label={t("versionHistoryPanel.deleteVersion")}
-                                className="h-auto w-auto p-1 rounded text-muted-foreground/80 hover:text-foreground hover:bg-muted transition-colors [&_svg]:size-3.5 cursor-pointer"
-                              >
-                                <TrashIcon className="h-3.5 w-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" sideOffset={4}>{t("versionHistoryPanel.deleteVersion")}</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                <div className="space-y-0.5">
+                  {pinnedHistory.map((ver) => renderVersionItem(ver, false))}
+                </div>
               </div>
-            ))}
+            )}
+
+            {groupedHistory.map((group) => {
+              const isSingleDay =
+                group.id === "today" || group.id === "yesterday" || group.id.startsWith("date_");
+
+              return (
+                <div key={group.id} className="space-y-1" data-version-history-section={group.id}>
+                  <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0 select-none">
+                    {group.title}
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.items.map((ver) => renderVersionItem(ver, isSingleDay))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <EmptyState
-            icon={<ClockIcon />}
+            icon={<Clock />}
             title={t("versionHistoryPanel.noVersions")}
             description={t("versionHistoryPanel.noVersionsDesc")}
             variant="compact"

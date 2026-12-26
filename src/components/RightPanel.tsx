@@ -23,7 +23,7 @@ import {
   Maximize2,
   HardDrive,
   AlignJustify,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import type { Editor } from "@tiptap/react";
 import { useTranslation } from "@/hooks/useTranslation";

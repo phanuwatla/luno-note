@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getFileFormatLabel } from "@/lib/fileIconUtils";

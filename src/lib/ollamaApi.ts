@@ -1434,6 +1434,7 @@ async function executeOllamaSingleChat(params: {
   configuredModel?: string;
   preferSmallestFast?: boolean;
   cleanOutputFormat?: AiActionContentFormat;
+  skipCleanOutput?: boolean;
   options: Record<string, number>;
   signal?: AbortSignal;
 }): Promise<GeminiActionResult> {
@@ -1491,6 +1492,13 @@ async function executeOllamaSingleChat(params: {
     throw new Error(translate(params.lang, "settings.ollamaEmptyResponseError"));
   }
 
+  if (params.skipCleanOutput) {
+    return {
+      result: withoutThink,
+      modelUsed: targetModel,
+    };
+  }
+
   const sanitized = cleanAiOutputText(withoutThink, params.cleanOutputFormat);
   return {
     result: sanitized || withoutThink,
@@ -1542,6 +1550,33 @@ export async function runOllamaTitleGeneration(
       temperature: 0.3,
       num_ctx: OLLAMA_STABLE_NUM_CTX,
       num_predict: 128,
+    },
+    signal,
+  });
+}
+
+/**
+ * Runs a lightweight local Ollama utility prompt without quote-stripping post-processing,
+ * suitable for structured JSON responses such as image prompt & title planning.
+ */
+export async function runOllamaRawUtilityPrompt(
+  baseUrl: string,
+  utilityPrompt: string,
+  lang: AppLanguage = "th",
+  configuredModel: string = "auto",
+  signal?: AbortSignal
+): Promise<GeminiActionResult> {
+  return executeOllamaSingleChat({
+    baseUrl,
+    prompt: utilityPrompt,
+    lang,
+    configuredModel,
+    preferSmallestFast: false,
+    skipCleanOutput: true,
+    options: {
+      temperature: 0.25,
+      num_ctx: OLLAMA_STABLE_NUM_CTX,
+      num_predict: 320,
     },
     signal,
   });

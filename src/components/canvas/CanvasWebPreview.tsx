@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Frown, Globe, RotateCw, ExternalLink, Pencil } from "lucide-react";
+import { Frown, Globe, RotateCw, ExternalLink, Pencil } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CanvasCardZoomButton } from "./CanvasCardZoomButton";
 import { getFaviconCandidates } from "@/lib/faviconUtils";

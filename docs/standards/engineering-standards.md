@@ -21,7 +21,7 @@
 
 ---
 
-## Master Rulebook (23 Standards)
+## Master Rulebook (24 Standards)
 
 ### 1. `LN-UI-01` — Existing UI as Reference & Visual Identity Preservation
 - **Rule Name**: Existing UI as Reference & Design Consistency
@@ -477,3 +477,20 @@
 - **Incorrect Example**: Adding a new setting key to `DEFAULT_SETTINGS` or a new theme/system tab without classifying it in `lunoAiActions.ts` or updating `lunoAiContext.ts` / `lunoKnowledge.ts`.
 - **Allowed Exceptions**: Internal ephemeral React/UI state that is not part of `AppSettings` or user-facing navigation.
 - **Enforcement Scope**: `src/hooks/useAppSettings.ts`, `src/lib/lunoAiContext.ts`, `src/lib/lunoAiActions.ts`, `src/lib/lunoKnowledge.ts`, `src/hooks/useLunoAiBridge.tsx`, `src/components/LunoAiView.tsx`, and `src/lib/securityAndIntegrity.test.ts`.
+
+---
+
+### 24. `LN-ICON-01` — System-Wide Icon Pack Enforcement (With Custom Icon Exceptions)
+- **Rule Name**: Mandatory Pack-Aware UI Icons Across the Entire Application
+- **Purpose**: Ensure that changing the user's **Icon Pack** setting (`lucide`, `tabler`, `phosphor`, `phosphor-duotone`, `remix`, `iconoir`) updates EVERY standard UI icon across the entire application consistently — views, modals, toolbars, slash menus, context/dropdown menus, floating tools, window controls, and Radix `src/components/ui/` primitives — without leaving isolated Lucide-only islands.
+- **Requirements**:
+  - **Single Icon Entry Point**: Import standard UI icons exclusively from `@/components/shared/AppIcon` (`<AppIcon name="..." />` or pack-aware named exports like `Search`, `Plus`, `X`, `ChevronDown`), `<NoteIcon />`, or `getToolbarIcon(key, pack)` (for explicit pack previews such as Settings Icon Pack cards).
+  - **No Direct Icon-Pack Imports Outside Registry**: NEVER import directly from `lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, or `iconoir-react` in any non-test file outside `src/lib/iconRegistries.ts`.
+  - **Isolated Context Performance**: Read the active icon pack via `useIconPack()` (`IconPackContext` in `src/hooks/useAppSettings.ts`) so icons re-render ONLY when `settings.iconPack` actually changes and safely default to `"lucide"` outside `<AppSettingsProvider>`.
+  - **Adding New Icons**: Register explicit named imports across all 5 icon packages in `src/lib/iconRegistries.ts` (zero wildcards per `LN-PERF-01`), add a complete 6-pack entry in `TOOLBAR_ICON_MAP` (`src/lib/iconPacks.ts`), and export the pack-aware component in `src/components/shared/AppIcon.tsx`.
+  - **Automated Guard**: Verified continuously in CI/Vitest by the `LN-ICON-01` static import check in `src/lib/securityAndIntegrity.test.ts` and multi-pack render tests in `src/components/shared/AppIcon.test.tsx` & `src/lib/iconPacks.test.ts`.
+- **Rationale**: Manual per-component `getToolbarIcon(...)` calls previously left 76 component/UI files hardcoded to `lucide-react` and 18 hand-copied Lucide SVG wrappers stuck on Lucide when users switched to Tabler, Phosphor, Phosphor Duotone, Remix, or Iconoir. Centralizing pack resolution in `AppIcon` + `IconPackContext` with an automated test guard makes icon-pack drift structurally impossible.
+- **Correct Example**: `import { Search, Plus, X } from "@/components/shared/AppIcon";` or `<AppIcon name="settings" className="h-4 w-4" />`.
+- **Incorrect Example**: `import { Search, Plus, X } from "lucide-react";` in a UI component or primitive.
+- **Allowed Exceptions**: Genuine Custom / Brand / Domain SVG icons that intentionally stay uniform regardless of Icon Pack — `LunoAIIcon`, `LunoAiLogoIcon`, `LunoLogoIcon`, `GoogleDriveIcon`, AI provider brand logos inside `AiModelIcon` (generic `Sparkles`/`Cpu` fallbacks still follow the active pack), `FootnoteIcon`, `TextColorIcon` (dynamic color bar), `DeleteRowIcon` / `DeleteColumnIcon` / `DeleteTableIcon`, `Grid3x3OffIcon` / `LayoutGridCirclesIcon`, and bespoke geometric UI/canvas glyphs (`CanvasShapeGlyph`, edge curve previews, `EditorCheckbox`, resize handles, editor fold carets).
+- **Enforcement Scope**: All non-test files under `src/**` (enforced by `src/lib/securityAndIntegrity.test.ts`, `src/components/shared/AppIcon.test.tsx`, and `src/lib/iconPacks.test.ts`).

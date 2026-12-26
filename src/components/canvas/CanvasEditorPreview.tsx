@@ -279,9 +279,14 @@ export const CanvasEditorPreview = React.memo(function CanvasEditorPreview({
 
   useEffect(() => {
     if (!isPanning) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = "grabbing";
     const handleWindowBlur = () => finishPan();
     window.addEventListener("blur", handleWindowBlur);
-    return () => window.removeEventListener("blur", handleWindowBlur);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener("blur", handleWindowBlur);
+    };
   }, [isPanning, finishPan]);
 
   const handlePointerDown = useCallback(
@@ -387,6 +392,11 @@ export const CanvasEditorPreview = React.memo(function CanvasEditorPreview({
       <div
         ref={containerRef}
         data-canvas-viewport="true"
+        onMouseDown={(e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+          }
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

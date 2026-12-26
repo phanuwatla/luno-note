@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Check, ChevronRight, Folder, LayoutGrid, List, Loader2, Paperclip, Plus } from "lucide-react";
+import { Check, ChevronRight, Folder, LayoutGrid, List, Loader2, Paperclip, Plus } from "@/components/shared/AppIcon";
 import {
   Dialog,
   DialogContent,
@@ -199,7 +199,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
         </button>
 
         {isOpen && (
-          <div className="relative space-y-0.5">
+          <div className="relative space-y-0.5 luno-tree-reveal">
             {showGuideLines && (
               <div
                 className="absolute top-0 bottom-0 border-l border-border/50 dark:border-border/40 pointer-events-none z-10"
@@ -300,7 +300,7 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                 title={activeTab === "attachments" ? emptyAttachmentsLabel : emptyWorkspaceLabel}
               />
             ) : viewMode === "grid" ? (
-              <div className="grid grid-cols-3 gap-2 min-w-0">
+              <div key={`${activeTab}-grid`} className="grid grid-cols-3 gap-2 min-w-0 luno-section-enter">
                 {displayedItems.map((item) => {
                   const isSelected = selectedItemId === item.id;
                   return (
@@ -331,11 +331,11 @@ export function WorkspaceMediaPickerShell<T extends MediaPickerItemBase>({
                 })}
               </div>
             ) : searchQuery.trim() ? (
-              <div className="space-y-0.5 min-w-0">
+              <div key={`${activeTab}-search`} className="space-y-0.5 min-w-0 luno-section-enter">
                 {displayedItems.map((item) => renderListRow(item, 0, true))}
               </div>
             ) : (
-              <div className="space-y-0.5 min-w-0">
+              <div key={`${activeTab}-tree`} className="space-y-0.5 min-w-0 luno-section-enter">
                 {renderFolderNode(folderTree)}
               </div>
             )}

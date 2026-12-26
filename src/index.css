@@ -2884,6 +2884,37 @@ aside [role="button"]:focus-visible:not([class*="border-border"]):not([class*="b
   background-color: hsl(var(--primary) / 0.5);
 }
 
+/* Responsive Navigation Strip Scrollbar (thin horizontal scrollbar below @md, clean hidden scrollbar at @md+) */
+.nav-strip-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.25) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.nav-strip-scrollbar::-webkit-scrollbar {
+  height: 4px;
+  width: 0px;
+}
+.nav-strip-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nav-strip-scrollbar::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--muted-foreground) / 0.25);
+  border-radius: 9999px;
+  transition: background-color 0.15s ease;
+}
+.nav-strip-scrollbar:hover::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--primary) / 0.5);
+}
+@container (min-width: 768px) {
+  .nav-strip-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .nav-strip-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Text selection follows accent color */
 ::selection {
   background: hsl(var(--accent) / 0.20);
@@ -11064,6 +11095,186 @@ html:not([data-animations="false"]) [data-radix-popper-content-wrapper] [data-st
   transform-box: fill-box;
   transform-origin: center;
   animation: lunoAudioWave 0.95s ease-in-out infinite;
+}
+
+/* Luno AI hero mark SVG animations (from luno-ai-idle.svg & luno-ai-thinking.svg) */
+.luno-ai-idle .luno-idle-body {
+  transform-box: view-box;
+  transform-origin: 63px 82px;
+  animation: luno-idle-sway 3.6s ease-in-out infinite;
+}
+
+.luno-ai-idle .luno-idle-eyes {
+  transform-box: view-box;
+  transform-origin: 62px 65.8px;
+  animation: luno-idle-blink 3.6s ease-in-out infinite;
+}
+
+@keyframes luno-idle-sway {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  35% {
+    transform: translateY(-1.6px) rotate(-2deg);
+  }
+  72% {
+    transform: translateY(0.35px) rotate(1deg);
+  }
+}
+
+@keyframes luno-idle-blink {
+  0%, 59%, 68%, 100% {
+    transform: scaleY(1);
+  }
+  63% {
+    transform: scaleY(0.09);
+  }
+}
+
+.luno-ai-thinking .luno-thinking-body {
+  transform-box: view-box;
+  transform-origin: 62px 79px;
+  animation: luno-thinking-lean 3.6s ease-in-out infinite;
+}
+
+.luno-ai-thinking .luno-thinking-sparkle {
+  transform-box: view-box;
+  transform-origin: 97.6px 23.1px;
+  animation: luno-thinking-shimmer 3.6s ease-in-out infinite;
+}
+
+@keyframes luno-thinking-lean {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  31%, 68% {
+    transform: translate(1px, -1px) rotate(3deg);
+  }
+}
+
+@keyframes luno-thinking-shimmer {
+  0%, 25%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  38% {
+    transform: translateY(-1px) scale(1.17);
+    opacity: 1;
+  }
+  52% {
+    transform: scale(0.92);
+    opacity: 0.8;
+  }
+  66% {
+    transform: translateY(-0.65px) scale(1.11);
+    opacity: 1;
+  }
+  83% {
+    transform: scale(0.98);
+    opacity: 0.94;
+  }
+}
+
+.luno-play .play-body,
+.luno-play .play-eyes,
+.luno-play .play-spark {
+  transform-box: view-box;
+  animation-duration: 3.2s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: 1;
+}
+
+.luno-play .play-body {
+  transform-origin: 63px 86px;
+  animation-name: luno-play-body;
+}
+
+.luno-play .play-eyes {
+  transform-origin: 62px 66px;
+  animation-name: luno-play-eyes;
+}
+
+.luno-play .play-spark {
+  transform-origin: 97.6px 23.1px;
+  animation-name: luno-play-spark;
+}
+
+@keyframes luno-play-body {
+  0%, 94%, 100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  15% {
+    transform: translate(-1px, 0px) rotate(-3deg);
+  }
+  25% {
+    transform: translate(-2px, 2px) rotate(-6deg);
+  }
+  43% {
+    transform: translate(4px, -11px) rotate(6deg);
+  }
+  56% {
+    transform: translate(3px, 1px) rotate(3deg);
+  }
+  66% {
+    transform: translate(1px, -3px) rotate(-2deg);
+  }
+  78% {
+    transform: translate(0px, 0px) rotate(1deg);
+  }
+}
+
+@keyframes luno-play-eyes {
+  0%, 85%, 100% {
+    transform: translate(0px, 0px);
+  }
+  14% {
+    transform: translate(2px, -2px);
+  }
+  30% {
+    transform: translate(3px, -3px);
+  }
+  49% {
+    transform: translate(2px, -2.2px);
+  }
+  65% {
+    transform: translate(0px, -1.7px);
+  }
+}
+
+@keyframes luno-play-spark {
+  0%, 9%, 88%, 100% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+  23% {
+    transform: translate(6px, -3px) rotate(18deg) scale(1.04);
+  }
+  34% {
+    transform: translate(5px, 0px) rotate(24deg) scale(0.94);
+  }
+  49% {
+    transform: translate(-1px, -4px) rotate(30deg) scale(1.15);
+  }
+  65% {
+    transform: translate(-3px, -1px) rotate(19deg) scale(1.04);
+  }
+  79% {
+    transform: translate(0.5px, -0.8px) rotate(-5deg) scale(1);
+  }
+  85% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .luno-ai-idle .luno-idle-body,
+  .luno-ai-idle .luno-idle-eyes,
+  .luno-ai-thinking .luno-thinking-body,
+  .luno-ai-thinking .luno-thinking-sparkle,
+  .luno-play .play-body,
+  .luno-play .play-eyes,
+  .luno-play .play-spark {
+    animation: none;
+  }
 }
 
 /* Smooth menu item transitions across Radix dropdown, context, select, and command menus */

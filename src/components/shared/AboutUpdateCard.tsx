@@ -1,5 +1,5 @@
 import React from "react";
-import { Download, Loader2, RefreshCw } from "lucide-react";
+import { Download, Loader2, RefreshCw } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
@@ -39,13 +39,13 @@ export function AboutUpdateCard({
     <div className="space-y-5">
       <div
         data-setting-id="about-luno-note"
-        className={`rounded-2xl border bg-card p-4 sm:p-5 flex flex-col gap-3.5 shadow-sm transition-all duration-300 ${
+        className={`rounded-2xl border bg-card p-4 @sm:p-5 flex flex-col gap-3.5 shadow-sm transition-all duration-300 ${
           isHighlighted
             ? "border-primary/70 ring-2 ring-primary/60 bg-primary/[0.04]"
             : "border-border/60"
         }`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+        <div className="flex flex-col @sm:flex-row @sm:items-center justify-between gap-4 @sm:gap-6">
           <div className="space-y-1.5 max-w-xl">
             <div>
               <h3 className="text-sm font-bold text-foreground">Luno Note</h3>
@@ -93,7 +93,7 @@ export function AboutUpdateCard({
           </div>
 
           {/* Vertically Centered Check for Updates in Middle of Card */}
-          <div className="flex items-center gap-2 shrink-0 sm:self-center">
+          <div className="flex items-center gap-2 shrink-0 @sm:self-center">
             {appUpdate.isAvailable && (
               <button
                 type="button"

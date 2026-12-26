@@ -19,7 +19,7 @@ import {
   VolumeX,
   Minus,
   Maximize2
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Switch } from "@/components/ui/switch";
 import {

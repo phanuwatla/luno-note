@@ -206,4 +206,31 @@ describe("lunoLogoPalette", () => {
     expect(pinkStops).toContain(pinkExpected.mint[0]);
     expect(pinkStops).toContain(pinkExpected.sparkle[1]);
   });
+
+  it("renders idle and thinking SVG animation classes and groups on LunoAiLogoIcon", () => {
+    const { container, rerender } = render(
+      React.createElement(LunoAiLogoIcon, { animation: "idle", theme: "lime" })
+    );
+    const idleSvg = container.querySelector("svg");
+    expect(idleSvg?.classList.contains("luno-ai-idle")).toBe(true);
+    expect(idleSvg?.getAttribute("data-luno-ai-logo-animation")).toBe("idle");
+    expect(container.querySelector("g.luno-idle-body")).not.toBeNull();
+    expect(container.querySelector("path.luno-idle-eyes")).not.toBeNull();
+    expect(container.querySelector("g.luno-idle-sparkle")).not.toBeNull();
+
+    rerender(React.createElement(LunoAiLogoIcon, { animation: "thinking", theme: "lime" }));
+    const thinkingSvg = container.querySelector("svg");
+    expect(thinkingSvg?.classList.contains("luno-ai-thinking")).toBe(true);
+    expect(thinkingSvg?.getAttribute("data-luno-ai-logo-animation")).toBe("thinking");
+    expect(container.querySelector("g.luno-thinking-body")).not.toBeNull();
+    expect(container.querySelector("g.luno-thinking-sparkle")).not.toBeNull();
+
+    rerender(React.createElement(LunoAiLogoIcon, { animation: "idle-play", theme: "lime" }));
+    const playSvg = container.querySelector("svg");
+    expect(playSvg?.classList.contains("luno-play")).toBe(true);
+    expect(playSvg?.getAttribute("data-luno-ai-logo-animation")).toBe("idle-play");
+    expect(container.querySelector("g.play-body")).not.toBeNull();
+    expect(container.querySelector("g.play-eyes")).not.toBeNull();
+    expect(container.querySelector("g.play-spark")).not.toBeNull();
+  });
 });

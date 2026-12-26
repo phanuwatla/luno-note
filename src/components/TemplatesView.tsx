@@ -18,7 +18,7 @@ import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
-import { Check, Copy, Plus, Code, Eye, Monitor, Smartphone, Tablet, RotateCcw, X, ArrowLeft, ChevronRight } from "lucide-react";
+import { Check, Copy, Plus, Code, Eye, Monitor, Smartphone, Tablet, RotateCcw, X, ArrowLeft, ChevronRight } from "@/components/shared/AppIcon";
 import { marked } from "marked";
 import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import { renderMarkdownToEditorHtml, EDITOR_CLASSES } from "@/components/Editor";
@@ -499,7 +499,7 @@ export default function TemplatesView({
           isCurrentPreview
             ? "border-primary bg-primary/10"
             : "border-border/70 hover:border-primary/60 hover:bg-muted/50"
-        } ${compact ? "w-48 sm:w-56 shrink-0" : ""} ${extraClassName}`}
+        } ${compact ? "w-48 @sm:w-56 shrink-0" : ""} ${extraClassName}`}
       >
         <div className="flex items-center justify-between w-full">
           {renderCustomIcon(
@@ -527,7 +527,7 @@ export default function TemplatesView({
       <div
         ref={mainScrollRef}
         data-templates-view="true"
-        className="flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col"
+        className="@container flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col"
       >
         {previewItem ? (
           // ==================== IN-TAB TEMPLATE PREVIEW VIEW ====================
@@ -583,7 +583,7 @@ export default function TemplatesView({
               </div>
 
               {/* Right: Action and view buttons (100% matched with Editor controls) */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-[11.5px] pl-1">
+              <div className="flex items-center gap-1.5 @sm:gap-2 shrink-0 text-[11.5px] pl-1">
                 {/* View Mode Toggle: Live / Formatted vs Source Code (Matching Editor Breadcrumb) */}
                 <div className="flex items-center rounded-lg bg-muted/70 p-0.5 text-[11px] font-medium border border-border/50 select-none">
                   <Tooltip>
@@ -601,7 +601,7 @@ export default function TemplatesView({
                           const EyeIcon = getToolbarIcon("eye", pack);
                           return <EyeIcon className="h-3 w-3" />;
                         })()}
-                        <span className="hidden sm:inline">
+                        <span className="hidden @sm:inline">
                           {previewItem.format === "html"
                             ? t("templates.liveWebsite")
                             : previewItem.format === "canvas"
@@ -638,7 +638,7 @@ export default function TemplatesView({
                           const CodeIcon = getToolbarIcon("code", pack);
                           return <CodeIcon className="h-3 w-3" />;
                         })()}
-                        <span className="hidden sm:inline">{t("templates.sourceCode")}</span>
+                        <span className="hidden @sm:inline">{t("templates.sourceCode")}</span>
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" sideOffset={4}>
@@ -783,7 +783,7 @@ export default function TemplatesView({
               {/* Template Info Section: Title, Format badge, Category badge & Description */}
               <div className="space-y-1.5 shrink-0 pb-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">
+                  <h1 className="text-lg @sm:text-xl font-bold text-foreground truncate">
                     {isTh ? previewItem.titleTh : previewItem.titleEn}
                   </h1>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border border-border/40 bg-sidebar-accent/60 text-muted-foreground uppercase shrink-0">
@@ -793,13 +793,13 @@ export default function TemplatesView({
                     {previewItem.category}
                   </span>
                 </div>
-                <p className="text-xs sm:text-[13px] text-muted-foreground leading-relaxed">
+                <p className="text-xs @sm:text-[13px] text-muted-foreground leading-relaxed">
                   {isTh ? previewItem.descTh : previewItem.descEn}
                 </p>
               </div>
 
             {/* Main Preview Container */}
-            <div data-templates-preview="true" className="h-[480px] lg:h-[560px] rounded-xl border border-border/60 bg-background overflow-hidden flex flex-col relative shadow-sm shrink-0">
+            <div data-templates-preview="true" className="h-[480px] @lg:h-[560px] rounded-xl border border-border/60 bg-background overflow-hidden flex flex-col relative shadow-sm shrink-0">
               {previewTab === "rendered" ? (
                 previewItem.format === "html" ? (
                   // Live HTML Webpage Preview with Simulated Browser Bar & Device Viewport
@@ -919,7 +919,7 @@ export default function TemplatesView({
                 </div>
 
                 {/* Grid matching main catalog layout, max 12 items (at most 2 rows on desktop) */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                   {relatedTemplates.map((item) => renderTemplateCard(item))}
                 </div>
               </div>
@@ -930,9 +930,9 @@ export default function TemplatesView({
           // ==================== CATALOG VIEW (ALL TEMPLATES) ====================
           <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-5 luno-section-enter">
             {/* 1. Header Section (Matching HomeView Style) */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+            <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-3 shrink-0 pb-1">
               <div className="space-y-0.5">
-                <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+                <h1 className="text-xl @md:text-2xl font-bold tracking-tight text-foreground">
                   {t("templates.allTemplates")}
                 </h1>
                 <p className="text-xs text-muted-foreground">
@@ -941,7 +941,7 @@ export default function TemplatesView({
               </div>
 
               {/* Functional Search Input Box */}
-              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full @md:w-64 transition-all shadow-none group">
                 {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
@@ -1027,7 +1027,7 @@ export default function TemplatesView({
                         {mdGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                       {mdGroup.map((item) => renderTemplateCard(item))}
                     </div>
                   </div>
@@ -1042,7 +1042,7 @@ export default function TemplatesView({
                         {htmlGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                       {htmlGroup.map((item) => renderTemplateCard(item))}
                     </div>
                   </div>
@@ -1057,7 +1057,7 @@ export default function TemplatesView({
                         {txtGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                       {txtGroup.map((item) => renderTemplateCard(item))}
                     </div>
                   </div>
@@ -1072,7 +1072,7 @@ export default function TemplatesView({
                         {canvasGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                       {canvasGroup.map((item) => renderTemplateCard(item))}
                     </div>
                   </div>
@@ -1089,7 +1089,7 @@ export default function TemplatesView({
                       </span>
                     </h2>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
                     {allFiltered.map((item) => renderTemplateCard(item))}
                   </div>
                 </div>

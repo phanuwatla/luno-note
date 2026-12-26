@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Lock, Unlock, Key, Eye, EyeOff, ShieldCheck, AlertCircle } from "lucide-react";
+import { Lock, Unlock, Key, Eye, EyeOff, ShieldCheck, AlertCircle } from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { Note } from "@/hooks/useNotes";

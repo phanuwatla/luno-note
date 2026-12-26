@@ -1,5 +1,5 @@
 import React, { useId } from "react";
-import { Cpu, Sparkles } from "lucide-react";
+import { Cpu, Sparkles } from "@/components/shared/AppIcon";
 import { cn } from "@/lib/utils";
 import type { AiProviderId } from "@/lib/aiProvider";
 
@@ -27,6 +27,7 @@ export type AiModelFamily =
   | "snowflake"
   | "perplexity"
   | "huggingface"
+  | "pollinations"
   | "generic";
 
 export interface AiModelIconProps {
@@ -59,10 +60,11 @@ export function resolveAiModelFamily(
   if (normalized === "auto") return "auto";
   if (normalized === "ollama") return "ollama";
   if (normalized === "gemini") return "gemini";
+  if (normalized === "pollinations" || normalized.startsWith("pollinations/")) return "pollinations";
 
-  // Google families (check Gemma & Imagen before generic Gemini)
+  // Google families (check Gemma & Imagen/Veo before generic Gemini)
   if (normalized.includes("gemma")) return "gemma";
-  if (normalized.includes("imagen")) return "imagen";
+  if (normalized.includes("imagen") || /(?:^|[^a-z])veo(?:[^a-z]|$)/.test(normalized)) return "imagen";
   if (normalized.includes("gemini")) return "gemini";
 
   // Popular open-weight and frontier model families
@@ -547,6 +549,25 @@ export function AiModelIcon({
           />
         </svg>
       );
+
+    case "pollinations": {
+      const g = `ai_poll_${uid}`;
+      return (
+        <svg {...svgBaseProps}>
+          <defs>
+            <linearGradient id={g} x1="0%" x2="100%" y1="0%" y2="100%">
+              <stop offset="0%" stopColor="#84CC16" />
+              <stop offset="100%" stopColor="#10B981" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M12 2.5c1.9 0 3.2 1.8 2.8 3.8-.2 1.1-.8 2.2-1.6 3.1 1.1-.4 2.3-.6 3.4-.3 1.9.5 3.1 2.4 2.4 4.2-.6 1.7-2.4 2.5-4.2 2-.8-.2-1.6-.6-2.3-1.2.4 1.1.6 2.3.3 3.4-.5 1.9-2.4 3.1-4.2 2.4-1.7-.6-2.5-2.4-2-4.2.2-.8.6-1.6 1.2-2.3-1.1.4-2.3.6-3.4.3-1.9-.5-3.1-2.4-2.4-4.2.6-1.7 2.4-2.5 4.2-2 .8.2 1.6.6 2.3 1.2-.4-1.1-.6-2.3-.3-3.4C8.6 3.5 10.2 2.5 12 2.5z"
+            fill={`url(#${g})`}
+          />
+          <circle cx="12" cy="12" r="2.75" fill="#FDE047" />
+        </svg>
+      );
+    }
 
     case "generic":
     default:

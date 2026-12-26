@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { ChevronRight, ChevronDown, Home, Folder, FolderOpen, FileText, FileImage, FileCode, File, FolderArchive, CheckCircle2, Share2, Bell, History, MoreHorizontal, MoreVertical, Cloud, Globe, Star } from "lucide-react";
+import { ChevronRight, ChevronDown, Home, Folder, FolderOpen, FileText, FileImage, FileCode, File, FolderArchive, CheckCircle2, Share2, Bell, History, MoreHorizontal, MoreVertical, Cloud, Globe, Star } from "@/components/shared/AppIcon";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettings } from "@/hooks/useAppSettings";
@@ -48,7 +48,7 @@ function NoteIcon({ note, active = false }: { note: Note; active?: boolean }) {
 
 function getFileIcon(fileName?: string, fileType?: Note["fileType"], active = false, pack: IconPack = "lucide") {
   const cls = `h-3.5 w-3.5 shrink-0 ${active ? "text-primary" : "text-muted-foreground"}`;
-  if (fileType === "web-viewer") return <Globe className={cls} />;
+  if (fileType === "web-viewer") return <Globe className={cls} iconPack={pack} />;
   if (fileType === "whats-new") {
     return <LunoLogoIcon aria-label="Luno" className="h-3.5 w-3.5 select-none shrink-0" />;
   }
@@ -307,7 +307,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
   return (
     <div
       data-breadcrumb="true"
-      className="flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40"
+      className="@container flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40"
     >
       <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden py-0.5">
         {isSplitPane ? (
@@ -319,14 +319,14 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
         ) : (
           <>
             {/* Mobile / Small Screen: Show only file name */}
-            <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none sm:hidden flex items-center gap-1.5">
+            <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none @sm:hidden flex items-center gap-1.5">
               <NoteIcon note={note} active={false} />
               <span className="truncate">{fileName}</span>
               <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
             </span>
 
             {/* Desktop / Large Screen: Show full breadcrumb path */}
-            <div className="hidden sm:flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+            <div className="hidden @sm:flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
               <DropdownMenu>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -409,7 +409,7 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs pl-1">
+      <div className="flex items-center gap-1.5 @sm:gap-2 shrink-0 text-xs pl-1">
         <div id={`breadcrumb-save-status-${paneId}`} className="flex items-center gap-1.5 shrink-0" />
         <div id={`breadcrumb-editor-actions-${paneId}`} className="flex items-center gap-1.5 shrink-0" />
         {onOpenRightPanel && (

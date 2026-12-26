@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 import {
   saveVersionSnapshot,
   getNoteVersionHistory,
+  toggleVersionSnapshotPin,
   deleteVersionSnapshot,
   clearNoteHistory,
   getVersionSnapshot,
@@ -507,6 +508,41 @@ describe("versionHistoryStorage", () => {
       }
 
       delete (window as any).electronAPI;
+    });
+
+    it("toggles pin state on snapshots without changing timestamp and protects pinned snapshots when trimming past max limit", () => {
+      const note: Note = {
+        id: "note-pin-test",
+        fileName: "pinned-doc.md",
+        title: "Pinned Doc",
+        content: "Version 0",
+        createdAt: Date.now() - 10_000,
+        updatedAt: Date.now(),
+      };
+
+      const first = saveVersionSnapshot(note, "manual", "Important milestone", true);
+      expect(first).not.toBeNull();
+      const originalTimestamp = first!.timestamp;
+
+      const pinned = toggleVersionSnapshotPin(note, first!.id);
+      expect(pinned?.isPinned).toBe(true);
+      expect(typeof pinned?.pinnedAt).toBe("number");
+      expect(pinned?.timestamp).toBe(originalTimestamp);
+
+      // Add 55 more snapshots to exceed MAX_VERSIONS_PER_NOTE (50)
+      for (let i = 1; i <= 55; i++) {
+        saveVersionSnapshot({ ...note, content: `Version ${i}` }, "manual", `Save ${i}`, true);
+      }
+
+      const historyAfterOverflow = getNoteVersionHistory(note);
+      expect(historyAfterOverflow.length).toBe(50);
+      expect(historyAfterOverflow.some((s) => s.id === first!.id && s.isPinned)).toBe(true);
+
+      // Unpin clears isPinned and pinnedAt cleanly
+      const unpinned = toggleVersionSnapshotPin(note, first!.id);
+      expect(unpinned?.isPinned).toBeUndefined();
+      expect(unpinned?.pinnedAt).toBeUndefined();
+      expect(unpinned?.timestamp).toBe(originalTimestamp);
     });
   });
 });

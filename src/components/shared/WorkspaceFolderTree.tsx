@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, FileText, Plus, Search, X } from "lucide-react";
+import { Check, ChevronRight, FileText, Plus, Search, X } from "@/components/shared/AppIcon";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { NoteFormatIndicator } from "@/components/shared/NoteFormatIndicator";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
@@ -9,6 +9,7 @@ import type { Note } from "@/hooks/useNotes";
 import { formatDisplayFileName } from "@/lib/fileIconUtils";
 import { getToolbarIcon, renderCustomIcon } from "@/lib/iconPacks";
 import { isVirtualTab } from "@/lib/systemTabs";
+import { isWorkspaceVisibleNote } from "@/lib/workspaceVisibility";
 
 const OPEN_FOLDERS_STORAGE_PREFIX = "luno_open_folders_";
 const LAST_WORKSPACE_STORAGE_KEY = "luno_last_workspace_name";
@@ -277,6 +278,7 @@ export function WorkspaceFolderTree({
     () =>
       notes.filter((n) => {
         if (n.id === "luno-ai" || n.id === "settings" || isVirtualTab(n)) return false;
+        if (!isWorkspaceVisibleNote(n)) return false;
         if (excludedIdSet?.has(n.id)) return false;
         return Boolean(n.fileName || n.title);
       }),
@@ -313,7 +315,7 @@ export function WorkspaceFolderTree({
     }
 
     return (
-      <div className="space-y-0.5">
+      <div className="space-y-0.5 luno-section-enter">
         {filteredNotes.map((note) => {
           const fileName = note.fileName || note.title || "Untitled.md";
           const displayFileName = formatDisplayFileName(fileName, settings?.showFileExtensions === true);
@@ -354,7 +356,7 @@ export function WorkspaceFolderTree({
                 )
               )}
               {actionType === "select" && isSelected && (
-                <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                <Check className="h-3.5 w-3.5 text-primary shrink-0 luno-check-pop" />
               )}
             </button>
           );
@@ -400,7 +402,7 @@ export function WorkspaceFolderTree({
           )
         )}
         {actionType === "select" && isSelected && (
-          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+          <Check className="h-3.5 w-3.5 text-primary shrink-0 luno-check-pop" />
         )}
       </button>
     );
@@ -435,7 +437,7 @@ export function WorkspaceFolderTree({
         </button>
 
         {isOpen && (
-          <div className="relative space-y-0.5">
+          <div className="relative space-y-0.5 luno-tree-reveal">
             {settings?.showGuideLines && (
               <div
                 className="absolute top-0 bottom-0 border-l border-border/50 dark:border-border/40 pointer-events-none z-10"

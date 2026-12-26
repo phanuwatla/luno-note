@@ -28,6 +28,8 @@ describe("resolveAiModelFamily", () => {
     expect(resolveAiModelFamily("Gemma 3 4B")).toBe("gemma");
     expect(resolveAiModelFamily("imagen-4.0-generate-001")).toBe("imagen");
     expect(resolveAiModelFamily("Imagen 3.0")).toBe("imagen");
+    expect(resolveAiModelFamily("veo-3.0-fast-generate-001")).toBe("imagen");
+    expect(resolveAiModelFamily("veo-2.0-generate-001")).toBe("imagen");
   });
 
   it("resolves all recommended Ollama models to their specific brand families", () => {
@@ -87,6 +89,9 @@ describe("resolveAiModelFamily", () => {
       ["smollm2:1.7b", "huggingface"],
       ["starcoder2:3b", "huggingface"],
       ["hf.co/customorg/my-model", "huggingface"],
+      ["pollinations/tongyi-mai/z-image-turbo", "pollinations"],
+      ["pollinations/sana", "pollinations"],
+      ["pollinations/alibaba/wan-2.2-fast", "pollinations"],
     ];
 
     for (const [modelId, expected] of cases) {

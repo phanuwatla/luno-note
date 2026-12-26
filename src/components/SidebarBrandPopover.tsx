@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/components/shared/AppIcon";
 import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAppSettings } from "@/hooks/useAppSettings";
@@ -13,7 +13,10 @@ export interface SidebarBrandPopoverProps {
 }
 
 const POPOVER_ACTION_CLASS =
-  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-foreground text-left outline-none transition-colors cursor-pointer select-none hover:bg-primary/[0.08] hover:text-primary focus-visible:bg-primary/15 focus-visible:text-primary [&>svg:not(.text-primary)]:text-muted-foreground hover:[&>svg]:text-primary focus-visible:[&>svg]:text-primary disabled:pointer-events-none disabled:opacity-50";
+  "group flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-foreground text-left outline-none transition-colors cursor-pointer select-none hover:bg-primary/[0.08] hover:text-primary focus-visible:bg-primary/15 focus-visible:text-primary disabled:pointer-events-none disabled:opacity-50";
+
+const POPOVER_ACTION_ICON_CLASS =
+  "h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary group-focus-visible:text-primary";
 
 export function SidebarBrandPopover({ onOpenWhatsNew }: SidebarBrandPopoverProps) {
   const { t } = useTranslation();
@@ -147,7 +150,7 @@ export function SidebarBrandPopover({ onOpenWhatsNew }: SidebarBrandPopoverProps
               {appUpdate.isChecking ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
               ) : (
-                <RefreshIcon className="h-4 w-4 shrink-0" />
+                <RefreshIcon className={POPOVER_ACTION_ICON_CLASS} />
               )}
               <span className="truncate">
                 {appUpdate.isChecking
@@ -162,7 +165,7 @@ export function SidebarBrandPopover({ onOpenWhatsNew }: SidebarBrandPopoverProps
             onClick={handleOpenWhatsNew}
             className={POPOVER_ACTION_CLASS}
           >
-            <SparklesIcon className="h-4 w-4 shrink-0" />
+            <SparklesIcon className={POPOVER_ACTION_ICON_CLASS} />
             <span className="truncate">{t("sidebar.whatsNew")}</span>
           </button>
         </div>

@@ -1,11 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { StickerPicker } from "./StickerPicker";
+import {
+  computeStickerDragPreviewDimensions,
+  StickerPicker,
+} from "./StickerPicker";
 import { StickerSidePanel } from "./StickerSidePanel";
 import { AppSettingsProvider } from "@/hooks/useAppSettings";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { RECENT_STICKERS_STORAGE_KEY } from "@/lib/stickerCatalog";
+import {
+  LUNO_STICKER_DRAG_MIME,
+  parseStickerDragPayload,
+  RECENT_STICKERS_STORAGE_KEY,
+} from "@/lib/stickerCatalog";
 import * as stickerStore from "@/lib/stickerStore";
 import { DEFAULT_TOOLBAR_ORDER } from "@/hooks/useAppSettings";
 import { CanvasToolbar } from "@/components/canvas/CanvasToolbar";
@@ -89,6 +96,124 @@ describe("StickerPicker", () => {
     const tabs = screen.getAllByRole("tab");
     fireEvent.click(tabs[0]);
     expect(screen.getByRole("button", { name: "Fire" })).toBeInTheDocument();
+  });
+
+  it("supports dragging stickers from the panel with LUNO_STICKER_DRAG_MIME and zero text/plain leakage", () => {
+    renderStickerPicker();
+
+    const fireBtn = screen.getByRole("button", { name: "Fire" });
+    expect(fireBtn).toHaveAttribute("draggable", "true");
+
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: "",
+      setData: vi.fn((type: string, value: string) => {
+        store.set(type, value);
+      }),
+      getData: vi.fn((type: string) => store.get(type) || ""),
+      setDragImage: vi.fn(),
+    };
+
+    fireEvent.dragStart(fireBtn, { dataTransfer });
+
+    expect(dataTransfer.effectAllowed).toBe("copy");
+    expect(store.has("text/plain")).toBe(false);
+    expect(store.has(LUNO_STICKER_DRAG_MIME)).toBe(true);
+    expect(parseStickerDragPayload(store.get(LUNO_STICKER_DRAG_MIME))).toMatchObject({
+      id: "fluent-3d:1f525",
+      label: "Fire",
+      packId: "fluent-3d",
+    });
+
+    // Editor and Canvas both wire drop targets for dragged stickers
+    const editorSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/Editor.tsx"),
+      "utf8"
+    );
+    expect(editorSource).toContain("hasStickerDragPayload(e.dataTransfer)");
+    expect(editorSource).toContain("parseStickerDragPayload");
+    expect(editorSource).toContain("handleInsertStickerInEditor(payload, { left: e.clientX, top: e.clientY })");
+
+    const canvasSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/canvas/CanvasEditorView.tsx"),
+      "utf8"
+    );
+    expect(canvasSource).toContain("hasStickerDragPayload(e.dataTransfer)");
+    expect(canvasSource).toContain("void handleInsertSticker(payload, worldPt)");
+  });
+
+  it("renders the drag preview at the exact placed sticker size for both Editor and Canvas", async () => {
+    expect(computeStickerDragPreviewDimensions(512, 512, 90, "width")).toEqual({
+      width: 90,
+      height: 90,
+    });
+    expect(computeStickerDragPreviewDimensions(200, 100, 90, "width")).toEqual({
+      width: 90,
+      height: 45,
+    });
+    expect(computeStickerDragPreviewDimensions(200, 100, 120, "contain")).toEqual({
+      width: 120,
+      height: 60,
+    });
+    expect(computeStickerDragPreviewDimensions(100, 200, 120, "contain")).toEqual({
+      width: 60,
+      height: 120,
+    });
+
+    const { rerender } = render(
+      <AppSettingsProvider>
+        <TooltipProvider>
+          <StickerPicker onSelect={vi.fn()} dragPreviewSize={90} dragPreviewFit="width" />
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+
+    const fireBtn = screen.getByRole("button", { name: "Fire" });
+    await waitFor(() => {
+      expect(fireBtn.querySelector("img")).not.toBeNull();
+    });
+    const img = fireBtn.querySelector("img") as HTMLImageElement;
+    Object.defineProperty(img, "complete", { value: true, configurable: true });
+    Object.defineProperty(img, "naturalWidth", { value: 256, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 256, configurable: true });
+
+    const editorSetDragImage = vi.fn();
+    fireEvent.dragStart(fireBtn, {
+      dataTransfer: {
+        effectAllowed: "",
+        setData: vi.fn(),
+        setDragImage: editorSetDragImage,
+      },
+    });
+    expect(editorSetDragImage).toHaveBeenCalledTimes(1);
+    const [editorGhost, editorHotX, editorHotY] = editorSetDragImage.mock.calls[0];
+    expect((editorGhost as HTMLElement).style.width).toBe("90px");
+    expect((editorGhost as HTMLElement).style.height).toBe("90px");
+    expect(editorHotX).toBe(45);
+    expect(editorHotY).toBe(45);
+
+    // Canvas mode at 100% zoom (120px inner sticker size inside 128px node)
+    rerender(
+      <AppSettingsProvider>
+        <TooltipProvider>
+          <StickerPicker onSelect={vi.fn()} dragPreviewSize={120} dragPreviewFit="contain" />
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+    const canvasSetDragImage = vi.fn();
+    fireEvent.dragStart(fireBtn, {
+      dataTransfer: {
+        effectAllowed: "",
+        setData: vi.fn(),
+        setDragImage: canvasSetDragImage,
+      },
+    });
+    expect(canvasSetDragImage).toHaveBeenCalledTimes(1);
+    const [canvasGhost, canvasHotX, canvasHotY] = canvasSetDragImage.mock.calls[0];
+    expect((canvasGhost as HTMLElement).style.width).toBe("120px");
+    expect((canvasGhost as HTMLElement).style.height).toBe("120px");
+    expect(canvasHotX).toBe(60);
+    expect(canvasHotY).toBe(60);
   });
 
   it("filters stickers by English and Thai keywords and renders empty state when unmatched", async () => {

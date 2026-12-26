@@ -516,6 +516,116 @@ describe("Markdown table roundtrip persistence (regression guards)", () => {
     const preprocessed = preprocessMarkdownForEditor(stray);
     expect(preprocessed).toContain("<p></p>");
   });
+
+  it("preserves 0, 1, and 2 blank lines between headings (H1-H6) and GFM tables across save & reload cycles", () => {
+    for (const hashes of ["#", "##", "###", "####", "#####", "######"]) {
+      const md0 = [
+        `${hashes} Section`,
+        "| Col A | Col B |",
+        "| --- | --- |",
+        "| 1 | 2 |",
+      ].join("\n");
+
+      let current = md0;
+      for (let i = 0; i < 4; i++) {
+        const html = renderMarkdownToEditorHtml(current);
+        const editor = createTableTestEditor(html);
+        expect(getDocBlocks(editor).map((b) => b.type)).toEqual(["heading", "table"]);
+        current = normalizeSerializedMarkdown(td.turndown(editor.getHTML()));
+        editor.destroy();
+        expect(current).toBe(md0);
+      }
+    }
+
+    // Intentional 1 blank line stays 1 blank line
+    const md1 = ["## Section", "", "| Col A | Col B |", "| --- | --- |", "| 1 | 2 |"].join("\n");
+    let cur1 = md1;
+    for (let i = 0; i < 4; i++) {
+      const html = renderMarkdownToEditorHtml(cur1);
+      const editor = createTableTestEditor(html);
+      expect(getDocBlocks(editor).map((b) => b.type)).toEqual(["heading", "paragraph", "table"]);
+      cur1 = normalizeSerializedMarkdown(td.turndown(editor.getHTML()));
+      editor.destroy();
+      expect(cur1).toBe(md1);
+    }
+
+    // Intentional 2 blank lines stay 2 blank lines
+    const md2 = ["## Section", "", "", "| Col A | Col B |", "| --- | --- |", "| 1 | 2 |"].join("\n");
+    let cur2 = md2;
+    for (let i = 0; i < 4; i++) {
+      const html = renderMarkdownToEditorHtml(cur2);
+      const editor = createTableTestEditor(html);
+      expect(getDocBlocks(editor).map((b) => b.type)).toEqual(["heading", "paragraph", "paragraph", "table"]);
+      cur2 = normalizeSerializedMarkdown(td.turndown(editor.getHTML()));
+      editor.destroy();
+      expect(cur2).toBe(md2);
+    }
+  });
+
+  it("keeps deleted blank line between heading and table gone after saving and reopening", () => {
+    const initialWithGap = ["## Schedule", "", "| Time | Task |", "| --- | --- |", "| 09:00 | Focus |"].join("\n");
+    const editor = createTableTestEditor(renderMarkdownToEditorHtml(initialWithGap));
+    expect(getDocBlocks(editor).map((b) => b.type)).toEqual(["heading", "paragraph", "table"]);
+
+    // Delete the empty paragraph between heading and table
+    const headingSize = editor.state.doc.child(0).nodeSize;
+    const emptyParaSize = editor.state.doc.child(1).nodeSize;
+    editor.view.dispatch(editor.state.tr.delete(headingSize, headingSize + emptyParaSize));
+    expect(getDocBlocks(editor).slice(0, 2).map((b) => b.type)).toEqual(["heading", "table"]);
+
+    const saved = normalizeSerializedMarkdown(td.turndown(editor.getHTML()));
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe(["## Schedule", "| Time | Task |", "| --- | --- |", "| 09:00 | Focus |"].join("\n"));
+
+    // Reopen file and verify no blank line is re-inserted between heading and table
+    const reopened = createTableTestEditor(renderMarkdownToEditorHtml(saved));
+    expect(getDocBlocks(reopened).slice(0, 2).map((b) => b.type)).toEqual(["heading", "table"]);
+    reopened.destroy();
+  });
+
+  it("preserves 0 blank lines under aligned headings, headerless HTML tables, empty tables, and tableWrapper HTML", () => {
+    // 1. Aligned heading directly above GFM table
+    const alignedHtml = '<h2 style="text-align: center;">Centered</h2><table><tbody><tr><th><p>A</p></th></tr><tr><td><p>1</p></td></tr></tbody></table>';
+    let currentHtml = alignedHtml;
+    for (let i = 0; i < 3; i++) {
+      const ed = createTableTestEditor(currentHtml);
+      const blocks = getDocBlocks(ed);
+      expect(blocks.map((b) => b.type)).toEqual(["heading", "table"]);
+      expect(blocks[0].attrs?.textAlign).toBe("center");
+      const saved = normalizeSerializedMarkdown(td.turndown(ed.getHTML()));
+      ed.destroy();
+      currentHtml = renderMarkdownToEditorHtml(saved);
+    }
+
+    // 2. Heading directly above a headerless (HTML-serialized) table
+    const headerlessEditor = createTableTestEditor("<h2>Raw Table</h2><p></p>");
+    headerlessEditor.commands.setTextSelection(headerlessEditor.state.doc.child(0).nodeSize + 1);
+    insertSmartTable(headerlessEditor, { rows: 2, cols: 2, withHeaderRow: false });
+    const headerlessSaved = normalizeSerializedMarkdown(td.turndown(headerlessEditor.getHTML()));
+    headerlessEditor.destroy();
+
+    const headerlessReopened = createTableTestEditor(renderMarkdownToEditorHtml(headerlessSaved));
+    expect(getDocBlocks(headerlessReopened).slice(0, 2).map((b) => b.type)).toEqual(["heading", "table"]);
+    headerlessReopened.destroy();
+
+    // 3. Heading directly above a freshly inserted completely empty 3x3 table
+    const emptyTableEditor = createTableTestEditor("<h2>Empty Grid</h2><p></p>");
+    emptyTableEditor.commands.setTextSelection(emptyTableEditor.state.doc.child(0).nodeSize + 1);
+    insertSmartTable(emptyTableEditor, { rows: 3, cols: 3, withHeaderRow: true });
+    const emptyTableSaved = normalizeSerializedMarkdown(td.turndown(emptyTableEditor.getHTML()));
+    emptyTableEditor.destroy();
+
+    const emptyTableReopened = createTableTestEditor(renderMarkdownToEditorHtml(emptyTableSaved));
+    expect(getDocBlocks(emptyTableReopened).slice(0, 2).map((b) => b.type)).toEqual(["heading", "table"]);
+    emptyTableReopened.destroy();
+
+    // 4. Direct serialization of editor-rendered HTML with .tableWrapper
+    const wrappedHtml = renderMarkdownToEditorHtml("## Wrapped\n| A |\n| --- |\n| 1 |");
+    expect(wrappedHtml).toContain("tableWrapper");
+    const wrappedSaved = normalizeSerializedMarkdown(td.turndown(wrappedHtml));
+    expect(wrappedSaved).toBe("## Wrapped\n| A |\n| --- |\n| 1 |");
+  });
 });
 
 describe("Table individual column resizing", () => {

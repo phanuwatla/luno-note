@@ -42,7 +42,7 @@ import {
   AlignJustify,
   Video,
   Film,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Heading1Icon } from "@/components/icons/Heading1Icon";
 import { Heading2Icon } from "@/components/icons/Heading2Icon";
 import { Heading3Icon } from "@/components/icons/Heading3Icon";

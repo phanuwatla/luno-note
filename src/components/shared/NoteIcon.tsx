@@ -1,5 +1,5 @@
 import React from "react";
-import { Globe } from "lucide-react";
+import { Globe } from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getToolbarIcon, renderCustomIcon, type IconPackId } from "@/lib/iconPacks";
@@ -88,7 +88,7 @@ export function NoteIcon({
   }
 
   if (note.fileType === "web-viewer" || note.id.startsWith("web:")) {
-    return webIcon ? <>{webIcon}</> : <Globe className={cls} />;
+    return webIcon ? <>{webIcon}</> : <Globe className={cls} iconPack={pack} />;
   }
 
   if (!alwaysShow && settings?.showFileIcons === false) {

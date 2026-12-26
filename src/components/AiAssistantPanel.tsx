@@ -10,7 +10,7 @@ import {
   MessageCircle,
   Languages,
   ArrowRight,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import { WandSparklesIcon } from "@/components/icons/WandSparklesIcon";

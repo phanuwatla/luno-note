@@ -10,7 +10,7 @@ import {
 } from "@/lib/lunoAiActions";
 import { runGeminiChatHistory } from "@/lib/geminiApi";
 import { runOllamaChatHistory } from "@/lib/ollamaApi";
-import { buildLunoAiLiveContext } from "@/lib/lunoAiContext";
+import { buildLunoAiLiveContext, searchUnlockedNotesForAi } from "@/lib/lunoAiContext";
 
 function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return { ...DEFAULT_SETTINGS, ...overrides };
@@ -512,5 +512,151 @@ describe("lunoAiActions — 3-Tier Security Gatekeeper & Multi-Provider Integrat
     expect(JSON.stringify(capturedBodies[1])).toContain('"received":false');
     expect(capturedBodies[1].toolConfig).toBeUndefined();
     expect(res.proposedActions).toBeUndefined();
+  });
+
+  it("does not cite arbitrary files on empty-query workspace search and never cites cache files on targeted search", async () => {
+    const notes: Note[] = [
+      {
+        id: "guide-1",
+        title: "Meta Prompt Guide",
+        fileName: "Meta Prompt Guide.md",
+        folderPath: "",
+        content: "# Meta Prompt Guide\nHow to prompt well.",
+        createdAt: 1,
+        updatedAt: 100,
+      },
+      {
+        id: "cache-1",
+        title: "model",
+        fileName: "model.md",
+        folderPath: "Chapter 1/Video/Edited/chapter1_part1/cache/masks/auto",
+        content: "# Meta Prompt Guide cached duplicate",
+        createdAt: 1,
+        updatedAt: 999,
+      },
+    ];
+
+    // 1. Empty-query search (e.g. counting/browsing workspace files) must not populate citedNotes
+    let emptyCall = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        emptyCall += 1;
+        if (emptyCall === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [{ functionCall: { name: "search_workspace_notes", args: { query: "" } } }],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "ใน Workspace มี 1 ไฟล์ครับ" }],
+                },
+              },
+            ],
+          }),
+        };
+      })
+    );
+
+    const liveContext = buildLunoAiLiveContext({ settings: makeSettings(), notes });
+    const countRes = await runGeminiChatHistory(
+      "test-api-key",
+      [],
+      "มีกี่ไฟล์ใน Workspace",
+      undefined,
+      "smart",
+      "th",
+      "gemini-2.5-flash",
+      undefined,
+      {
+        liveContext,
+        actionsEnabled: true,
+        searchUnlockedNotes: (params) =>
+          searchUnlockedNotesForAi(notes, params.query || "", {
+            folder: params.folder,
+            tag: params.tag,
+            favoritesOnly: params.favoritesOnly,
+          }),
+      }
+    );
+    expect(countRes.citedNotes).toBeUndefined();
+
+    // 2. Targeted search cites only real matching notes and never cache files
+    let targetedCall = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        targetedCall += 1;
+        if (targetedCall === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [{ functionCall: { name: "search_workspace_notes", args: { query: "Meta Prompt" } } }],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "พบไฟล์ Meta Prompt Guide.md ครับ" }],
+                },
+              },
+            ],
+          }),
+        };
+      })
+    );
+
+    const searchRes = await runGeminiChatHistory(
+      "test-api-key",
+      [],
+      "หาโน้ต Meta Prompt ให้หน่อย",
+      undefined,
+      "smart",
+      "th",
+      "gemini-2.5-flash",
+      undefined,
+      {
+        liveContext,
+        actionsEnabled: true,
+        searchUnlockedNotes: (params) =>
+          searchUnlockedNotesForAi(notes, params.query || "", {
+            folder: params.folder,
+            tag: params.tag,
+            favoritesOnly: params.favoritesOnly,
+          }),
+      }
+    );
+    expect(searchRes.citedNotes?.map((c) => c.id)).toEqual(["guide-1"]);
   });
 });

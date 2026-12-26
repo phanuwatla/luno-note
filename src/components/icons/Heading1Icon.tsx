@@ -1,19 +1,6 @@
 import React from "react";
-export function Heading1Icon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      {...props}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M4 12h8" />
-      <path d="M4 18V6" />
-      <path d="M12 18V6" />
-      <path d="m17 12 3-2v8" />
-    </svg>
-  );
+import { Heading1, type AppIconProps } from "@/components/shared/AppIcon";
+
+export function Heading1Icon(props: AppIconProps) {
+  return <Heading1 {...props} />;
 }

@@ -10,7 +10,7 @@ import {
   Code,
   Link2,
   Link2Off,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -182,7 +182,7 @@ export default function VersionHistorySplitDiffView({
   };
 
   return (
-      <div className="flex h-full w-full flex-col min-w-0 bg-background text-foreground select-none overflow-hidden">
+      <div className="@container flex h-full w-full flex-col min-w-0 bg-background text-foreground select-none overflow-hidden">
         {/* Comparison Top Bar */}
         <div
           data-version-diff-bar="true"
@@ -214,7 +214,7 @@ export default function VersionHistorySplitDiffView({
           </div>
 
           {/* Action Buttons & View Modes (Matching Breadcrumb / Template Preview Style) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-[11.5px] pl-1">
+          <div className="flex items-center gap-1.5 @sm:gap-2 shrink-0 text-[11.5px] pl-1">
             {/* View Mode Toggle Group */}
             <div className="flex items-center rounded-lg bg-muted/70 p-0.5 text-[11px] font-medium border border-border/50 select-none">
               {/* 1. Side-by-Side Editor Mode */}
@@ -230,7 +230,7 @@ export default function VersionHistorySplitDiffView({
                     }`}
                   >
                     <Columns2 className="h-3 w-3" />
-                    <span className="hidden sm:inline">
+                    <span className="hidden @sm:inline">
                       {t("versionHistoryPanel.splitEditor")}
                     </span>
                   </button>
@@ -253,7 +253,7 @@ export default function VersionHistorySplitDiffView({
                     }`}
                   >
                     <Eye className="h-3 w-3" />
-                    <span className="hidden sm:inline">
+                    <span className="hidden @sm:inline">
                       {t("versionHistoryPanel.preview")}
                     </span>
                   </button>
@@ -276,7 +276,7 @@ export default function VersionHistorySplitDiffView({
                     }`}
                   >
                     <Code className="h-3 w-3" />
-                    <span className="hidden sm:inline">
+                    <span className="hidden @sm:inline">
                       {t("versionHistoryPanel.codeDiff")}
                     </span>
                   </button>
@@ -379,7 +379,7 @@ export default function VersionHistorySplitDiffView({
                   <span className="text-foreground font-bold truncate">
                     {t("versionHistoryPanel.historicalVersion")}
                   </span>
-                  <span className="text-[11px] font-medium text-muted-foreground hidden sm:inline">
+                  <span className="text-[11px] font-medium text-muted-foreground hidden @sm:inline">
                     ({formattedVersionTime})
                   </span>
                 </div>

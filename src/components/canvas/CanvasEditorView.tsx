@@ -30,7 +30,7 @@ import {
   Link2,
   X,
   AlertTriangle,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { FONT_FAMILY_CSS, useAppSettings, useCustomFonts } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -194,7 +194,14 @@ import VideoPlayer from "@/components/editor/VideoPlayer";
 import { resolveFilePreviewMeta } from "@/lib/canvas/canvasMediaResolver";
 import { compressImageFile } from "@/lib/imageCompressor";
 import { getImageFromIndexedDb, saveImageToIndexedDb } from "@/lib/imageStore";
-import { isKnownStickerCdnUrl, type StickerSelectionPayload } from "@/lib/stickerCatalog";
+import {
+  hasStickerDragPayload,
+  isKnownStickerCdnUrl,
+  LUNO_STICKER_DRAG_MIME,
+  parseStickerDragPayload,
+  recordRecentSticker,
+  type StickerSelectionPayload,
+} from "@/lib/stickerCatalog";
 import {
   blobToDataUrl,
   persistCustomStickerToWorkspace,
@@ -242,6 +249,9 @@ export interface CanvasEditorViewHandle {
   exportPng: () => Promise<void>;
   exportSvg: () => void;
   copyJson: () => Promise<void>;
+  insertSticker: (payload: StickerSelectionPayload) => Promise<void>;
+  clearPendingStickerPosition: () => void;
+  syncLayout: () => void;
 }
 
 interface CanvasEditorViewProps {
@@ -260,6 +270,9 @@ interface CanvasEditorViewProps {
   isSharingLoading?: boolean;
   onOpenVersionHistory?: () => void;
   externalRightPanelOpen?: boolean;
+  externalStickerPanelOpen?: boolean;
+  onToggleExternalStickerPanel?: () => void;
+  onRequestOpenExternalStickerPanel?: () => void;
   onWillOpenStickerPanel?: () => void;
   onRelockNote?: (noteId: string) => void;
   onSelectNote?: (noteId: string, split?: boolean) => void;
@@ -323,6 +336,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       isSharingLoading = false,
       onOpenVersionHistory,
       externalRightPanelOpen = false,
+      externalStickerPanelOpen,
+      onToggleExternalStickerPanel,
+      onRequestOpenExternalStickerPanel,
       onWillOpenStickerPanel,
       onRelockNote,
       onSelectNote,
@@ -412,6 +428,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
   const [isViewportInteracting, setIsViewportInteracting] = useState(false);
   const [isPointerInteracting, setIsPointerInteracting] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
   const [transientNodes, setTransientNodes] = useState<CanvasNode[] | null>(null);
   const transientNodesRef = useRef<CanvasNode[] | null>(null);
 
@@ -494,12 +511,22 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const latestDocRef = useRef(doc);
   latestDocRef.current = doc;
 
+  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
+  const isStickerPanelExternallyManaged = Boolean(
+    onToggleExternalStickerPanel || onRequestOpenExternalStickerPanel
+  );
+  const effectiveStickerPanelOpen = isStickerPanelExternallyManaged
+    ? Boolean(externalStickerPanelOpen)
+    : stickerPanelOpen;
+  const isRightDrawerOpen = Boolean(externalRightPanelOpen || effectiveStickerPanelOpen);
+
   const needsFitOnOpenRef = useRef<boolean>(true);
   const hasUserAdjustedViewportRef = useRef<boolean>(false);
   const hasMeasuredContainerRef = useRef<boolean>(false);
   const lastFittedSizeRef = useRef<{ width: number; height: number } | null>(null);
   const prevIsVisibleRef = useRef<boolean>(isVisible);
   const prevSidebarOpenRef = useRef<boolean | undefined>(isSidebarOpen);
+  const prevRightDrawerOpenRef = useRef<boolean>(isRightDrawerOpen);
   const sidebarRefitDeadlineRef = useRef<number>(0);
   const sidebarSettleTimerRef = useRef<number | null>(null);
 
@@ -589,12 +616,17 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     return () => ro.disconnect();
   }, [note.id, isVisible]);
 
-  // Always auto-fit Canvas to screen whenever the sidebar opens or closes (including animated width transition)
+  // Always auto-fit Canvas to screen whenever the left sidebar or any right drawer (Stickers / More / Version History) opens or closes
   useLayoutEffect(() => {
-    if (prevSidebarOpenRef.current === isSidebarOpen) return;
-    const wasDefined = prevSidebarOpenRef.current !== undefined;
+    const sidebarChanged = prevSidebarOpenRef.current !== isSidebarOpen;
+    const wasSidebarDefined = prevSidebarOpenRef.current !== undefined;
     prevSidebarOpenRef.current = isSidebarOpen;
-    if (!wasDefined || isSidebarOpen === undefined) return;
+
+    const rightDrawerChanged = prevRightDrawerOpenRef.current !== isRightDrawerOpen;
+    prevRightDrawerOpenRef.current = isRightDrawerOpen;
+
+    const shouldRefitForSidebar = sidebarChanged && wasSidebarDefined && isSidebarOpen !== undefined;
+    if (!shouldRefitForSidebar && !rightDrawerChanged) return;
 
     needsFitOnOpenRef.current = true;
     hasUserAdjustedViewportRef.current = false;
@@ -625,6 +657,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         lastFittedSizeRef.current = { width: liveW, height: liveH };
         needsFitOnOpenRef.current = false;
       }
+      backgroundDrawRef.current?.();
+      overlayDrawRef.current?.();
     };
 
     syncFitToLiveContainer();
@@ -635,7 +669,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       if (!containerRef.current || hasUserAdjustedViewportRef.current) return;
       syncFitToLiveContainer();
     }, 280);
-  }, [isSidebarOpen, isVisible, fitViewportForSize, commitViewport]);
+  }, [isSidebarOpen, isRightDrawerOpen, isVisible, fitViewportForSize, commitViewport]);
 
   // Fit to screen before paint whenever opening, revealing from hidden tab, or settling layout
   useLayoutEffect(() => {
@@ -808,7 +842,6 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [workspaceImageDialogOpen, setWorkspaceImageDialogOpen] = useState(false);
-  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const stickerInsertStaggerRef = useRef(0);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const assetBlobUrlMapRef = useRef<Map<string, string>>(assetBlobUrlMap || new Map());
@@ -1055,6 +1088,49 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     [addNodeAt, getViewportCenterWorld]
   );
 
+  const syncCanvasLayout = useCallback(() => {
+    const syncOnce = () => {
+      const el = containerRef.current;
+      if (el && el.clientWidth > 100 && el.clientHeight > 100) {
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        hasMeasuredContainerRef.current = true;
+        setContainerSize((prev) =>
+          prev.width === w && prev.height === h ? prev : { width: w, height: h }
+        );
+        if (
+          !hasUserAdjustedViewportRef.current &&
+          (needsFitOnOpenRef.current ||
+            Date.now() <= sidebarRefitDeadlineRef.current ||
+            !lastFittedSizeRef.current ||
+            lastFittedSizeRef.current.width !== w ||
+            lastFittedSizeRef.current.height !== h)
+        ) {
+          commitViewport(fitViewportForSize(latestDocRef.current, w, h));
+          lastFittedSizeRef.current = { width: w, height: h };
+          needsFitOnOpenRef.current = false;
+        }
+      }
+      backgroundDrawRef.current?.();
+      overlayDrawRef.current?.();
+    };
+    syncOnce();
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(syncOnce);
+    }
+  }, [commitViewport, fitViewportForSize]);
+
+  // Re-sync Canvas viewport & background grid cleanly after right drawer transitions settle
+  useEffect(() => {
+    if (!isVisible) return;
+    const rafId = window.requestAnimationFrame(() => syncCanvasLayout());
+    const settleId = window.setTimeout(() => syncCanvasLayout(), 280);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleId);
+    };
+  }, [effectiveStickerPanelOpen, externalRightPanelOpen, isVisible, syncCanvasLayout]);
+
   // Close docked Canvas sticker panel when an external right panel (More / Version History) opens or view becomes read-only
   useEffect(() => {
     if ((externalRightPanelOpen || readOnly) && stickerPanelOpen) {
@@ -1064,6 +1140,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
   }, [externalRightPanelOpen, readOnly, stickerPanelOpen]);
 
   const toggleStickerPanel = useCallback(() => {
+    if (onToggleExternalStickerPanel) {
+      pendingAddWorldPosRef.current = null;
+      stickerInsertStaggerRef.current = 0;
+      onToggleExternalStickerPanel();
+      return;
+    }
     setStickerPanelOpen((prev) => {
       if (prev) {
         pendingAddWorldPosRef.current = null;
@@ -1074,16 +1156,20 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       onWillOpenStickerPanel?.();
       return true;
     });
-  }, [onWillOpenStickerPanel]);
+  }, [onToggleExternalStickerPanel, onWillOpenStickerPanel]);
 
   const openStickerPanelAt = useCallback(
     (worldPos?: CanvasPoint | null) => {
       pendingAddWorldPosRef.current = worldPos ?? null;
       stickerInsertStaggerRef.current = 0;
+      if (onRequestOpenExternalStickerPanel) {
+        onRequestOpenExternalStickerPanel();
+        return;
+      }
       onWillOpenStickerPanel?.();
       setStickerPanelOpen(true);
     },
-    [onWillOpenStickerPanel]
+    [onRequestOpenExternalStickerPanel, onWillOpenStickerPanel]
   );
 
   const handleInsertSticker = useCallback(
@@ -1112,6 +1198,15 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       }
 
       if (!targetFile) return;
+
+      recordRecentSticker({
+        id: payload.id,
+        label: payload.label,
+        packId: payload.packId,
+        url: payload.packId === "custom" ? "" : payload.url,
+        customStickerId: payload.customStickerId,
+        mimeType: payload.mimeType,
+      });
 
       const id = `sticker-${crypto.randomUUID().slice(0, 8)}`;
       addNodeAt({
@@ -1670,6 +1765,12 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       exportPng: () => exportActionsRef.current?.exportPng() ?? Promise.resolve(),
       exportSvg: () => exportActionsRef.current?.exportSvg(),
       copyJson: () => exportActionsRef.current?.copyJson() ?? Promise.resolve(),
+      insertSticker: (payload: StickerSelectionPayload) =>
+        handleInsertSticker(payload, pendingAddWorldPosRef.current),
+      clearPendingStickerPosition: () => {
+        pendingAddWorldPosRef.current = null;
+      },
+      syncLayout: syncCanvasLayout,
     }),
     [
       handleZoomIn,
@@ -1683,6 +1784,8 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       handleToggleMinimap,
       handleUndo,
       handleRedo,
+      handleInsertSticker,
+      syncCanvasLayout,
     ]
   );
 
@@ -2241,6 +2344,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
       if (!current) {
         setIsPointerInteracting(false);
+        setIsPanning(false);
         return;
       }
 
@@ -2254,6 +2358,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         commitViewport(finalVp);
         interactionRef.current = null;
         setIsPointerInteracting(false);
+        setIsPanning(false);
         setMarqueeRect(null);
         setAlignmentGuides([]);
         setDraftEdge(null);
@@ -2402,12 +2507,22 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
       interactionRef.current = null;
       setIsPointerInteracting(false);
+      setIsPanning(false);
       setMarqueeRect(null);
       setAlignmentGuides([]);
       setDraftEdge(null);
     },
     [commitDoc, commitViewport, draftEdge, handleAddTextCard]
   );
+
+  useEffect(() => {
+    if (!isPanning) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = "grabbing";
+    return () => {
+      document.body.style.cursor = prevCursor;
+    };
+  }, [isPanning]);
 
   const finishInteractionRef = useRef(finishPointerInteraction);
   finishInteractionRef.current = finishPointerInteraction;
@@ -2618,7 +2733,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     }
 
     // Middle-click, Space+Drag, or Hand tool -> Pan camera
-    if (e.button === 1 || spacePressed || activeTool === "hand") {
+    if (e.button === 1 || (e.button === 0 && (spacePressed || activeTool === "hand"))) {
       e.preventDefault();
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -2628,6 +2743,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       pendingPanViewportRef.current = null;
       setIsViewportInteracting(true);
       setIsPointerInteracting(true);
+      setIsPanning(true);
       interactionRef.current = {
         kind: "pan",
         startScreen: screenPt,
@@ -3771,6 +3887,16 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     const screenPt = getLocalScreenPoint(e);
     const worldPt = screenToWorld(screenPt, viewportRef.current);
 
+    if (hasStickerDragPayload(e.dataTransfer)) {
+      const payload = parseStickerDragPayload(
+        e.dataTransfer.getData(LUNO_STICKER_DRAG_MIME)
+      );
+      if (payload) {
+        void handleInsertSticker(payload, worldPt);
+        return;
+      }
+    }
+
     const rawIds = e.dataTransfer.getData("application/x-luno-note-ids");
     if (rawIds) {
       try {
@@ -4435,15 +4561,15 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
           <TooltipTrigger asChild>
             <div className={`flex items-center gap-1 cursor-default transition-colors duration-200 ${textClass}`}>
               {icon}
-              {!isIconOnly && <span className="hidden sm:inline">{text}</span>}
+              {!isIconOnly && <span className="hidden @sm:inline">{text}</span>}
             </div>
           </TooltipTrigger>
           <TooltipContent>{text}</TooltipContent>
         </Tooltip>
         {!isIconOnly && (
           <>
-            <span className="hidden md:inline text-muted-foreground/30 font-light">|</span>
-            <span className="hidden md:inline text-muted-foreground/70">{getLastEditedLabel()}</span>
+            <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
+            <span className="hidden @md:inline text-muted-foreground/70">{getLastEditedLabel()}</span>
           </>
         )}
       </div>
@@ -4690,6 +4816,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
 
   // Native SVG cursors for Eraser (PDF Editor parity), Sticky Note, and Group placement
   const eraserCursorStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (isPanning) {
+      return { cursor: "grabbing" };
+    }
     if (spacePressed || readOnly) {
       return hoverCursor ? { cursor: hoverCursor } : undefined;
     }
@@ -4717,9 +4846,11 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
     return {
       cursor: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${half} ${half}, crosshair`,
     };
-  }, [activeTool, spacePressed, readOnly, hoverCursor, eraserWidth, viewport.zoom, isDark]);
+  }, [isPanning, activeTool, spacePressed, readOnly, hoverCursor, eraserWidth, viewport.zoom, isDark]);
 
-  const cursorClass = spacePressed || activeTool === "hand"
+  const cursorClass = isPanning
+    ? "cursor-grabbing"
+    : spacePressed || activeTool === "hand"
     ? "cursor-grab active:cursor-grabbing"
     : activeTool === "pen" ||
       activeTool === "highlighter" ||
@@ -4763,7 +4894,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
             pendingAddWorldPosRef.current = null;
             imageInputRef.current?.click();
           }}
-          isStickerPanelOpen={stickerPanelOpen}
+          isStickerPanelOpen={effectiveStickerPanelOpen}
           onToggleStickerPanel={toggleStickerPanel}
           onOpenLinkDialog={() => openAddLinkDialog(null)}
         canUndo={canUndoCanvas(history)}
@@ -4809,7 +4940,9 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
         onSetSelectionColor={(color) =>
           commitDoc((prev) => ({
             ...prev,
-            nodes: prev.nodes.map((n) => (selectedNodeIds.has(n.id) ? { ...n, color } : n)),
+            nodes: prev.nodes.map((n) =>
+              selectedNodeIds.has(n.id) && !isCanvasStickerNode(n) ? { ...n, color } : n
+            ),
           }))
         }
         onSetNodesShape={(shape) => {
@@ -4887,7 +5020,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       />
 
       {/* Main Interactive Canvas Surface */}
-      <div className="relative flex flex-1 min-h-0 w-full overflow-hidden">
+      <div className="relative flex flex-1 min-h-0 min-w-0 w-full overflow-hidden">
         {parseError && (
           <div
             data-floating-pill="true"
@@ -4935,6 +5068,11 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                   lastPenActivityAtRef.current = performance.now();
                 }
               }}
+              onMouseDown={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                }
+              }}
               onPointerDown={handleBackgroundPointerDown}
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
@@ -4962,14 +5100,19 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
               }}
               onWheel={handleWheel}
               onDragOver={(e) => {
-                if (!readOnly) e.preventDefault();
+                if (!readOnly) {
+                  e.preventDefault();
+                  if (hasStickerDragPayload(e.dataTransfer)) {
+                    e.dataTransfer.dropEffect = "copy";
+                  }
+                }
               }}
               onDrop={handleDropOnCanvas}
               style={{
                 ...eraserCursorStyle,
                 touchAction: editingNodeId || editingEdgeId ? "auto" : "none",
               }}
-              className={`relative flex-1 h-full w-full overflow-hidden outline-none ${
+              className={`relative flex-1 min-w-0 h-full w-full overflow-hidden outline-none ${
                 editingNodeId || editingEdgeId ? "" : "touch-none select-none"
               } ${cursorClass}`}
             >
@@ -4998,7 +5141,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 editingEdgeId={editingEdgeId}
                 draftEdge={draftEdge}
                 isDark={isDark}
-                interactive={activeTool === "select" && !spacePressed && !isViewportInteracting}
+                interactive={activeTool === "select" && !spacePressed && !isViewportInteracting && !isPanning}
                 onSelectEdge={handleSelectEdge}
                 onDoubleClickEdge={handleDoubleClickEdge}
                 onCommitEdgeLabel={handleCommitEdgeLabel}
@@ -5017,6 +5160,7 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
                 <div
                   className={
                     isViewportInteracting ||
+                    isPanning ||
                     spacePressed ||
                     activeTool === "hand" ||
                     activeTool === "pen" ||
@@ -5295,21 +5439,26 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       </div>
       </div>
 
-      {/* Docked Right Slide-In Sticker Panel (Matches Version History / More) */}
-      <AnimatePresence>
-        {stickerPanelOpen && !readOnly && (
-          <StickerSidePanel
-            isOpen={stickerPanelOpen}
-            onClose={() => {
-              setStickerPanelOpen(false);
-              pendingAddWorldPosRef.current = null;
-            }}
-            onSelect={(payload) => {
-              void handleInsertSticker(payload, pendingAddWorldPosRef.current);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {/* Standalone Docked Right Slide-In Sticker Panel fallback (when not hosted by Editor right-panel dock) */}
+      {!isStickerPanelExternallyManaged && (
+        <AnimatePresence onExitComplete={syncCanvasLayout}>
+          {stickerPanelOpen && !readOnly && (
+            <StickerSidePanel
+              key="canvas-sticker-panel"
+              isOpen={stickerPanelOpen}
+              dragPreviewSize={Math.round(Math.max(24, Math.min(360, 120 * viewport.zoom)))}
+              dragPreviewFit="contain"
+              onClose={() => {
+                setStickerPanelOpen(false);
+                pendingAddWorldPosRef.current = null;
+              }}
+              onSelect={(payload) => {
+                void handleInsertSticker(payload, pendingAddWorldPosRef.current);
+              }}
+            />
+          )}
+        </AnimatePresence>
+      )}
 
       {/* Hidden Image Upload Input (Matches Editor) */}
       <input

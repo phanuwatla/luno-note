@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { NoteIcon } from "@/components/shared/NoteIcon";
 import { formatFileSize } from "@/lib/fileIconUtils";

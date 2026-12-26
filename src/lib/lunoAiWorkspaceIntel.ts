@@ -7,7 +7,11 @@ import {
   searchUnlockedNotesForAi,
   tokenizeHybridSearchText,
 } from "@/lib/lunoAiContext";
-import { isSystemTab, isWebViewerTab } from "@/lib/systemTabs";
+import { isVirtualTab } from "@/lib/systemTabs";
+import {
+  isAiEligibleWorkspaceNote,
+  isCacheOrGeneratedWorkspaceFolderPath,
+} from "@/lib/workspaceVisibility";
 import {
   getNoteTemplateContent,
   replaceFirstH1InMarkdown,
@@ -19,7 +23,7 @@ import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
 import { translate } from "@/translation/translate";
 
 function isRealUnlockedTextNote(note: Note): boolean {
-  if (!note || isSystemTab(note) || isWebViewerTab(note)) return false;
+  if (!note || !isAiEligibleWorkspaceNote(note)) return false;
   if (isNoteStrictlyLockedForAi(note)) return false;
   if (note.fileType === "image" || note.fileType === "video" || note.fileType === "audio" || note.fileType === "binary") {
     return false;
@@ -532,7 +536,7 @@ export function promptReferencesActiveDocument(
   prompt: string,
   activeNote?: Note | null
 ): boolean {
-  if (!activeNote || isSystemTab(activeNote) || isWebViewerTab(activeNote)) return false;
+  if (!activeNote || !isAiEligibleWorkspaceNote(activeNote)) return false;
   if (isNoteStrictlyLockedForAi(activeNote)) return false;
   const trimmed = (prompt || "").trim();
   if (!trimmed) return false;
@@ -667,7 +671,7 @@ export function extractActiveDocumentDeepContext(
   prompt?: string,
   options?: { force?: boolean }
 ): ActiveDocumentDeepContext | null {
-  if (!activeNote || isSystemTab(activeNote) || isWebViewerTab(activeNote)) return null;
+  if (!activeNote || !isAiEligibleWorkspaceNote(activeNote)) return null;
   if (isNoteStrictlyLockedForAi(activeNote)) return null;
   if (
     activeNote.fileType === "image" ||
@@ -853,6 +857,22 @@ function isProjectContextFileName(fileName?: string): boolean {
   return lower === ".luno-ai.md" || lower === "luno-ai.md";
 }
 
+function isEligibleProjectContextNote(note: Note): boolean {
+  if (!note || isVirtualTab(note)) return false;
+  if (typeof note.id === "string" && note.id.startsWith("img:")) return false;
+  if (isNoteStrictlyLockedForAi(note)) return false;
+  if (
+    note.fileType === "image" ||
+    note.fileType === "video" ||
+    note.fileType === "audio" ||
+    note.fileType === "binary"
+  ) {
+    return false;
+  }
+  if (isCacheOrGeneratedWorkspaceFolderPath(note.folderPath)) return false;
+  return isProjectContextFileName(note.fileName);
+}
+
 /**
  * Walks upward from `activeNote.folderPath` to the workspace root looking for the nearest
  * unlocked `.luno-ai.md` (or `luno-ai.md`) instruction file. Strictly skips PIN-locked files
@@ -862,9 +882,7 @@ export function extractFolderProjectContext(
   notes: Note[],
   activeNote?: Note | null
 ): FolderProjectContext | null {
-  const candidates = (notes || []).filter(
-    (n) => isRealUnlockedTextNote(n) && isProjectContextFileName(n.fileName)
-  );
+  const candidates = (notes || []).filter(isEligibleProjectContextNote);
   if (candidates.length === 0) return null;
 
   const byFolder = new Map<string, Note>();

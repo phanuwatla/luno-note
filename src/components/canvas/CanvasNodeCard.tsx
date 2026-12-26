@@ -8,7 +8,7 @@ import {
   Pencil,
   Columns2,
   FolderOpen,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import type {
   CanvasFileNode,

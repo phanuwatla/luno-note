@@ -1,5 +1,5 @@
 import React from "react";
-import { Scan } from "lucide-react";
+import { Scan } from "@/components/shared/AppIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";

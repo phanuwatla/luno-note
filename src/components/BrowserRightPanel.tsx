@@ -20,7 +20,7 @@ import {
   RefreshCw,
   FilePlus2,
   Lock,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";

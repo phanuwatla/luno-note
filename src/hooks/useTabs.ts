@@ -330,6 +330,17 @@ export function useTabs(
     }
   }, [syncedSetOpenTabIds, syncedSetActiveTabId]);
 
+  const replaceTabs = useCallback(
+    (nextTabIds: string[], nextActiveTabId: string | null) => {
+      openTabIdsRef.current = nextTabIds;
+      activeTabIdRef.current = nextActiveTabId;
+      setOpenTabIds(nextTabIds);
+      setActiveTabId(nextActiveTabId);
+      saveTabs(nextTabIds, nextActiveTabId, notesRef?.current, rootDirHandleRef?.current);
+    },
+    [notesRef, rootDirHandleRef]
+  );
+
   const reorderTabs = useCallback((fromIndex: number, toIndex: number) => {
     syncedSetOpenTabIds((prev) => {
       if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length || fromIndex === toIndex) {
@@ -523,6 +534,7 @@ export function useTabs(
     closeAllTabs,
     closeTabsToRight,
     removeTabsForDeletedNotes,
+    replaceTabs,
     reorderTabs,
     resetTabs,
     sanitizeTabsForLayout,

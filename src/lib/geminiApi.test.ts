@@ -1250,4 +1250,324 @@ describe("geminiApi quota tracking and model selection", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("caps 404 model discovery to fast Flash models first instead of looping endlessly through Pro and Preview models", async () => {
+    const { runGeminiChatHistory, saveStoredSupportedModels, clearTransientBusyModels } = await import(
+      "@/lib/geminiApi"
+    );
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-old-a-flash", "gemini-old-b-flash"]);
+
+    const calledUrls: string[] = [];
+    let discoveryCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        calledUrls.push(u);
+        if (u.endsWith("/v1beta/models")) {
+          discoveryCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              models: [
+                { name: "models/gemini-3-pro-preview", supportedGenerationMethods: ["generateContent"] },
+                { name: "models/gemini-2.5-pro", supportedGenerationMethods: ["generateContent"] },
+                { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+                { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+                { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
+                { name: "models/gemini-2.0-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              ],
+            }),
+          };
+        }
+        if (u.includes("gemini-old-")) {
+          return {
+            ok: false,
+            status: 404,
+            statusText: "Not Found",
+            json: async () => ({ error: { code: 404, message: "Model not found" } }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Recovered via Flash!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(discoveryCalls).toBe(1);
+      expect(res.result).toBe("Recovered via Flash!");
+      // Must pick healthy Flash model first, NOT slow gemini-3-pro-preview or gemini-2.5-pro
+      expect(res.modelUsed).toBe("gemini-2.5-flash");
+      expect(calledUrls.some((u) => u.includes("gemini-3-pro-preview"))).toBe(false);
+      expect(calledUrls.some((u) => u.includes("gemini-2.5-pro"))).toBe(false);
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("isolates background title generation so it avoids chat model collision and never hijacks Auto model or poisons quota state", async () => {
+    const {
+      runGeminiTitleGeneration,
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+      isModelExhausted,
+      isModelTemporarilyBusy,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
+    const downgradeEvents: unknown[] = [];
+    const onDowngrade = (e: Event) => downgradeEvents.push((e as CustomEvent).detail);
+    window.addEventListener("luno_gemini_model_downgraded", onDowngrade);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        calledUrls.push(u);
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Quick Reply" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      // 1. Title generation on pinned gemini-2.5-flash prefers fast lite sibling to avoid burst collision
+      await runGeminiTitleGeneration("test-key", "Generate title", "en", "gemini-2.5-flash");
+      expect(calledUrls[0]).toContain("gemini-2.5-flash-lite");
+      expect(downgradeEvents).toHaveLength(0);
+
+      // 2. Title generation in Auto mode succeeds on flash-lite, but must NOT hijack Auto chat model
+      calledUrls.length = 0;
+      await runGeminiTitleGeneration("test-key", "Generate title", "en", "auto");
+      expect(calledUrls[0]).toContain("gemini-2.5-flash-lite");
+
+      calledUrls.length = 0;
+      const chatRes = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "auto",
+        undefined,
+        { actionsEnabled: false }
+      );
+      expect(chatRes.modelUsed).toBe("gemini-2.5-flash");
+      expect(calledUrls[0]).toContain("gemini-2.5-flash");
+
+      // 3. Burst 429/503 on background title generation must NOT poison shared quota/busy caches
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({
+          ok: false,
+          status: 429,
+          statusText: "Too Many Requests",
+          json: async () => ({ error: { code: 429, message: "Quota exceeded" } }),
+        }))
+      );
+      await expect(
+        runGeminiTitleGeneration("test-key", "Generate title", "en", "auto")
+      ).rejects.toThrow();
+      expect(isModelExhausted("gemini-2.5-flash-lite")).toBe(false);
+      expect(isModelExhausted("gemini-2.5-flash")).toBe(false);
+      expect(isModelTemporarilyBusy("gemini-2.5-flash-lite")).toBe(false);
+    } finally {
+      window.removeEventListener("luno_gemini_model_downgraded", onDowngrade);
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("steps down to minimal positive thinkingBudget (budget_min) instead of unbounded default thinking when Budget 0 is rejected", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        capturedBodies.push(parsed);
+        if (capturedBodies.length === 1) {
+          return {
+            ok: false,
+            status: 400,
+            statusText: "Bad Request",
+            json: async () => [
+              { error: { code: 400, message: "Budget 0 is invalid. This model only works in thinking mode." } },
+            ],
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Bounded thinking ok!" }] } }],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hi",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-flash-thinking-test",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+      expect(capturedBodies).toHaveLength(2);
+      expect((capturedBodies[0].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+        thinkingBudget: 0,
+      });
+      expect((capturedBodies[1].generationConfig as Record<string, unknown>)?.thinkingConfig).toEqual({
+        thinkingBudget: 128,
+      });
+      expect(res.result).toBe("Bounded thinking ok!");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("includes gemini-2.5-flash-lite in default Auto candidates ahead of legacy 2.0/1.5 models", async () => {
+    const { getAutoModelCandidates, clearStoredSupportedModels } = await import("@/lib/geminiApi");
+    clearStoredSupportedModels();
+
+    const smartAuto = getAutoModelCandidates("smart");
+    expect(smartAuto[0]).toBe("gemini-2.5-flash");
+    expect(smartAuto[1]).toBe("gemini-2.5-flash-lite");
+    expect(smartAuto.slice(0, 4)).not.toContain("gemini-1.5-flash");
+
+    const fastAuto = getAutoModelCandidates("fast");
+    expect(fastAuto[0]).toBe("gemini-2.5-flash-lite");
+  });
+
+  it("executes inline generate_image tool during compound chat turns and returns both text and generated images", async () => {
+    const { runGeminiChatHistory } = await import("@/lib/geminiApi");
+
+    let round = 0;
+    const generateImageSpy = vi.fn(async (params: { prompt: string; aspectRatio?: string }) => ({
+      ok: true,
+      images: [
+        {
+          id: "inline-img-1",
+          dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          mimeType: "image/png",
+          alt: "Coffee Art",
+          promptUsed: params.prompt,
+          aspectRatio: (params.aspectRatio as "16:9") || "16:9",
+        },
+      ],
+      modelUsed: "pollinations/zimage",
+      imageTitle: "Coffee Art",
+    }));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        round += 1;
+        if (round === 1) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [
+                      {
+                        functionCall: {
+                          name: "generate_image",
+                          args: { prompt: "Warm watercolor pour-over coffee illustration", aspectRatio: "16:9" },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "นี่คือบทความสั้นๆ เรื่องกาแฟดริปพร้อมภาพประกอบครับ" }],
+                },
+              },
+            ],
+          }),
+        };
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "ช่วยเขียนบทความสั้นๆ เรื่องกาแฟแล้วสร้างภาพประกอบให้ด้วย",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        {
+          actionsEnabled: true,
+          agentMode: false,
+          generateImage: generateImageSpy,
+        }
+      );
+
+      expect(generateImageSpy).toHaveBeenCalledTimes(1);
+      expect(generateImageSpy).toHaveBeenCalledWith({
+        prompt: "Warm watercolor pour-over coffee illustration",
+        aspectRatio: "16:9",
+      });
+      expect(res.result).toContain("กาแฟดริป");
+      expect(res.generatedImages).toHaveLength(1);
+      expect(res.generatedImages?.[0].id).toBe("inline-img-1");
+      expect(res.imageAspectRatio).toBe("16:9");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

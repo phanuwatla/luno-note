@@ -179,7 +179,11 @@ function compactChatSessionsInStorage(storage: Storage): number {
 
     let nextRaw = JSON.stringify(stripped);
     if (nextRaw.length === raw.length && stripped.length > 8) {
-      nextRaw = JSON.stringify(stripped.slice(0, 8));
+      const prioritized = [
+        ...stripped.filter((session) => Boolean(session?.isPinned)),
+        ...stripped.filter((session) => !session?.isPinned),
+      ];
+      nextRaw = JSON.stringify(prioritized.slice(0, 8));
     }
     if (nextRaw.length >= raw.length) return 0;
 
@@ -395,9 +399,10 @@ export function saveNoteRecoveryBackup(
 
 /**
  * Compacts a version-snapshot list to fit within `maxChars` in `localStorage`
- * by dropping oldest automatic (`trigger === "auto"`) snapshots first before older manual snapshots.
+ * by dropping oldest unpinned automatic (`trigger === "auto"`) snapshots first,
+ * then oldest unpinned manual snapshots, protecting pinned snapshots longest.
  */
-export function trimSnapshotListForLocalStorage<T extends { trigger?: string }>(
+export function trimSnapshotListForLocalStorage<T extends { trigger?: string; isPinned?: boolean }>(
   snapshots: T[],
   maxChars: number = MAX_LOCAL_VHIST_CHARS,
 ): T[] {
@@ -405,12 +410,21 @@ export function trimSnapshotListForLocalStorage<T extends { trigger?: string }>(
   const working = [...snapshots];
   let serialized = JSON.stringify(working);
   while (serialized.length > maxChars && working.length > 1) {
-    // Prefer removing oldest auto snapshot first (list is newest-first)
+    // 1. Prefer removing oldest unpinned auto snapshot first (list is newest-first)
     let removeIdx = -1;
     for (let i = working.length - 1; i >= 1; i--) {
-      if (working[i]?.trigger === "auto") {
+      if (!working[i]?.isPinned && working[i]?.trigger === "auto") {
         removeIdx = i;
         break;
+      }
+    }
+    // 2. Next remove oldest unpinned non-auto snapshot before touching pinned snapshots
+    if (removeIdx === -1) {
+      for (let i = working.length - 1; i >= 1; i--) {
+        if (!working[i]?.isPinned) {
+          removeIdx = i;
+          break;
+        }
       }
     }
     if (removeIdx === -1) {

@@ -32,7 +32,7 @@ import {
   Table,
   Image,
   Volume2,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Button } from "@/components/ui/button";
@@ -72,9 +72,121 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
-    version: "1.6.3",
+    version: "1.6.4",
     releaseDate: "2026",
     isLatest: true,
+    tagline: {
+      en: "100% System-Wide Icon Pack Coverage, AI Video Generation & Pollinations Fallback, Smart AI Intent Routing, Pinned Chats & Version Snapshots, Split View Tab Drag-and-Drop, Responsive Panes & Unified System Motion",
+      th: "ชุดไอคอนครบ 100% ทั่วทั้งแอป, สร้างวิดีโอ AI และสลับ Pollinations อัตโนมัติ, จัดเส้นทางคำสั่ง AI อัจฉริยะ, ปักหมุดแชตและเวอร์ชัน, ลากแท็บข้าม Split View และต่อยอดอนิเมชันมาตรฐานทั่วระบบ",
+    },
+    highlights: [
+      {
+        title: {
+          en: "100% System-Wide Icon Pack Enforcement Across Every UI Surface",
+          th: "ชุดไอคอน 6 สไตล์ครอบคลุมครบ 100% ทุกหน้าต่าง เมนู และเครื่องมือ",
+        },
+        description: {
+          en: "Every standard UI icon across views, dialogs, context menus, toolbars, Radix controls, and floating tools now adapts seamlessly to your chosen Icon Pack (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) via an isolated high-performance icon context, while keeping custom brand logos intact.",
+          th: "ยกระดับไอคอนมาตรฐานทุกจุดทั่วทั้งโปรแกรม ทั้งหน้าต่าง เมนูคลิกขวา กล่องโต้ตอบ แถบเครื่องมือ และเครื่องมือลอยตัว ให้เปลี่ยนตามชุดไอคอนทั้ง 6 สไตล์ได้ทันทีผ่าน Context แยกอิสระที่ทำงานรวดเร็ว โดยยังคงโลโก้แบรนด์เฉพาะของแอปไว้อย่างครบถ้วน",
+        },
+        icon: Layers,
+        badge: { en: "Icon Packs", th: "ชุดไอคอนครบระบบ", variant: "default" },
+      },
+      {
+        title: {
+          en: "AI Video Generation, Pollinations AI Fallback & Smart Intent Router",
+          th: "สร้างวิดีโอด้วย AI, สลับ Pollinations อัตโนมัติ และตรวจจับเจตนาคำสั่งอัจฉริยะ",
+        },
+        description: {
+          en: "Generate AI videos (Google Veo or Pollinations Paid Pollen) with customizable aspect ratio, duration, preview, download, and 1-click insert into notes; enjoy automatic Pollinations AI image fallback (free keyless mode or optional Pollinations API key), multi-turn image editing, and automatic intent detection across Chat, Agent, Image, and Video modes.",
+          th: "รองรับการสร้างวิดีโอ AI (Google Veo หรือ Pollinations แบบชำระเงิน) พร้อมเลือกสัดส่วน ความยาว ดูพรีวิว ดาวน์โหลด และแทรกลงโน้ตในคลิกเดียว เสริมด้วยระบบสลับไปใช้ Pollinations AI สร้างภาพอัตโนมัติ แก้ไขภาพต่อเนื่อง และตรวจจับความตั้งใจจากข้อความธรรมชาติให้อัตโนมัติ",
+        },
+        icon: Video,
+        badge: { en: "AI Media", th: "AI ภาพ & วิดีโอ", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Pinned AI Chats, Pinned Version Snapshots & Background Completion Alerts",
+          th: "ปักหมุดแชตและเวอร์ชันสำคัญ พร้อมแจ้งเตือนเมื่อ AI ทำงานเสร็จ",
+        },
+        description: {
+          en: "Pin favorite Luno AI conversations and critical Version History snapshots to the top of their panels, and receive clickable completion notifications ('Open chat') whenever Luno AI finishes replying or generating images/videos while you work in another tab.",
+          th: "ปักหมุดห้องแชต Luno AI และสแนปช็อตสำคัญในประวัติเวอร์ชันไว้ด้านบนสุดได้สะดวก พร้อมแจ้งเตือนแบบคลิกเปิดแชตได้ทันทีเมื่อ AI ตอบกลับหรือสร้างภาพและวิดีโอเสร็จขณะทำงานอยู่อีกแท็บ",
+        },
+        icon: Bookmark,
+        badge: { en: "Workflow", th: "การทำงานไว", variant: "default" },
+      },
+      {
+        title: {
+          en: "Split View Drag-and-Drop Tab Transfer & Container-Responsive Panes",
+          th: "ลากแท็บข้ามฝั่งใน Split View พร้อมเลย์เอาต์ปรับตามความกว้างแต่ละฝั่ง",
+        },
+        description: {
+          en: "Drag and drop tabs smoothly between left and right Split View panes with live drop targets, paired with container-query responsive layouts so Settings, Templates, Luno AI, and Editors adapt crisply to narrow split panes.",
+          th: "ลากแท็บสลับย้ายระหว่างหน้าต่างซ้าย-ขวาในโหมด Split View ได้โดยตรงพร้อมแถบแสดงตำแหน่งวาง และปรับเลย์เอาต์ทุกหน้าจอให้ตอบสนองตามความกว้างของแต่ละฝั่งด้วย Container Queries อย่างลงตัว",
+        },
+        icon: Zap,
+        badge: { en: "Split View", th: "แบ่งหน้าจอ", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Interactive AI Mascot Animations & Unified System-Wide Motion Polish",
+          th: "อนิเมชันมาสคอต Luno AI และต่อยอดอนิเมชันมาตรฐานทั่วทั้งระบบ",
+        },
+        description: {
+          en: "Click the Luno AI mascot for playful micro-animations and preview Gino on desktop, alongside consistent Luno motion transitions extended across folder pickers, AI action cards, pinned lists, Find/Replace, custom table picker, Settings pagination, and Split View drop indicators (always honoring the UI Animations setting).",
+          th: "คลิกมาสคอต Luno AI เพื่อเล่นอนิเมชันน่ารักพร้อมพรีวิว Gino และต่อยอดอนิเมชันมาตรฐานของระบบให้ครบถ้วนยิ่งขึ้นทั้งตัวเลือกโฟลเดอร์ การ์ดคำสั่ง AI รายการปักหมุด แถบแทนที่ข้อความ ตารางกำหนดเอง หน้าแบ่งธีม/ไอคอน และโซนวางแท็บ Split View โดยเคารพการตั้งค่าเปิด/ปิดอนิเมชันเสมอ",
+        },
+        icon: Sparkles,
+        badge: { en: "Motion & Polish", th: "อนิเมชัน & ความลื่นไหล", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "System-Wide Icon Packs & Motion Continuation", th: "ชุดไอคอนครบระบบและอนิเมชันมาตรฐาน" },
+        items: [
+          {
+            en: "Migrated every standard UI icon across 140+ components and Radix primitives to pack-aware AppIcon backed by an isolated IconPackContext so switching packs updates instantly with zero wasted Editor re-renders.",
+            th: "ย้ายไอคอน UI มาตรฐานทั้งหมดกว่า 140 คอมโพเนนต์มาใช้ AppIcon ผ่าน IconPackContext แยกอิสระ เพื่อให้เปลี่ยนชุดไอคอนทั้ง 6 แบบได้ครบทุกจุดและลื่นไหลสูงสุด",
+          },
+          {
+            en: "Extended Luno's existing GPU-composited motion classes (luno-tree-reveal, luno-section-enter, luno-bar-enter, luno-check-pop) to WorkspaceFolderTree, WorkspaceMediaPickerShell, LunoAiActionCard, TableInsertPicker, Find & Replace row, VersionHistoryPanel pinned section, LunoAiView pinned chats, Settings pagination & Ollama groups, and Split View drop targets, plus interactive Luno AI mascot click animations.",
+            th: "ต่อยอดอนิเมชันมาตรฐานเดิมของระบบให้ครอบคลุมตัวเลือกโฟลเดอร์ การ์ดคำสั่ง AI การ์ดปักหมุด แถบแทนที่ ตารางขนาดกำหนดเอง การแบ่งหน้าธีม/ชุดไอคอน กลุ่มโมเดล Ollama และโซนวางแท็บ Split View พร้อมอนิเมชันคลิกมาสคอต Luno AI",
+          },
+        ],
+      },
+      {
+        category: { en: "Luno AI Media, Intent Router, Pinning & Notifications", th: "Luno AI ภาพ/วิดีโอ, จัดเส้นทางคำสั่ง และปักหมุด" },
+        items: [
+          {
+            en: "Added AI Video Generation (Google Veo & Pollinations Paid Pollen) with aspect ratio, duration, preview, download, and insert-into-note, plus automatic Pollinations AI image fallback (with optional Pollinations API key in Settings > AI Assistant), multi-turn visual editing, and Smart Intent Routing.",
+            th: "เพิ่มการสร้างวิดีโอ AI พร้อมตั้งค่าสัดส่วนและเวลา ระบบสลับ Pollinations AI อัตโนมัติสำหรับสร้างภาพ การแก้ไขภาพต่อเนื่อง และตัววิเคราะห์เจตนาคำสั่งอัตโนมัติ",
+          },
+          {
+            en: "Added Pinned Chats in Luno AI, Pinned Snapshots in Version History, and clickable background completion notifications ('Open chat') when AI finishes replies, images, or videos.",
+            th: "เพิ่มระบบปักหมุดห้องแชตใน Luno AI, ปักหมุดสแนปช็อตในประวัติเวอร์ชัน และแจ้งเตือนพร้อมปุ่มเปิดแชตเมื่อ AI ทำงานเสร็จเบื้องหลัง",
+          },
+        ],
+      },
+      {
+        category: { en: "Split View Ergonomics, Reliability & Standards", th: "Split View, ความเสถียร และมาตรฐานโค้ด" },
+        items: [
+          {
+            en: "Added drag-and-drop tab transfer between Split View panes and custom Tailwind @container query support so every view adapts cleanly inside narrow split panes.",
+            th: "เพิ่มการลากย้ายแท็บข้ามฝั่งในโหมด Split View และรองรับ Container Queries ให้ทุกมุมมองจัดวางได้สวยงามแม้เปิดแบ่งครึ่งหน้าจอ",
+          },
+          {
+            en: "Hardened storage recovery, version history persistence, intent regex emoji handling, and icon-pack lint compliance across the codebase.",
+            th: "เพิ่มความทนทานของการจัดเก็บประวัติเวอร์ชัน การจัดการพื้นที่จัดเก็บ และแก้ไขข้อผิดพลาดด้าน regex/ESLint ให้ผ่านมาตรฐานครบถ้วน",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    version: "1.6.3",
+    releaseDate: "2026",
+    isLatest: false,
     tagline: {
       en: "New Theme-Adaptive App Icon & Brand Menu, Luno AI Agent Mode & Browser Automation, Hybrid Stickers (Editor & Canvas), Plain Text Studio & Find/Replace, Google Drive Sharing & Per-Theme Color Tone",
       th: "ไอคอนโปรแกรมโฉมใหม่ปรับสีตามธีมและเมนูลัดโลโก้, โหมด Luno AI Agent และเบราว์เซอร์อัตโนมัติ, ระบบสติกเกอร์ไฮบริด, เอดิเตอร์ข้อความธรรมดาพร้อมค้นหาและแทนที่, แชร์ไฟล์/โฟลเดอร์ Google Drive และโทนสีเฉพาะธีม",
@@ -2450,14 +2562,14 @@ export default function WhatsNewView({
   return (
     <div
       data-whats-new-view="true"
-      className="flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col no-scrollbar"
+      className="@container flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col no-scrollbar"
     >
       <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-6">
         {/* 1. Header Section (matching Tags/Favorites tab views) */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+        <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-3 shrink-0 pb-1">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl @md:text-2xl font-bold tracking-tight text-foreground">
                 Luno Note v{APP_VERSION}
               </h1>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium shrink-0">
@@ -2472,7 +2584,7 @@ export default function WhatsNewView({
           </div>
 
           {/* Action Buttons Group (Settings, Help, GitHub Release) */}
-          <div className="flex items-center gap-1 shrink-0 self-start md:self-center">
+          <div className="flex items-center gap-1 shrink-0 self-start @md:self-center">
             {onOpenSettings && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -2533,7 +2645,7 @@ export default function WhatsNewView({
         </div>
 
         {/* Release Header & Key Feature Highlights */}
-        <div className="space-y-6 pt-1 sm:pt-2">
+        <div className="space-y-6 pt-1 @sm:pt-2">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5 text-xs text-muted-foreground font-medium">
               <Clock className="h-3.5 w-3.5 text-primary" />
@@ -2541,25 +2653,25 @@ export default function WhatsNewView({
                 {isTh ? `เปิดตัวในปี ${activeRelease.releaseDate}` : `Released in ${activeRelease.releaseDate}`}
               </span>
             </div>
-            <h2 className="text-lg sm:text-xl font-bold text-foreground tracking-tight leading-snug">
+            <h2 className="text-lg @sm:text-xl font-bold text-foreground tracking-tight leading-snug">
               {isTh ? activeRelease.tagline.th : activeRelease.tagline.en}
             </h2>
           </div>
 
           {/* Key Feature Highlights Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
             {activeRelease.highlights.map((feat, idx) => {
               const Icon = feat.icon;
               return (
                 <div
                   key={idx}
                   data-whats-new-card="true"
-                  className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-2.5 shadow-sm"
+                  className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-2.5 shadow-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Icon className="h-4 w-4 text-primary shrink-0" />
-                      <h3 className="text-xs sm:text-sm font-bold text-foreground leading-snug truncate">
+                      <h3 className="text-xs @sm:text-sm font-bold text-foreground leading-snug truncate">
                         {isTh ? feat.title.th : feat.title.en}
                       </h3>
                     </div>
@@ -2583,7 +2695,7 @@ export default function WhatsNewView({
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 {isTh ? "รายละเอียดการเปลี่ยนแปลงทั้งหมด" : "Changelog Details"}
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
                 {activeRelease.changes.map((group, gIdx) => (
                   <div
                     key={gIdx}
@@ -2652,7 +2764,7 @@ export default function WhatsNewView({
 
                   {isExpanded && (
                     <div className="p-4 pt-0 border-t border-border/40 bg-card/40 rounded-b-2xl space-y-3 mt-1 luno-tree-reveal">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3">
+                      <div className="grid grid-cols-1 @sm:grid-cols-2 gap-2.5 pt-3">
                         {rel.highlights.map((feat, idx) => (
                           <div key={idx} data-whats-new-subcard="true" className="text-xs p-3 rounded-xl bg-muted/30 border border-border/50 space-y-1">
                             <div className="font-semibold text-foreground flex items-center gap-1.5">
@@ -2674,7 +2786,7 @@ export default function WhatsNewView({
         </div>
 
         {/* Footer info */}
-        <div className="pt-6 pb-8 border-t border-border/40 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
+        <div className="pt-6 pb-8 border-t border-border/40 flex flex-col @sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
           <div>
             <a
               href={APP_AUTHOR_URL}

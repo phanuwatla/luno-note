@@ -63,6 +63,7 @@ import {
   type BrowserPageSnapshot,
 } from "@/lib/lunoBrowserBridge";
 import { getActiveAppLanguage, translate } from "@/translation/translate";
+import { isAiEligibleWorkspaceNote } from "@/lib/workspaceVisibility";
 import type { SettingsCategory } from "@/types/settingsCategory";
 
 export interface LunoAiBridgeHandlers {
@@ -211,7 +212,7 @@ export function LunoAiBridgeProvider({
 
   const resolveUnlockedTargetNote = useCallback((params: { noteId?: string; query?: string }): Note | null => {
     const h = handlersRef.current;
-    const notes = h.getNotes();
+    const notes = h.getNotes().filter(isAiEligibleWorkspaceNote);
     let target: Note | null = null;
     if (params.noteId) {
       target = notes.find((n) => n.id === params.noteId) ?? null;
@@ -226,7 +227,8 @@ export function LunoAiBridgeProvider({
         ) ??
         null;
     } else {
-      target = h.getActiveNote();
+      const active = h.getActiveNote();
+      target = active && isAiEligibleWorkspaceNote(active) ? active : null;
     }
     if (!target || isNoteStrictlyLockedForAi(target)) return null;
     return target;
@@ -278,7 +280,7 @@ export function LunoAiBridgeProvider({
   const openNoteById = useCallback((noteId: string): boolean => {
     const h = handlersRef.current;
     const target = h.getNotes().find((n) => n.id === noteId);
-    if (!target || isNoteStrictlyLockedForAi(target)) return false;
+    if (!target || !isAiEligibleWorkspaceNote(target) || isNoteStrictlyLockedForAi(target)) return false;
     h.openTab(target.id);
     return true;
   }, []);
@@ -505,7 +507,7 @@ export function LunoAiBridgeProvider({
       }
 
       const h = handlersRef.current;
-      const liveNotes = h.getNotes();
+      const liveNotes = h.getNotes().filter(isAiEligibleWorkspaceNote);
       const agentPolicy = settingsRef.current.aiAgentWorkspacePolicy || "split-only";
       const cursorEnabled =
         agentCursorController.isAgentModeEnabled() &&
@@ -982,6 +984,7 @@ export function LunoAiBridgeProvider({
           const target = handlersRef.current.getNotes().find((n) => n.id === noteId);
           if (
             !target ||
+            !isAiEligibleWorkspaceNote(target) ||
             previousContent === null ||
             isNoteStrictlyLockedForAi(target) ||
             typeof handlersRef.current.updateNoteContent !== "function"
@@ -996,7 +999,7 @@ export function LunoAiBridgeProvider({
           const noteId = String(action.undoSnapshot.noteId || "");
           const prevFav = Boolean(action.undoSnapshot.favorite);
           const target = handlersRef.current.getNotes().find((n) => n.id === noteId);
-          if (!target || isNoteStrictlyLockedForAi(target)) {
+          if (!target || !isAiEligibleWorkspaceNote(target) || isNoteStrictlyLockedForAi(target)) {
             return { ...action, status: "failed" };
           }
           await handlersRef.current.updateNoteMetadata(target.id, { isFavorite: prevFav });
@@ -1104,16 +1107,24 @@ export function useLunoAiBridge(fallbackProps?: {
       extractPendingTasks: (params) =>
         extractPendingTasksAcrossWorkspace(fallbackRef.current?.notes || [], params),
       suggestNoteLinksAndTags: (params) => {
-        const notes = fallbackRef.current?.notes || [];
+        const notes = (fallbackRef.current?.notes || []).filter(isAiEligibleWorkspaceNote);
         const target =
-          (params.noteId ? notes.find((n) => n.id === params.noteId) : fallbackRef.current?.activeNote) ?? null;
+          (params.noteId
+            ? notes.find((n) => n.id === params.noteId)
+            : fallbackRef.current?.activeNote && isAiEligibleWorkspaceNote(fallbackRef.current.activeNote)
+              ? fallbackRef.current.activeNote
+              : null) ?? null;
         if (!target || isNoteStrictlyLockedForAi(target)) return null;
         return suggestWikilinksAndTagsForNote(target, notes);
       },
       getNoteVersionDiff: (params) => {
-        const notes = fallbackRef.current?.notes || [];
+        const notes = (fallbackRef.current?.notes || []).filter(isAiEligibleWorkspaceNote);
         const target =
-          (params.noteId ? notes.find((n) => n.id === params.noteId) : fallbackRef.current?.activeNote) ?? null;
+          (params.noteId
+            ? notes.find((n) => n.id === params.noteId)
+            : fallbackRef.current?.activeNote && isAiEligibleWorkspaceNote(fallbackRef.current.activeNote)
+              ? fallbackRef.current.activeNote
+              : null) ?? null;
         if (!target || isNoteStrictlyLockedForAi(target)) return null;
         return summarizeNoteVersionDiff(target, params.revisionOffset ?? 0);
       },

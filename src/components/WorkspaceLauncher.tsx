@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { getToolbarIcon } from "@/lib/iconPacks";
-import { Folder, FolderPlus, FolderOpen, FolderSearch, Loader2, ArrowLeft, RefreshCw, AlertTriangle, ShieldAlert, Cloud, CloudOff, Link2, Unlink2, LayoutGrid, List, ExternalLink } from "lucide-react";
+import { Folder, FolderPlus, FolderOpen, FolderSearch, Loader2, ArrowLeft, RefreshCw, AlertTriangle, ShieldAlert, Cloud, CloudOff, Link2, Unlink2, LayoutGrid, List, ExternalLink } from "@/components/shared/AppIcon";
 import { GoogleDriveIcon } from "@/components/icons/GoogleDriveIcon";
 import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import { Button } from "./ui/button";
@@ -277,13 +277,13 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
   return (
       <div
         data-workspace-launcher="true"
-        className="flex min-h-full w-full flex-col items-center justify-center bg-background px-4 py-8 text-foreground select-none"
+        className="@container flex min-h-full w-full flex-col items-center justify-center bg-background px-4 py-8 text-foreground select-none"
       >
       <div className="w-full max-w-[512px] flex flex-col items-center gap-5 animate-in fade-in zoom-in-95 duration-200">
         {/* App Logo & Title Branding */}
         <div className="flex flex-col items-center text-center gap-2 mb-0.5">
           <LunoLogoIcon aria-label="Luno Logo" className="h-14 w-14 select-none drop-shadow-sm" />
-          <h1 className="font-krona text-xl md:text-2xl font-semibold tracking-tight text-foreground">
+          <h1 className="font-krona text-xl @md:text-2xl font-semibold tracking-tight text-foreground">
             Luno
           </h1>
           <p className="text-xs text-muted-foreground font-medium">
@@ -295,10 +295,10 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
         {showCloudView ? (
           <div
             data-launcher-card="true"
-            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
+            className="w-full rounded-2xl border border-border/70 bg-card p-2 @sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
           >
             {/* Header with Back button and Refresh */}
-            <div className="flex items-center justify-between gap-2 p-3 sm:p-3.5">
+            <div className="flex items-center justify-between gap-2 p-3 @sm:p-3.5">
               <div className="flex items-center gap-2 min-w-0">
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -415,7 +415,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                   title={t("launcher.noCloudWorkspaces")}
                 />
               ) : layoutMode === "grid" ? (
-                <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 gap-2 p-2.5 luno-section-enter">
+                <div className="grid grid-cols-2 @xs:grid-cols-3 @md:grid-cols-4 gap-2 p-2.5 luno-section-enter">
                   {cloudWorkspaces.map((cw) => (
                     <div
                       key={cw.id}
@@ -431,12 +431,12 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                       className="group relative flex flex-col items-center text-center p-2 rounded-xl border border-border/60 bg-muted/25 hover:bg-muted/40 hover:border-primary hover:shadow-sm active:scale-[0.98] focus:outline-none focus-visible:border-primary transition-all duration-150 cursor-pointer"
                     >
                       {/* Top Preview / Folder Icon */}
-                      <div className="w-full h-12 sm:h-14 flex items-center justify-center p-1 mb-0.5 group-hover:scale-105 transition-transform duration-150">
-                        <Folder className="h-8 w-8 sm:h-9 sm:w-9 text-primary transition-colors" />
+                      <div className="w-full h-12 @sm:h-14 flex items-center justify-center p-1 mb-0.5 group-hover:scale-105 transition-transform duration-150">
+                        <Folder className="h-8 w-8 @sm:h-9 @sm:w-9 text-primary transition-colors" />
                       </div>
 
                       {/* Name */}
-                      <span className="text-[11.5px] sm:text-xs font-semibold text-foreground truncate w-full group-hover:text-primary transition-colors block mb-0.5">
+                      <span className="text-[11.5px] @sm:text-xs font-semibold text-foreground truncate w-full group-hover:text-primary transition-colors block mb-0.5">
                         {cw.name}
                       </span>
 
@@ -472,12 +472,12 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                     <div
                       key={cw.id}
                       onClick={() => handleSelectCloudWorkspace(cw)}
-                      className="group flex items-center justify-between gap-2.5 p-2 sm:p-2.5 hover:bg-muted/40 transition-colors duration-150 cursor-pointer"
+                      className="group flex items-center justify-between gap-2.5 p-2 @sm:p-2.5 hover:bg-muted/40 transition-colors duration-150 cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         {/* Folder Icon */}
-                        <div className="h-7 w-7 sm:h-8 sm:w-8 flex items-center justify-center text-primary shrink-0 group-hover:scale-105 transition-transform duration-150">
-                          <Folder className="h-4 w-4 sm:h-5 sm:w-5" />
+                        <div className="h-7 w-7 @sm:h-8 @sm:w-8 flex items-center justify-center text-primary shrink-0 group-hover:scale-105 transition-transform duration-150">
+                          <Folder className="h-4 w-4 @sm:h-5 @sm:w-5" />
                         </div>
 
                         {/* Title & Metadata (No ID) */}
@@ -559,7 +559,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
           /* Standard Launcher Card with Dividers */
           <div
             data-launcher-card="true"
-            className="w-full rounded-2xl border border-border/70 bg-card p-2 sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
+            className="w-full rounded-2xl border border-border/70 bg-card p-2 @sm:p-2.5 shadow-sm divide-y divide-border/60 luno-section-enter"
           >
             {/* Option 1: Create New Workspace */}
             <div className="flex items-center justify-between gap-3.5 p-3.5">

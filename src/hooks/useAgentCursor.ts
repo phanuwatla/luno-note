@@ -53,9 +53,20 @@ class AgentCursorController {
   private clickTimer: ReturnType<typeof setTimeout> | null = null;
   private yieldTimer: ReturnType<typeof setTimeout> | null = null;
   private sequenceTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private manualAgentModeEnabled = false;
+  private activeAutoAgentTurns = 0;
+  private autoAgentFadeHold = false;
 
   getState(): AgentCursorState {
     return this.state;
+  }
+
+  private computeEffectiveAgentMode(): boolean {
+    return (
+      this.manualAgentModeEnabled ||
+      this.activeAutoAgentTurns > 0 ||
+      this.autoAgentFadeHold
+    );
   }
 
   isAgentModeEnabled(): boolean {
@@ -63,17 +74,60 @@ class AgentCursorController {
   }
 
   setAgentModeEnabled(enabled: boolean): void {
-    if (this.state.agentModeEnabled === enabled) return;
+    this.manualAgentModeEnabled = enabled;
     if (!enabled) {
-      if (this.fadeTimer) clearTimeout(this.fadeTimer);
-      if (this.clickTimer) clearTimeout(this.clickTimer);
-      if (this.yieldTimer) clearTimeout(this.yieldTimer);
-      this.clearSequenceTimers();
-      this.state = { ...INITIAL_STATE, agentModeEnabled: false };
-    } else {
-      this.state = { ...this.state, agentModeEnabled: true };
+      this.autoAgentFadeHold = false;
+      const effective = this.computeEffectiveAgentMode();
+      if (!effective) {
+        if (this.fadeTimer) clearTimeout(this.fadeTimer);
+        if (this.clickTimer) clearTimeout(this.clickTimer);
+        if (this.yieldTimer) clearTimeout(this.yieldTimer);
+        this.clearSequenceTimers();
+        if (this.state.agentModeEnabled || this.state.visible) {
+          this.state = { ...INITIAL_STATE, agentModeEnabled: false };
+          this.emit();
+        }
+        return;
+      }
     }
+    const nextEnabled = this.computeEffectiveAgentMode();
+    if (this.state.agentModeEnabled === nextEnabled) return;
+    this.state = { ...this.state, agentModeEnabled: nextEnabled };
     this.emit();
+  }
+
+  /**
+   * Temporarily activates the non-intrusive Agent cursor for an auto-detected
+   * Agent turn when manual Agent mode is OFF. Returns an idempotent release function
+   * that lets any final click/status fade complete naturally before disabling.
+   */
+  beginAutoAgentTurn(): () => void {
+    this.activeAutoAgentTurns += 1;
+    this.autoAgentFadeHold = false;
+    const nextEnabled = this.computeEffectiveAgentMode();
+    if (this.state.agentModeEnabled !== nextEnabled) {
+      this.state = { ...this.state, agentModeEnabled: nextEnabled };
+      this.emit();
+    }
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeAutoAgentTurns = Math.max(0, this.activeAutoAgentTurns - 1);
+      if (this.activeAutoAgentTurns === 0 && !this.manualAgentModeEnabled) {
+        if (this.state.visible) {
+          // Keep cursor enabled briefly so the final click animation / auto-fade finishes cleanly
+          this.autoAgentFadeHold = true;
+        } else {
+          this.autoAgentFadeHold = false;
+          if (this.state.agentModeEnabled) {
+            this.state = { ...this.state, agentModeEnabled: false };
+            this.emit();
+          }
+        }
+      }
+    };
   }
 
   subscribe(listener: (state: AgentCursorState) => void): () => void {
@@ -101,7 +155,14 @@ class AgentCursorController {
     if (this.fadeTimer) clearTimeout(this.fadeTimer);
     this.fadeTimer = setTimeout(() => {
       if (this.state.visible) {
-        this.state = { ...this.state, visible: false, clicking: false, targetRect: null };
+        this.autoAgentFadeHold = false;
+        this.state = {
+          ...this.state,
+          visible: false,
+          clicking: false,
+          targetRect: null,
+          agentModeEnabled: this.computeEffectiveAgentMode(),
+        };
         this.emit();
       }
     }, delayMs);
@@ -357,7 +418,8 @@ class AgentCursorController {
     if (this.clickTimer) clearTimeout(this.clickTimer);
     if (this.yieldTimer) clearTimeout(this.yieldTimer);
     this.clearSequenceTimers();
-    this.state = { ...INITIAL_STATE, agentModeEnabled: this.state.agentModeEnabled };
+    this.autoAgentFadeHold = false;
+    this.state = { ...INITIAL_STATE, agentModeEnabled: this.computeEffectiveAgentMode() };
     this.emit();
   }
 }

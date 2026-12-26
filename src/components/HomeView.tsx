@@ -22,7 +22,7 @@ import {
   Sun,
   Moon,
   CloudSun,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
@@ -463,16 +463,16 @@ export default function HomeView({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div data-home-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+      <div data-home-view="true" className="@container flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
       <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0">
         {/* 1. Header Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+        <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-3 shrink-0 pb-1">
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
               <span>{greeting.text}</span>
               {greeting.icon}
             </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="text-xl @md:text-2xl font-bold tracking-tight text-foreground">
               {t("home.welcomeToLuno")}
             </h1>
             <p className="text-xs text-muted-foreground">
@@ -481,7 +481,7 @@ export default function HomeView({
           </div>
 
           {/* Functional Search Input Box */}
-          <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full md:w-64 transition-all shadow-none group">
+          <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full @md:w-64 transition-all shadow-none group">
             {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
             <input
               ref={searchInputRef}
@@ -536,7 +536,7 @@ export default function HomeView({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @lg:grid-cols-6 gap-3">
             {(() => {
               const ext = settings?.defaultExtension || "md";
               interface HomeTemplateItem {
@@ -794,7 +794,7 @@ export default function HomeView({
         </div>
 
         {/* 3. Two-Column Section (Recent Notes & Favorite Notes) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4 flex-1 min-h-0">
           {/* Recent Notes Card */}
           <div data-home-card="true" className="rounded-2xl border border-border/60 bg-card px-4 pt-4 pb-2.5 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
             <div className="flex items-center justify-between pb-2 border-b border-border/30 shrink-0">
@@ -848,9 +848,9 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 px-2 py-1.5 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 px-2 py-1 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0 flex-1 min-h-5">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
@@ -865,7 +865,7 @@ export default function HomeView({
                         {tags.map((tag) => (
                           <span
                             key={tag}
-                            className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium border ${getTagColorClass(
+                            className={`text-[9.5px] leading-tight px-1.5 py-0.5 rounded font-medium border ${getTagColorClass(
                               tag,
                               settings.theme,
                               undefined,
@@ -936,9 +936,9 @@ export default function HomeView({
                           onOpenNote(note.id);
                         }
                       }}
-                      className="group flex items-center justify-between gap-3 px-2 py-1.5 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
+                      className="group flex items-center justify-between gap-3 px-2 py-1 rounded-xl border-[1.5px] border-transparent hover:border-border/60 hover:bg-muted/50 active:scale-[0.99] focus-visible:border-primary transition-all duration-150 cursor-pointer outline-none"
                     >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0 flex-1 min-h-5">
                         {getNoteIcon(note)}
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {getTitleOrFileDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"))}
@@ -953,7 +953,7 @@ export default function HomeView({
                         {tags.map((tag) => (
                           <span
                             key={tag}
-                            className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium border ${getTagColorClass(
+                            className={`text-[9.5px] leading-tight px-1.5 py-0.5 rounded font-medium border ${getTagColorClass(
                               tag,
                               settings.theme,
                               undefined,
@@ -971,7 +971,7 @@ export default function HomeView({
                           e.stopPropagation();
                           onToggleFavorite?.(note.id);
                         }}
-                        className="p-1 text-amber-500 hover:scale-110 transition-transform cursor-pointer"
+                        className="-my-1 p-1 text-amber-500 hover:scale-110 transition-transform cursor-pointer shrink-0"
                         aria-label={t("home.unstarNote")}
                       >
                         {renderIcon("star", "h-3.5 w-3.5 fill-amber-500 text-amber-500")}
@@ -1000,7 +1000,7 @@ export default function HomeView({
                   <h4 className="text-[11.5px] font-bold text-foreground">
                     {t("home.tipOfTheDay")}
                   </h4>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed truncate sm:whitespace-normal">
+                  <p className="text-[11px] text-muted-foreground leading-relaxed truncate @sm:whitespace-normal">
                     {isTh ? (TIPS[tipIndex] || TIPS[0]).th : (TIPS[tipIndex] || TIPS[0]).en}
                   </p>
                 </div>

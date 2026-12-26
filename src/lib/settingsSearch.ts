@@ -1086,6 +1086,34 @@ export function buildSettingsSearchCatalog({
 
   items.push(
     makeItem({
+      id: "ai-image-fallback-pollinations",
+      category: "ai",
+      group: { key: "settings.aiProviderGroup" },
+      title: { key: "settings.aiImageFallbackPollinationsLabel" },
+      description: { key: "settings.aiImageFallbackPollinationsDesc" },
+      valuePreview: boolLabel(settings.autoFallbackImageToPollinations !== false),
+      keywordKeys: ["settings.searchKwAi"],
+      keywordLiterals: ["pollinations", "gen.pollinations.ai", "image generation", "สร้างภาพ", "ฟรี"],
+    })
+  );
+
+  if (settings.autoFallbackImageToPollinations !== false) {
+    items.push(
+      makeItem({
+        id: "ai-pollinations-api-key",
+        category: "ai",
+        group: { key: "settings.aiProviderGroup" },
+        title: { key: "settings.pollinationsApiKeyLabel" },
+        description: { key: "settings.pollinationsApiKeyDesc" },
+        valuePreview: settings.pollinationsApiKey?.trim() ? "••••••••" : undefined,
+        keywordKeys: ["settings.searchKwAi"],
+        keywordLiterals: ["pollinations", "gen.pollinations.ai", "enter.pollinations.ai", "pollen", "สร้างภาพ"],
+      })
+    );
+  }
+
+  items.push(
+    makeItem({
       id: "ai-live-context",
       category: "ai",
       group: { key: "settings.aiAwarenessGroup" },

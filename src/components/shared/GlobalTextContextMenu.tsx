@@ -7,7 +7,7 @@ import {
   Languages,
   Scissors,
   Wrench,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { cn } from "@/lib/utils";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { getActiveAppLanguage, translate } from "@/translation/translate";

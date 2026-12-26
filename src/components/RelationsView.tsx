@@ -13,7 +13,7 @@ import {
   Info,
   ImageIcon,
   ImageOff,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import type { Note } from "@/hooks/useNotes";
 import { buildNoteGraph, wrapNodeText, getNodeBaseRadius, type GraphNode, type GraphEdge } from "@/lib/graphUtils";
 import { formatDisplayFileName } from "@/lib/fileIconUtils";
@@ -1620,7 +1620,7 @@ export function RelationsView({
         {/* Bottom Status Bar (Matching Image Preview & Editor Bottom Bar) */}
         <div
           data-relations-statusbar="true"
-          className="flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 px-3 text-[11px] text-muted-foreground select-none overflow-hidden"
+          className="@container flex h-7 w-full min-w-0 shrink-0 items-center justify-between border-t border-border/60 bg-card/60 dark:bg-card/40 px-3 text-[11px] text-muted-foreground select-none overflow-hidden"
         >
           {/* Left side: Notes count | Links count | Hint */}
           <div className="flex items-center gap-2.5 shrink-0">
@@ -1670,9 +1670,9 @@ export function RelationsView({
               {rawGraph.edges.length} {t("relations.connections")}
             </span>
 
-            <div className="h-3 w-[1px] bg-border/60 hidden sm:block" />
+            <div className="h-3 w-[1px] bg-border/60 hidden @sm:block" />
 
-            <span className="hidden sm:inline text-muted-foreground/70">
+            <span className="hidden @sm:inline text-muted-foreground/70">
               {t("relations.scrollToZoomDragTo")}
             </span>
           </div>

@@ -18,7 +18,7 @@ import type { Note } from "@/hooks/useNotes";
 import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
 import { isEncryptedNote } from "@/lib/noteCrypto";
 import { getEffectiveShortcut, SHORTCUT_DEFINITIONS } from "@/lib/shortcuts";
-import { isSystemTab, isWebViewerTab } from "@/lib/systemTabs";
+import { isAiEligibleWorkspaceNote } from "@/lib/workspaceVisibility";
 import { countWords } from "@/lib/wordCount";
 
 /**
@@ -194,7 +194,9 @@ export interface LunoAiLiveContextSnapshot {
     aiModel: string;
     ollamaModel: string;
     autoFallbackToOllama: boolean;
+    autoFallbackImageToPollinations: boolean;
     isGeminiConfigured: boolean;
+    isPollinationsKeyConfigured: boolean;
     storageMode: "local" | "gdrive";
     isGoogleDriveConnected: boolean;
     appActionsEnabled: boolean;
@@ -212,6 +214,8 @@ export interface LunoAiLiveContextSnapshot {
     activeNote: SafeActiveNoteSummary | null;
     stats: {
       totalNotes: number;
+      textNotesCount: number;
+      mediaAndOtherCount: number;
       unlockedNotesCount: number;
       lockedNotesCount: number;
       favoriteCount: number;
@@ -267,8 +271,17 @@ function resolveNoteFormatLabel(note: Note): string {
   return "markdown";
 }
 
+function isMediaOrBinaryNote(note: Note): boolean {
+  return (
+    note.fileType === "image" ||
+    note.fileType === "video" ||
+    note.fileType === "audio" ||
+    note.fileType === "binary"
+  );
+}
+
 function isRealWorkspaceNote(note: Note): boolean {
-  return !isSystemTab(note) && !isWebViewerTab(note);
+  return isAiEligibleWorkspaceNote(note);
 }
 
 /**
@@ -288,6 +301,7 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
   const allWorkspaceNotes = (input.notes || []).filter(isRealWorkspaceNote);
   let lockedNotesCount = 0;
   let favoriteCount = 0;
+  let textNotesCount = 0;
   const folderSet = new Set<string>();
   const tagCounts = new Map<string, number>();
 
@@ -295,6 +309,7 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
     const locked = isNoteStrictlyLockedForAi(note);
     if (locked) lockedNotesCount += 1;
     if (note.isFavorite) favoriteCount += 1;
+    if (!isMediaOrBinaryNote(note)) textNotesCount += 1;
 
     const relFolder = sanitizeRelativeFolderPath(note.folderPath);
     if (relFolder) folderSet.add(relFolder);
@@ -362,16 +377,19 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
     };
   }
 
+  const rawNotesById = new Map((input.notes || []).map((n) => [n.id, n]));
   const notesById = new Map(allWorkspaceNotes.map((n) => [n.id, n]));
   const openTabs = (input.openTabIds || [])
     .slice(0, 20)
     .map((tabId) => {
       if (tabId.startsWith("web:")) return "web-viewer";
+      if (tabId.startsWith("img:")) return "";
       const matched = notesById.get(tabId);
       if (matched) {
         const label = sanitizeAiContextText(matched.fileName || matched.title || tabId, 60);
         return isNoteStrictlyLockedForAi(matched) ? `${label} [PIN-locked]` : label;
       }
+      if (rawNotesById.has(tabId)) return "";
       return sanitizeAiContextText(tabId, 40);
     })
     .filter(Boolean);
@@ -490,7 +508,9 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       aiModel: sanitizeAiContextText(settings.aiModel, 60),
       ollamaModel: sanitizeAiContextText(settings.ollamaModel, 60),
       autoFallbackToOllama: settings.autoFallbackToOllama,
+      autoFallbackImageToPollinations: settings.autoFallbackImageToPollinations !== false,
       isGeminiConfigured: Boolean(settings.geminiApiKey && settings.geminiApiKey.trim()),
+      isPollinationsKeyConfigured: Boolean(settings.pollinationsApiKey && settings.pollinationsApiKey.trim()),
       storageMode: settings.storageMode,
       isGoogleDriveConnected: Boolean(input.isGoogleDriveConnected),
       appActionsEnabled: settings.aiAppActionsEnabled !== false,
@@ -511,6 +531,8 @@ export function buildLunoAiLiveContext(input: BuildLunoAiLiveContextInput): Luno
       activeNote: safeActiveNote,
       stats: {
         totalNotes: allWorkspaceNotes.length,
+        textNotesCount,
+        mediaAndOtherCount: allWorkspaceNotes.length - textNotesCount,
         unlockedNotesCount: allWorkspaceNotes.length - lockedNotesCount,
         lockedNotesCount,
         favoriteCount,
@@ -547,7 +569,7 @@ export function formatLunoAiLiveContextForPrompt(
     const lines = [
       "<luno_live_state>",
       `User: "${userNameLabel}" (${user.language}) | UI: ${appearance.resolvedColorScheme}/${appearance.appearanceStyle}, tone=${appearance.appearanceStyleTone}, accent=${themeLabel}`,
-      `Workspace: "${workspace.name || "(none)"}" (${workspace.stats.totalNotes} notes, locked=${workspace.stats.lockedNotesCount})`,
+      `Workspace: "${workspace.name || "(none)"}" (${workspace.stats.totalNotes} files, notes=${workspace.stats.textNotesCount}, locked=${workspace.stats.lockedNotesCount})`,
     ];
     if (workspace.activeNote) {
       const an = workspace.activeNote;
@@ -570,8 +592,8 @@ export function formatLunoAiLiveContextForPrompt(
       `User: displayName="${userNameLabel}", language=${user.language}`,
       `Appearance: colorScheme=${appearance.colorScheme} (active=${appearance.resolvedColorScheme}), style=${appearance.appearanceStyle}, themeColorTone=${appearance.appearanceStyleTone}${appearance.supportsAppearanceStyleTone ? "" : " (n/a for current style)"}, accentTheme=${themeLabel}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily} (${appearance.editorFontSize}px), scale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, layout=${appearance.appLayout}, animations=${appearance.enableAnimations}`,
       `Editor/Files: autoSave=${filesAndWorkflow.autoSave}, spellCheck=${editor.spellCheck}, slashCmd=${editor.enableSlashCommand}, readingPreview=${editor.readingModeLivePreview}, toolbar=${editor.showToolbar}, txtView=(lines:${editor.plainTextLineNumbers},mono:${editor.plainTextMonospace}), defaultExt=.${filesAndWorkflow.defaultExtension}`,
-      `AI/Sync: provider=${aiAndSync.aiProvider}, storage=${aiAndSync.storageMode}, gdriveConnected=${aiAndSync.isGoogleDriveConnected}`,
-      `Workspace: name="${workspace.name || "(none)"}", notes=${workspace.stats.totalNotes} (locked=${workspace.stats.lockedNotesCount}), favorites=${workspace.stats.favoriteCount}, trash=${workspace.stats.trashCount}, splitView=${workspace.splitViewActive}`,
+      `AI/Sync: provider=${aiAndSync.aiProvider}, imageFallbackPollinations=${aiAndSync.autoFallbackImageToPollinations}, storage=${aiAndSync.storageMode}, gdriveConnected=${aiAndSync.isGoogleDriveConnected}`,
+      `Workspace: name="${workspace.name || "(none)"}", totalFiles=${workspace.stats.totalNotes} (notes=${workspace.stats.textNotesCount}, mediaOther=${workspace.stats.mediaAndOtherCount}, locked=${workspace.stats.lockedNotesCount}; excludes cache/hidden/system files), favorites=${workspace.stats.favoriteCount}, trash=${workspace.stats.trashCount}, splitView=${workspace.splitViewActive}`,
     ];
     if (workspace.activeNote) {
       const an = workspace.activeNote;
@@ -608,11 +630,11 @@ export function formatLunoAiLiveContextForPrompt(
       : []),
     `- Editor Preferences: showToolbar=${editor.showToolbar}, showWordCount=${editor.showWordCount}, autoPairBrackets=${editor.autoPairBrackets}, codeLineNumbers=${editor.showCodeLineNumbers}, codeIndentGuides=${editor.showCodeIndentGuides}, highlightInlineCode=${editor.highlightInlineCode}, plainTextLineNumbers=${editor.plainTextLineNumbers}, plainTextMonospace=${editor.plainTextMonospace}, spellCheck=${editor.spellCheck}, wrongLanguageSuggestion=${editor.wrongLanguageSuggestion}, globalFixLanguage=${editor.globalFixLanguage}, fixLanguageSwitchKeyboard=${editor.fixLanguageSwitchKeyboard}, smartTypography=${editor.smartTypography}, slashCommand=${editor.enableSlashCommand}, toggleHeading=${editor.toggleHeading}, readingModeLivePreview=${editor.readingModeLivePreview}`,
     `- Files & Workflow: autoSave=${filesAndWorkflow.autoSave}, reopenTabs=${filesAndWorkflow.reopenTabs}, onStartup=${filesAndWorkflow.onStartup}, defaultExtension=.${filesAndWorkflow.defaultExtension}, newFilePattern=${filesAndWorkflow.newFilePattern}, defaultTemplates=(md:${filesAndWorkflow.defaultTemplateMd}, txt:${filesAndWorkflow.defaultTemplateTxt}, html:${filesAndWorkflow.defaultTemplateHtml}, canvas:${filesAndWorkflow.defaultTemplateCanvas}), showFileIcons=${filesAndWorkflow.showFileIcons}, showFileExtensions=${filesAndWorkflow.showFileExtensions}, showFileTypeBadges=${filesAndWorkflow.showFileTypeBadges}, autoFolderIcons=${filesAndWorkflow.autoFolderIcons}, confirmBeforeDelete=${filesAndWorkflow.confirmBeforeDelete}, confirmBeforeExit=${filesAndWorkflow.confirmBeforeExit}, trashRetentionDays=${filesAndWorkflow.trashRetentionDays}, autoEmptyTrash=${filesAndWorkflow.autoEmptyTrash}`,
-    `- AI & Sync: provider=${aiAndSync.aiProvider}, geminiModel=${aiAndSync.aiModel}, ollamaModel=${aiAndSync.ollamaModel}, autoFallbackToOllama=${aiAndSync.autoFallbackToOllama}, geminiConfigured=${aiAndSync.isGeminiConfigured}, storageMode=${aiAndSync.storageMode}, googleDriveConnected=${aiAndSync.isGoogleDriveConnected}`,
+    `- AI & Sync: provider=${aiAndSync.aiProvider}, geminiModel=${aiAndSync.aiModel}, ollamaModel=${aiAndSync.ollamaModel}, autoFallbackToOllama=${aiAndSync.autoFallbackToOllama}, autoFallbackImageToPollinations=${aiAndSync.autoFallbackImageToPollinations}, geminiConfigured=${aiAndSync.isGeminiConfigured}, pollinationsKeyConfigured=${aiAndSync.isPollinationsKeyConfigured}, storageMode=${aiAndSync.storageMode}, googleDriveConnected=${aiAndSync.isGoogleDriveConnected}`,
     ...(customShortcuts.length > 0
       ? [`- Customized Shortcuts: ${customShortcuts.map((s) => `${s.id}=${s.binding}`).join(", ")}`]
       : []),
-    `- Workspace: name="${workspace.name || "(no folder opened)"}", sidebarOpen=${workspace.sidebarOpen ?? "unknown"}, splitViewActive=${workspace.splitViewActive}, totalNotes=${workspace.stats.totalNotes} (unlocked=${workspace.stats.unlockedNotesCount}, pinLocked=${workspace.stats.lockedNotesCount}), favorites=${workspace.stats.favoriteCount}, folders=${workspace.stats.folderCount}, trashItems=${workspace.stats.trashCount}`,
+    `- Workspace: name="${workspace.name || "(no folder opened)"}", sidebarOpen=${workspace.sidebarOpen ?? "unknown"}, splitViewActive=${workspace.splitViewActive}, totalFiles=${workspace.stats.totalNotes} (notesAndDocs=${workspace.stats.textNotesCount}, mediaAndOther=${workspace.stats.mediaAndOtherCount}, unlocked=${workspace.stats.unlockedNotesCount}, pinLocked=${workspace.stats.lockedNotesCount}; excludes cache/temp/hidden/attachment files), favorites=${workspace.stats.favoriteCount}, folders=${workspace.stats.folderCount}, trashItems=${workspace.stats.trashCount}`,
   ];
 
   if (workspace.openTabs.length > 0) {

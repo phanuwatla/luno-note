@@ -20,7 +20,7 @@ import {
   Play,
   LayoutGrid,
   List,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import {
   Tooltip,
   TooltipContent,

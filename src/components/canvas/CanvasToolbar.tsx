@@ -49,7 +49,7 @@ import {
   Images,
   Sticker,
   Upload,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -74,6 +74,7 @@ import {
   ANNOTATION_TOOL_RANGES,
 } from "@/lib/annotationPresets";
 import { CANVAS_COLOR_PRESETS, type CanvasGroupLayoutAction } from "@/lib/canvas/canvasGeometry";
+import { isCanvasStickerNode } from "@/lib/canvas/canvasSchema";
 import {
   ALL_CANVAS_NODE_SHAPES,
   CANVAS_SHAPE_CATALOG,
@@ -423,9 +424,13 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
     }
   };
 
+  const allSelectedAreStickers =
+    selectedNodes.length > 0 && selectedNodes.every((n) => isCanvasStickerNode(n));
+  const colorableSelectedNodes = selectedNodes.filter((n) => !isCanvasStickerNode(n));
   const sharedNodeColor: CanvasColor | undefined =
-    selectedNodes.length > 0 && selectedNodes.every((n) => n.color === selectedNodes[0].color)
-      ? selectedNodes[0].color
+    colorableSelectedNodes.length > 0 &&
+    colorableSelectedNodes.every((n) => n.color === colorableSelectedNodes[0].color)
+      ? colorableSelectedNodes[0].color
       : undefined;
   const activeNodeColorHex = resolvePresetHex(sharedNodeColor);
   const activeEdgeColorHex = resolvePresetHex(selectedEdge?.color);
@@ -1121,7 +1126,7 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
   return (
     <div
       data-canvas-toolbar-wrapper="true"
-      className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3 py-2 sm:px-4 md:px-6 bg-transparent select-none"
+      className="pointer-events-none absolute inset-x-0 top-0 z-20 px-[clamp(0.75rem,2.5%,1.5rem)] py-2 bg-transparent select-none"
       style={{ fontFamily: "var(--app-font-family, inherit)" }}
     >
       <div
@@ -1600,7 +1605,7 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
                       onFillOpacity: (op) => onUpdateSelectedNodesStyle({ fillOpacity: op }),
                     })}
                   </>
-                ) : (
+                ) : !allSelectedAreStickers ? (
                   <Popover>
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -1666,7 +1671,7 @@ export const CanvasToolbar = React.memo(function CanvasToolbar({
                       />
                     </PopoverContent>
                   </Popover>
-                )}
+                ) : null}
 
                 {isSingleGroupSelected && renderGroupArrangePopover()}
 

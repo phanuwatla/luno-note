@@ -176,6 +176,7 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
                   stroke="transparent"
                   strokeWidth={hitStrokeWidth}
                   onPointerDown={(e) => {
+                    if (e.button === 1) return;
                     e.stopPropagation();
                     onSelectEdge(edge.id);
                   }}
@@ -223,6 +224,7 @@ export const CanvasEdgeLayer = React.memo(function CanvasEdgeLayer({
                   onPointerDown={
                     interactive && editingEdgeId !== edge.id
                       ? (e) => {
+                          if (e.button === 1) return;
                           e.stopPropagation();
                           onSelectEdge(edge.id);
                         }

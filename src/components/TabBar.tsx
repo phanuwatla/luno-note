@@ -17,7 +17,7 @@ import {
   Layers,
   Folder,
   Link as LinkIcon,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { SparklesIcon as Sparkles } from "@/components/icons/SparklesIcon";
 import type { Note } from "@/hooks/useNotes";
 import { Columns2Icon } from "@/components/icons/Columns2Icon";
@@ -44,10 +44,22 @@ import { toast } from "@/hooks/use-toast";
 import { APP_VERSION } from "@/lib/appVersion";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { getNoteDisplayName } from "@/lib/fileIconUtils";
+import {
+  type TabPaneId,
+  LUNO_TAB_DRAG_MIME,
+  clearActiveTabDrag,
+  getActiveTabDrag,
+  hasTabDragData,
+  readTabDragPayload,
+  serializeTabDragPayload,
+  setActiveTabDrag,
+  subscribeActiveTabDrag,
+} from "@/lib/splitTabTransfer";
 
 interface TabBarProps {
   tabs: Note[];
   activeTabId: string | null;
+  paneId?: TabPaneId;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onCloseOtherTabs?: (keepId: string) => void;
@@ -58,6 +70,7 @@ interface TabBarProps {
   onSplitTab?: (id: string) => void;
   onNewTab?: () => void;
   onReorderTabs?: (fromIndex: number, toIndex: number) => void;
+  onMoveTabFromPane?: (tabId: string, sourcePane: TabPaneId, targetIndex?: number) => void;
   showWindowControls?: boolean;
   onCloseSplit?: () => void;
 }
@@ -123,6 +136,7 @@ interface TabItemProps {
   settings: any;
   label: string;
   isDragging: boolean;
+  dropIndicatorSide: "left" | "right" | null;
   activeTabRef: React.RefObject<HTMLDivElement | null> | null;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
@@ -133,9 +147,9 @@ interface TabItemProps {
   onReloadTab?: (id: string) => void;
   onNewTab?: () => void;
   onSplitTab?: (id: string) => void;
-  onDragStart: (e: React.DragEvent, index: number) => void;
+  onDragStart: (e: React.DragEvent, index: number, tabId: string) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent, index: number) => void;
   onDragEnd: () => void;
   t: (key: string, ...args: any[]) => string;
 }
@@ -149,6 +163,7 @@ const TabItem = React.memo(function TabItem({
   settings,
   label,
   isDragging,
+  dropIndicatorSide,
   activeTabRef,
   onSelectTab,
   onCloseTab,
@@ -225,9 +240,9 @@ const TabItem = React.memo(function TabItem({
           ref={isActive ? activeTabRef : null}
           draggable
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-          onDragStart={(e) => onDragStart(e, index)}
+          onDragStart={(e) => onDragStart(e, index, note.id)}
           onDragOver={(e) => onDragOver(e, index)}
-          onDrop={onDrop}
+          onDrop={(e) => onDrop(e, index)}
           onDragEnd={onDragEnd}
           onAuxClick={(e) => {
             if (e.button === 1) {
@@ -236,8 +251,10 @@ const TabItem = React.memo(function TabItem({
             }
           }}
           data-tab-item="true"
+          data-tab-id={note.id}
           data-active={isActive ? "true" : "false"}
-          className={`group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-1.5 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 luno-tab-enter ${
+          data-drop-indicator={dropIndicatorSide ?? undefined}
+          className={`relative group flex flex-1 min-w-[40px] max-w-[196px] cursor-pointer items-center gap-1.5 rounded-t-xl px-3 py-2 text-[12.5px] transition-all duration-150 luno-tab-enter ${
             isDragging ? "opacity-40 scale-[0.98] bg-muted/60" : ""
           } ${
             isActive
@@ -246,6 +263,18 @@ const TabItem = React.memo(function TabItem({
           }`}
           onClick={() => onSelectTab(note.id)}
         >
+          {dropIndicatorSide === "left" && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-1.5 bottom-1.5 z-20 w-0.5 rounded-full bg-primary"
+            />
+          )}
+          {dropIndicatorSide === "right" && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-1.5 bottom-1.5 z-20 w-0.5 rounded-full bg-primary"
+            />
+          )}
           <NoteIcon note={note} isActive={isActive} pack={pack} settings={settings} />
           <span className="min-w-0 flex-1 truncate">{label}</span>
 
@@ -429,6 +458,7 @@ const TabItem = React.memo(function TabItem({
 function TabBarComponent({
   tabs,
   activeTabId,
+  paneId = "main",
   onSelectTab,
   onCloseTab,
   onCloseOtherTabs,
@@ -439,6 +469,7 @@ function TabBarComponent({
   onSplitTab,
   onNewTab,
   onReorderTabs,
+  onMoveTabFromPane,
   showWindowControls = true,
   onCloseSplit,
 }: TabBarProps) {
@@ -447,6 +478,10 @@ function TabBarComponent({
   const pack = settings?.iconPack || "lucide";
 
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [crossDropIndex, setCrossDropIndex] = useState<number | null>(null);
+  const [isAnyTabDragging, setIsAnyTabDragging] = useState<boolean>(() => getActiveTabDrag() !== null);
+  const crossDropIndexRef = useRef<number | null>(null);
+  crossDropIndexRef.current = crossDropIndex;
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activeTabRef = useRef<HTMLDivElement | null>(null);
@@ -457,38 +492,152 @@ function TabBarComponent({
     }
   }, [activeTabId]);
 
-  const handleDragStart = useCallback((e: React.DragEvent, index: number) => {
-    setDraggedIndex(index);
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", String(index));
-  }, []);
-
-  const handleDragOver = useCallback((e: React.DragEvent, index: number) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    setDraggedIndex((prevDragged) => {
-      if (prevDragged !== null && prevDragged !== index) {
-        onReorderTabs?.(prevDragged, index);
-        return index;
+  useEffect(() => {
+    return subscribeActiveTabDrag((drag) => {
+      setIsAnyTabDragging(Boolean(drag));
+      if (!drag) {
+        setDraggedIndex(null);
+        setCrossDropIndex(null);
       }
-      return prevDragged;
     });
-  }, [onReorderTabs]);
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDraggedIndex(null);
   }, []);
+
+  const handleDragStart = useCallback(
+    (e: React.DragEvent, index: number, tabId: string) => {
+      const payload = { tabId, sourcePane: paneId, sourceIndex: index };
+      setDraggedIndex(index);
+      setCrossDropIndex(null);
+      setActiveTabDrag(payload);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData(LUNO_TAB_DRAG_MIME, serializeTabDragPayload(payload));
+      e.dataTransfer.setData("text/plain", String(index));
+    },
+    [paneId]
+  );
+
+  const computeInsertIndex = useCallback((e: React.DragEvent, index: number) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (rect.width > 0 && e.clientX < rect.left + rect.width / 2) {
+      return index;
+    }
+    return index + 1;
+  }, []);
+
+  const handleItemDragOver = useCallback(
+    (e: React.DragEvent, index: number) => {
+      if (!hasTabDragData(e.dataTransfer)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+
+      const activeDrag = getActiveTabDrag();
+      const isCrossPane =
+        (activeDrag !== null && activeDrag.sourcePane !== paneId) ||
+        (activeDrag === null && draggedIndex === null);
+
+      if (isCrossPane) {
+        if (!onMoveTabFromPane) return;
+        const insertIdx = computeInsertIndex(e, index);
+        setCrossDropIndex(insertIdx);
+        return;
+      }
+
+      setCrossDropIndex(null);
+      setDraggedIndex((prevDragged) => {
+        if (prevDragged !== null && prevDragged !== index) {
+          onReorderTabs?.(prevDragged, index);
+          if (activeDrag && activeDrag.sourcePane === paneId) {
+            setActiveTabDrag({ ...activeDrag, sourceIndex: index });
+          }
+          return index;
+        }
+        return prevDragged;
+      });
+    },
+    [paneId, draggedIndex, onMoveTabFromPane, onReorderTabs, computeInsertIndex]
+  );
+
+  const handleBarDragOver = useCallback(
+    (e: React.DragEvent) => {
+      if (!hasTabDragData(e.dataTransfer)) return;
+      const activeDrag = getActiveTabDrag();
+      if (activeDrag && activeDrag.sourcePane === paneId) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        return;
+      }
+      if (!onMoveTabFromPane) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setCrossDropIndex(tabs.length);
+    },
+    [paneId, onMoveTabFromPane, tabs.length]
+  );
+
+  const handleBarDragLeave = useCallback((e: React.DragEvent) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && e.currentTarget.contains(nextTarget)) {
+      return;
+    }
+    setCrossDropIndex(null);
+  }, []);
+
+  const handleItemDrop = useCallback(
+    (e: React.DragEvent, index: number) => {
+      if (!hasTabDragData(e.dataTransfer)) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const payload = readTabDragPayload(e.dataTransfer);
+      const targetIdx = crossDropIndexRef.current ?? computeInsertIndex(e, index);
+      setDraggedIndex(null);
+      setCrossDropIndex(null);
+      clearActiveTabDrag();
+
+      if (payload && payload.sourcePane !== paneId && onMoveTabFromPane) {
+        onMoveTabFromPane(payload.tabId, payload.sourcePane, targetIdx);
+      }
+    },
+    [paneId, onMoveTabFromPane, computeInsertIndex]
+  );
+
+  const handleBarDrop = useCallback(
+    (e: React.DragEvent) => {
+      if (!hasTabDragData(e.dataTransfer)) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const payload = readTabDragPayload(e.dataTransfer);
+      const targetIdx = crossDropIndexRef.current ?? tabs.length;
+      setDraggedIndex(null);
+      setCrossDropIndex(null);
+      clearActiveTabDrag();
+
+      if (payload && payload.sourcePane !== paneId && onMoveTabFromPane) {
+        onMoveTabFromPane(payload.tabId, payload.sourcePane, targetIdx);
+      }
+    },
+    [paneId, onMoveTabFromPane, tabs.length]
+  );
 
   const handleDragEnd = useCallback(() => {
     setDraggedIndex(null);
+    setCrossDropIndex(null);
+    clearActiveTabDrag();
   }, []);
 
   return (
       <div
         data-tabbar="true"
-        className="relative flex items-center justify-between bg-sidebar-accent/50 h-10 select-none shrink-0 border-b border-border/30"
-        style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
+        data-tabbar-pane={paneId}
+        data-tabbar-drop-active={crossDropIndex !== null ? "true" : undefined}
+        onDragOver={handleBarDragOver}
+        onDragLeave={handleBarDragLeave}
+        onDrop={handleBarDrop}
+        className={`relative flex items-center justify-between h-10 select-none shrink-0 border-b border-border/30 transition-colors ${
+          crossDropIndex !== null ? "bg-primary/[0.08]" : "bg-sidebar-accent/50"
+        }`}
+        style={{ WebkitAppRegion: isAnyTabDragging ? "no-drag" : "drag" } as React.CSSProperties}
       >
         <div
           ref={scrollRef}
@@ -542,6 +691,12 @@ function TabBarComponent({
                 ? (note.title || note.fileName || t("webViewer.title"))
                 : getNoteDisplayName(note, settings?.showFileExtensions === true, t("editor.untitled"));
               const isDragging = draggedIndex === index;
+              const dropIndicatorSide: "left" | "right" | null =
+                crossDropIndex === index
+                  ? "left"
+                  : crossDropIndex === index + 1 && index === tabs.length - 1
+                  ? "right"
+                  : null;
 
               return (
                 <TabItem
@@ -554,6 +709,7 @@ function TabBarComponent({
                   settings={settings}
                   label={label}
                   isDragging={isDragging}
+                  dropIndicatorSide={dropIndicatorSide}
                   activeTabRef={activeTabRef}
                   onSelectTab={onSelectTab}
                   onCloseTab={onCloseTab}
@@ -565,8 +721,8 @@ function TabBarComponent({
                   onNewTab={onNewTab}
                   onSplitTab={onSplitTab}
                   onDragStart={handleDragStart}
-                  onDragOver={handleDragOver}
-                  onDrop={handleDrop}
+                  onDragOver={handleItemDragOver}
+                  onDrop={handleItemDrop}
                   onDragEnd={handleDragEnd}
                   t={t}
                 />
@@ -621,8 +777,16 @@ function TabBarComponent({
 
 function areTabBarPropsEqual(prevProps: TabBarProps, nextProps: TabBarProps): boolean {
   if (prevProps.activeTabId !== nextProps.activeTabId) return false;
+  if (prevProps.paneId !== nextProps.paneId) return false;
   if (prevProps.onSelectTab !== nextProps.onSelectTab) return false;
   if (prevProps.onCloseTab !== nextProps.onCloseTab) return false;
+  if (prevProps.onCloseOtherTabs !== nextProps.onCloseOtherTabs) return false;
+  if (prevProps.onCloseAllTabs !== nextProps.onCloseAllTabs) return false;
+  if (prevProps.onCloseTabsToRight !== nextProps.onCloseTabsToRight) return false;
+  if (prevProps.onSplitTab !== nextProps.onSplitTab) return false;
+  if (prevProps.onNewTab !== nextProps.onNewTab) return false;
+  if (prevProps.onReorderTabs !== nextProps.onReorderTabs) return false;
+  if (prevProps.onMoveTabFromPane !== nextProps.onMoveTabFromPane) return false;
   if (prevProps.showWindowControls !== nextProps.showWindowControls) return false;
   if (prevProps.onCloseSplit !== nextProps.onCloseSplit) return false;
 

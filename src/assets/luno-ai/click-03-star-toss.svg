@@ -1,0 +1,99 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>Luno AI: Star toss</title>
+  <defs>
+    <linearGradient id="luno-toss-mint" gradientUnits="userSpaceOnUse" x1="28" y1="24" x2="98" y2="110">
+      <stop stop-color="#A0F4BC" />
+      <stop offset=".46" stop-color="#56DDB0" />
+      <stop offset="1" stop-color="#189986" />
+    </linearGradient>
+    <radialGradient id="luno-toss-light" gradientUnits="userSpaceOnUse" cx="33" cy="26" r="75" gradientTransform="translate(2 3)">
+      <stop stop-color="#E0FFD2" stop-opacity=".43" />
+      <stop offset="1" stop-color="#E0FFD2" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="luno-toss-sparkle-mint" gradientUnits="userSpaceOnUse" x1="87" y1="14" x2="105" y2="36">
+      <stop stop-color="#7DE7B2" />
+      <stop offset="1" stop-color="#22A68B" />
+    </linearGradient>
+    <linearGradient id="luno-toss-puff-base" x1="19%" y1="3%" x2="77%" y2="99%">
+      <stop offset="0" stop-color="#A4F2C2" stop-opacity="1" />
+      <stop offset="0.36" stop-color="#62DBAE" stop-opacity="1" />
+      <stop offset="0.73" stop-color="#32B89A" stop-opacity="1" />
+      <stop offset="1" stop-color="#219780" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="luno-toss-puff-shade" x1="0%" y1="44%" x2="100%" y2="55%">
+      <stop offset="0" stop-color="#B1F6D2" stop-opacity="0.2" />
+      <stop offset="0.29" stop-color="#D6FFE0" stop-opacity="0.12" />
+      <stop offset="0.57" stop-color="#087C69" stop-opacity="0" />
+      <stop offset="0.81" stop-color="#087C69" stop-opacity="0.19" />
+      <stop offset="1" stop-color="#0C7266" stop-opacity="0.46" />
+    </linearGradient>
+    <radialGradient id="luno-toss-puff-sheen" cx="29%" cy="28%" r="69%" fx="26%" fy="23%">
+      <stop offset="0" stop-color="#E4FFD5" stop-opacity="0.61" />
+      <stop offset="0.33" stop-color="#D7FFD3" stop-opacity="0.27" />
+      <stop offset="0.68" stop-color="#CDFED6" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#C6FDE1" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <g data-reaction="still" display="none" class="luno-toss-rest">
+    <g data-part="turn">
+      <g transform="translate(64 63)">
+        <g data-part="turnSize">
+          <g transform="translate(-64 -63)" data-chunk="carrier">
+            <g data-part="body">
+              <g data-part="lean">
+                <path fill="url(#luno-toss-mint)" d="M 13,64 C 13,41 32,19 58,15 C 65,14 71,15 71,19 C 71,22 67,25 67,30 C 67,37 75,40 83,40 C 102,40 115,53 115,70 C 115,90 99,104 77,104 L 53,104 C 48,104 45,106 40,109 L 32,114 C 28,116 24,114 25,109 L 27,98 C 27.5,95.5 27,94 25,92 C 17,84 13,75 13,64 Z" />
+                <path fill="url(#luno-toss-light)" d="M 13,64 C 13,41 32,19 58,15 C 65,14 71,15 71,19 C 71,22 67,25 67,30 C 67,37 75,40 83,40 C 102,40 115,53 115,70 C 115,90 99,104 77,104 L 53,104 C 48,104 45,106 40,109 L 32,114 C 28,116 24,114 25,109 L 27,98 C 27.5,95.5 27,94 25,92 C 17,84 13,75 13,64 Z" />
+                <g data-part="eyes">
+                  <path fill="#FFFFFF" d="M 42,60 C 43,55 46.5,52.5 51,53.2 C 55.5,53.9 57.5,57.6 56.7,62.1 L 55.4,69.4 C 54.5,74.3 51,76.8 46.7,76.1 C 42.4,75.4 40,72 41,67.3 Z M 68.6,62.8 C 69.5,57.9 73,55.3 77.3,56 C 81.7,56.7 84.1,60.2 83.2,64.9 L 81.9,72.3 C 81,77.1 77.5,79.6 73.2,78.9 C 68.8,78.2 66.6,74.7 67.4,70 Z" />
+                </g>
+              </g>
+            </g>
+            <g data-part="star">
+              <g transform="translate(97.6 23.1)">
+                <g data-part="starbeat">
+                  <g transform="translate(-97.6 -23.1)">
+                    <path transform="translate(1 -2)" fill="url(#luno-toss-sparkle-mint)" d="M96.6000,11.8000 C97.5709,11.8000 98.1428,12.4650 98.7147,13.7817 C99.9117,16.5215 100.2309,18.7160 101.6141,20.0859 C102.9840,21.4691 105.1785,21.7883 107.9183,22.9853 C109.2350,23.5572 109.9000,24.1291 109.9000,25.1000 C109.9000,26.0709 109.2350,26.6428 107.9183,27.2147 C105.1785,28.4117 102.9840,28.7309 101.6141,30.1141 C100.2309,31.4840 99.9117,33.6785 98.7147,36.4183 C98.1428,37.7350 97.5709,38.4000 96.6000,38.4000 C95.6291,38.4000 95.0572,37.7350 94.4853,36.4183 C93.2883,33.6785 92.9691,31.4840 91.5859,30.1141 C90.2160,28.7309 88.0215,28.4117 85.2817,27.2147 C83.9650,26.6428 83.3000,26.0709 83.3000,25.1000 C83.3000,24.1291 83.9650,23.5572 85.2817,22.9853 C88.0215,21.7883 90.2160,21.4691 91.5859,20.0859 C92.9691,18.7160 93.2883,16.5215 94.4853,13.7817 C95.0572,12.4650 95.6291,11.8000 96.6000,11.8000 Z" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g data-reaction="toss" display="inline" data-ms="1750" class="luno-toss-motion">
+    <g data-part="turn">
+      <g transform="translate(64 63)">
+        <g data-part="turnSize">
+          <g transform="translate(-64 -63)" data-chunk="carrier">
+            <g data-part="body">
+              <animateTransform attributeName="transform" type="translate" begin="0s" dur="1.75s" restart="always" fill="remove" calcMode="spline" keyTimes="0;0.18;0.4;0.7;0.87;1" keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1" values="0 0;0 6.8;0 7.6;0 7.6;0 3.8;0 0" />
+              <g data-part="lean">
+                <path fill="url(#luno-toss-mint)" d="M 13,64 C 13,41 32,19 58,15 C 65,14 71,15 71,19 C 71,22 67,25 67,30 C 67,37 75,40 83,40 C 102,40 115,53 115,70 C 115,90 99,104 77,104 L 53,104 C 48,104 45,106 40,109 L 32,114 C 28,116 24,114 25,109 L 27,98 C 27.5,95.5 27,94 25,92 C 17,84 13,75 13,64 Z" />
+                <path fill="url(#luno-toss-light)" d="M 13,64 C 13,41 32,19 58,15 C 65,14 71,15 71,19 C 71,22 67,25 67,30 C 67,37 75,40 83,40 C 102,40 115,53 115,70 C 115,90 99,104 77,104 L 53,104 C 48,104 45,106 40,109 L 32,114 C 28,116 24,114 25,109 L 27,98 C 27.5,95.5 27,94 25,92 C 17,84 13,75 13,64 Z" />
+                <g data-part="eyes">
+                  <animateTransform attributeName="transform" type="translate" begin="0s" dur="1.75s" restart="always" fill="remove" calcMode="spline" keyTimes="0;0.19;0.4;0.55;0.71;0.88;1" keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1" values="0 0;3 -3.4;-3.5 -4.2;-6.8 -3.5;-2 -4;3.3 -2.6;0 0" />
+                  <path fill="#FFFFFF" d="M 42,60 C 43,55 46.5,52.5 51,53.2 C 55.5,53.9 57.5,57.6 56.7,62.1 L 55.4,69.4 C 54.5,74.3 51,76.8 46.7,76.1 C 42.4,75.4 40,72 41,67.3 Z M 68.6,62.8 C 69.5,57.9 73,55.3 77.3,56 C 81.7,56.7 84.1,60.2 83.2,64.9 L 81.9,72.3 C 81,77.1 77.5,79.6 73.2,78.9 C 68.8,78.2 66.6,74.7 67.4,70 Z" />
+                </g>
+              </g>
+            </g>
+            <g data-part="star">
+              <animateTransform attributeName="transform" type="translate" begin="0s" dur="1.75s" restart="always" fill="remove" calcMode="spline" keyTimes="0;0.15;0.29;0.49;0.61;0.76;0.89;1" keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1" values="0 0;-5 -5.3;-25 -11.5;-53 -11.0;-42 -11.2;-19 -10.2;-4 -3.1;0 0" />
+              <g transform="translate(97.6 23.1)">
+                <g data-part="starbeat">
+                  <animateTransform attributeName="transform" type="scale" begin="0s" dur="1.75s" restart="always" fill="remove" calcMode="spline" keyTimes="0;0.16;0.28;0.57;0.73;0.88;1" keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1" values="1;0.72;0.55;0.55;0.58;0.81;1" />
+                  <g transform="translate(-97.6 -23.1)">
+                    <path transform="translate(1 -2)" fill="url(#luno-toss-sparkle-mint)" d="M96.6000,11.8000 C97.5709,11.8000 98.1428,12.4650 98.7147,13.7817 C99.9117,16.5215 100.2309,18.7160 101.6141,20.0859 C102.9840,21.4691 105.1785,21.7883 107.9183,22.9853 C109.2350,23.5572 109.9000,24.1291 109.9000,25.1000 C109.9000,26.0709 109.2350,26.6428 107.9183,27.2147 C105.1785,28.4117 102.9840,28.7309 101.6141,30.1141 C100.2309,31.4840 99.9117,33.6785 98.7147,36.4183 C98.1428,37.7350 97.5709,38.4000 96.6000,38.4000 C95.6291,38.4000 95.0572,37.7350 94.4853,36.4183 C93.2883,33.6785 92.9691,31.4840 91.5859,30.1141 C90.2160,28.7309 88.0215,28.4117 85.2817,27.2147 C83.9650,26.6428 83.3000,26.0709 83.3000,25.1000 C83.3000,24.1291 83.9650,23.5572 85.2817,22.9853 C88.0215,21.7883 90.2160,21.4691 91.5859,20.0859 C92.9691,18.7160 93.2883,16.5215 94.4853,13.7817 C95.0572,12.4650 95.6291,11.8000 96.6000,11.8000 Z" />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <style>@media (prefers-reduced-motion: reduce) { .luno-toss-rest {display:inline} .luno-toss-motion {display:none} }</style>
+</svg>

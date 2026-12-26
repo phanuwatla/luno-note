@@ -23,7 +23,7 @@ import {
   ArrowRight,
   LayoutGrid,
   List,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
@@ -285,12 +285,12 @@ export default function TagsTabView({
   };
 
   return (
-      <div data-tags-view="true" className="flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
+      <div data-tags-view="true" className="@container flex-1 h-full overflow-hidden bg-background text-foreground select-none flex flex-col">
         <div className="max-w-5xl w-full mx-auto px-6 py-5 flex-1 flex flex-col gap-4 h-full min-h-0 overflow-hidden">
           {/* 1. Header Section */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
+          <div className="flex flex-col @md:flex-row @md:items-center justify-between gap-3 shrink-0 pb-1">
             <div className="space-y-0.5">
-              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl @md:text-2xl font-bold tracking-tight text-foreground">
                 {t("tags.tags")}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -299,8 +299,8 @@ export default function TagsTabView({
             </div>
 
             {/* Functional Search Input Box & Controls */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary w-full sm:w-56 md:w-64 transition-all shadow-none group">
+            <div className="flex items-center gap-2.5 w-full @md:w-auto shrink-0">
+              <div data-search-box="true" className="flex h-9 items-center gap-2 rounded-xl bg-sidebar-accent/50 px-3.5 border border-sidebar-border/40 hover:border-primary/60 focus-within:border-primary flex-1 min-w-0 @md:flex-none @md:w-64 transition-all shadow-none group">
                 {renderIcon("search", "h-4 w-4 shrink-0 text-muted-foreground")}
                 <input
                   ref={searchInputRef}
@@ -658,9 +658,9 @@ export default function TagsTabView({
                     <Star className="h-3.5 w-3.5 text-muted-foreground/60" />
                   </div>
                   <div className="flex-1 min-w-[140px] px-2 truncate">{t("trash.file")}</div>
-                  <div className="w-44 lg:w-56 hidden md:block px-2 shrink-0 truncate">{t("favorites.location")}</div>
-                  <div className="w-32 hidden sm:block px-2 shrink-0 truncate">{t("favorites.modified")}</div>
-                  <div className="w-20 hidden lg:block px-2 shrink-0 truncate">{t("trash.type")}</div>
+                  <div className="w-44 @lg:w-56 hidden @md:block px-2 shrink-0 truncate">{t("favorites.location")}</div>
+                  <div className="w-32 hidden @sm:block px-2 shrink-0 truncate">{t("favorites.modified")}</div>
+                  <div className="w-20 hidden @lg:block px-2 shrink-0 truncate">{t("trash.type")}</div>
                   <div className="w-8 px-1 shrink-0"></div>
                 </div>
 
@@ -785,7 +785,7 @@ export default function TagsTabView({
                         </div>
 
                         {/* Location */}
-                        <div className="w-44 lg:w-56 hidden md:flex items-center gap-1.5 px-2 text-muted-foreground overflow-hidden shrink-0">
+                        <div className="w-44 @lg:w-56 hidden @md:flex items-center gap-1.5 px-2 text-muted-foreground overflow-hidden shrink-0">
                           {renderFolderIcon(note.folderPath, "h-3.5 w-3.5")}
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -800,12 +800,12 @@ export default function TagsTabView({
                         </div>
 
                         {/* Modified Date */}
-                        <div className="w-32 hidden sm:block px-2 text-muted-foreground text-xs truncate font-normal shrink-0">
+                        <div className="w-32 hidden @sm:block px-2 text-muted-foreground text-xs truncate font-normal shrink-0">
                           {dateFormatted}
                         </div>
 
                         {/* Format Badge */}
-                        <div className="w-20 hidden lg:block px-2 text-muted-foreground text-xs font-normal shrink-0">
+                        <div className="w-20 hidden @lg:block px-2 text-muted-foreground text-xs font-normal shrink-0">
                           <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md border border-border/40 bg-sidebar-accent/60 text-muted-foreground uppercase">
                             .{formatExt.toLowerCase()}
                           </span>
@@ -846,7 +846,7 @@ export default function TagsTabView({
                     }
                   />
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pb-4">
+                  <div className="grid grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-3 gap-3.5 pb-4">
                 <AnimatePresence mode="popLayout">
                   {filteredNotes.map((note) => {
                     const snippet = getCleanSnippet(note);

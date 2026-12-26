@@ -12,7 +12,7 @@ import {
   Languages,
   Scissors,
   Wrench,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import {
   ContextMenu,
   ContextMenuContent,

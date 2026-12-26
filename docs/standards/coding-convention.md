@@ -22,9 +22,9 @@
 
 1. **Path Alias**: Always use `@/` (mapped to `src/`) for cross-folder imports; use relative `./` only for sibling modules inside the same feature folder (e.g., `src/components/editor/`).
 2. **Top-of-File Imports Only**: Never place `import` statements mid-file.
-3. **No Wildcard Icon Imports (`LN-PERF-01`)**:
-   - **Correct**: Import individual icons from `lucide-react` or register pack icons in `src/lib/iconRegistries.ts`.
-   - **Forbidden**: `import * as LucideIcons from "lucide-react"`, `import * as TablerIcons from "@tabler/icons-react"`, `import * as PhosphorIcons from "@phosphor-icons/react"`, `import * as RemixIcons from "@remixicon/react"`, `import * as IconoirIcons from "iconoir-react"`.
+3. **System-Wide Pack-Aware Icons & Zero Wildcard/Direct Icon Imports (`LN-ICON-01`, `LN-PERF-01`)**:
+   - **Correct**: Import standard UI icons from `@/components/shared/AppIcon` (`<AppIcon name="..." />` or pack-aware named exports like `import { Search, Plus, X } from "@/components/shared/AppIcon"`), `<NoteIcon />`, or `getToolbarIcon(key, pack)` (for explicit pack previews). Register any newly required standard icons across all 5 icon packages in `src/lib/iconRegistries.ts`, map all 6 packs in `src/lib/iconPacks.ts` (`TOOLBAR_ICON_MAP`), and export them in `src/components/shared/AppIcon.tsx`. Genuine Custom / Brand icons (e.g., `LunoAIIcon`, `LunoAiLogoIcon`, `LunoLogoIcon`, `GoogleDriveIcon`, `FootnoteIcon`, `AiModelIcon` provider logos) remain exempt from icon-pack switching.
+   - **Forbidden**: Any direct import from `lucide-react`, `@tabler/icons-react`, `@phosphor-icons/react`, `@remixicon/react`, or `iconoir-react` outside `src/lib/iconRegistries.ts`, and any wildcard import (`import * as ...`) on those icon libraries anywhere in `src/` (enforced automatically by `src/lib/securityAndIntegrity.test.ts`).
 4. **No Duplicate Imports**: Never declare duplicate imports from the same module (Vite/OXC rejects duplicate identifier declarations even if `tsc` tolerates identical declarations).
 
 ---
@@ -49,6 +49,7 @@
    - Expensive `localStorage` reads or JSON parsing MUST be inside `useState(() => ...)` or lazy `useRef` initializers, never called unconditionally on every render (see `useTabs.ts`).
 2. **Context Isolation**:
    - Use `useAppSettings()` for user preferences and theme settings.
+   - Use `useIconPack()` (`IconPackContext`) for pack-aware icons so UI icons re-render ONLY when `settings.iconPack` changes (`LN-ICON-01`).
    - Use `useKeyboardLanguage()` for live Thai/English keyboard layout detection — NEVER merge high-frequency typing state back into `AppSettingsContext`.
    - Use `useAppSettingsSafe()` inside shared primitives (`Dialog`, `NoteIcon`) that may render in isolated unit tests without an enclosing provider.
 3. **Effect, Canvas & Startup Hygiene**:

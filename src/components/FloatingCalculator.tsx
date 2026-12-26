@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { FloatingWindow } from "@/components/shared/FloatingWindow";
-import { X, GripHorizontal, Copy, Check, Minus, Maximize2, Calculator } from "lucide-react";
+import { X, GripHorizontal, Copy, Check, Minus, Maximize2, Calculator } from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 

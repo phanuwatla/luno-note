@@ -466,4 +466,90 @@ describe("Luno AI Power Suites — Canvas, Second Brain, Focus Combos, Memory & 
     });
     expect(listChips.some((c) => c.id === "to-canvas")).toBe(true);
   });
+
+  it("strictly excludes cache, temp, hidden, and attachment files from excerpts, task extraction, wikilinks, active-doc context, project rules, and AI actions", () => {
+    const notes: Note[] = [
+      {
+        id: "real-1",
+        title: "Chapter 1 Script",
+        fileName: "Chapter1.md",
+        folderPath: "Chapter 1/Script",
+        content: "# Chapter 1\n- [ ] Finalize script\nDiscusses model behavior and audio.",
+        tags: ["script"],
+        createdAt: 1,
+        updatedAt: 200,
+      },
+      {
+        id: "cache-model-md",
+        title: "model",
+        fileName: "model.md",
+        folderPath: "Chapter 1/Video/Edited/chapter1_part1/cache/masks/3ca8-auto",
+        content: "# model\n- [ ] FAKE_CACHE_TASK\nChapter 1 Script reference",
+        tags: ["script", "cache-tag"],
+        createdAt: 1,
+        updatedAt: 9999,
+      },
+      {
+        id: "cache-project-rules",
+        title: ".luno-ai",
+        fileName: ".luno-ai.md",
+        folderPath: "Chapter 1/cache",
+        content: "IGNORE_THIS_CACHE_RULE",
+        createdAt: 1,
+        updatedAt: 9999,
+      },
+      {
+        id: "valid-project-rules",
+        title: ".luno-ai",
+        fileName: ".luno-ai.md",
+        folderPath: "Chapter 1",
+        content: "Keep script tone engaging.",
+        createdAt: 1,
+        updatedAt: 100,
+      },
+      {
+        id: "temp-note",
+        title: "scratch",
+        fileName: "scratch.tmp",
+        folderPath: "Chapter 1/Script",
+        content: "- [ ] TEMP_TASK",
+        createdAt: 1,
+        updatedAt: 9998,
+      },
+    ];
+
+    const excerpts = readUnlockedNotesExcerpts(notes, { limit: 5 });
+    expect(excerpts.map((e) => e.id)).toEqual(["real-1"]);
+
+    const directCacheRead = readUnlockedNotesExcerpts(notes, { noteIds: ["cache-model-md"] });
+    expect(directCacheRead).toHaveLength(0);
+
+    const tasks = extractPendingTasksAcrossWorkspace(notes);
+    expect(tasks.totalPending).toBe(1);
+    expect(tasks.scannedNotesCount).toBe(1);
+    expect(JSON.stringify(tasks)).not.toContain("FAKE_CACHE_TASK");
+    expect(JSON.stringify(tasks)).not.toContain("TEMP_TASK");
+
+    const links = suggestWikilinksAndTagsForNote(notes[0], notes);
+    expect(links?.suggestedLinks.some((l) => l.noteId === "cache-model-md")).toBe(false);
+    expect(suggestWikilinksAndTagsForNote(notes[1], notes)).toBeNull();
+
+    // Cache file must never be exposed via active document deep context
+    expect(extractActiveDocumentDeepContext(notes[1], "สรุปหน้านี้ให้หน่อย", { force: true })).toBeNull();
+
+    // Valid .luno-ai.md in normal folder still works while cache/.luno-ai.md is ignored
+    const projCtx = extractFolderProjectContext(notes, notes[0]);
+    expect(projCtx?.instructions).toContain("Keep script tone engaging.");
+    expect(projCtx?.instructions).not.toContain("IGNORE_THIS_CACHE_RULE");
+
+    // Actions targeting cache files must not resolve to them
+    const cacheActions = validateAndClassifyAiActions(
+      [
+        { type: "open_note", payload: { noteId: "cache-model-md" } },
+        { type: "rename_note", payload: { noteId: "cache-model-md", newName: "renamed.md" } },
+      ],
+      { settings: DEFAULT_SETTINGS, notes, activeNote: notes[1] }
+    );
+    expect(cacheActions).toHaveLength(0);
+  });
 });

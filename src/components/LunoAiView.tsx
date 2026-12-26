@@ -24,6 +24,9 @@ import {
   History,
   Clock,
   Trash2,
+  Pin,
+  PinOff,
+  MoreHorizontal,
   MessageSquare,
   FilePlus,
   Loader2,
@@ -42,6 +45,8 @@ import {
   Square,
   Image as ImageIcon,
   ImageOff,
+  Video,
+  VideoOff,
   Download,
   Settings,
   Bot,
@@ -53,11 +58,29 @@ import {
   PenLine,
   Cpu,
   RefreshCw,
-} from "lucide-react";
-import { lunoAgentRunner, type LunoAgentRunState } from "@/lib/lunoAgentRunner";
+} from "@/components/shared/AppIcon";
+import { lunoAgentRunner } from "@/lib/lunoAgentRunner";
+import { resolveLunoAiPromptIntent } from "@/lib/lunoAiIntentRouter";
 import { agentCursorController } from "@/hooks/useAgentCursor";
 import { LunoAIIcon } from "@/components/icons/LunoAIIcon";
 import { LunoAiLogoIcon } from "@/components/icons/LunoAiLogoIcon";
+import { GinoHorizontalLogoIcon } from "@/components/icons/GinoHorizontalLogoIcon";
+import {
+  applyThemeToLunoAiClickAnimationSvg,
+  createLunoAiClickAnimationUrl,
+  loadLunoAiClickAnimationSvg,
+  pickRandomLunoAiClickAnimation,
+  type LunoAiClickAnimationId,
+} from "@/lib/lunoAiClickAnimations";
+import {
+  GINO_SNEAK_PEEK_DURATION_MS,
+  hasPlayedGinoSneakPeekInSession,
+  isGinoSneakPeekButtonRevealed,
+  loadGinoSneakPeekUrl,
+  markGinoSneakPeekAutoPlayed,
+  markGinoSneakPeekButtonRevealed,
+  nextGinoSneakPeekPlayId,
+} from "@/lib/ginoSneakPeek";
 import { SparklesIcon as Sparkles } from "@/components/icons/SparklesIcon";
 import { WandSparklesIcon as Wand2 } from "@/components/icons/WandSparklesIcon";
 import { PencilIcon as Pencil } from "@/components/icons/PencilIcon";
@@ -74,9 +97,15 @@ import {
 } from "@/components/shared/WorkspaceFolderTree";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { LunoAiActionCard } from "@/components/shared/LunoAiActionCard";
+import VideoPlayer from "@/components/editor/VideoPlayer";
 import { copyImageToClipboard, downloadMediaFile } from "@/components/editor/mediaContextMenuUtils";
 import { saveImageToIndexedDb, getImageFromIndexedDb, deleteImageFromIndexedDb } from "@/lib/imageStore";
-import { saveAiImageToWorkspaceAttachment, dataUrlToBlob, blobToDataUrl } from "@/lib/aiImageAttachment";
+import {
+  saveAiImageToWorkspaceAttachment,
+  saveAiVideoToWorkspaceAttachment,
+  dataUrlToBlob,
+  blobToDataUrl,
+} from "@/lib/aiImageAttachment";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useLunoAiBridge } from "@/hooks/useLunoAiBridge";
@@ -84,7 +113,6 @@ import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import {
   transcribeAudioWithGemini,
   cleanVoiceTranscription,
-  generateImageWithGemini,
   formatModelName,
   GeminiFreeTierImageError,
   mapAiStatusEventToTranslation,
@@ -103,14 +131,35 @@ import {
 import {
   ensureUniqueChatTitle,
   executeAiChatHistory,
+  executeAiImageGeneration,
+  executeAiVideoGeneration,
   formatFallbackChatTitle,
   generateAiChatTitle,
   isAiProviderConfigured,
+  truncateAtWordBoundary,
+  VideoPaidKeyRequiredError,
+  type GeneratedVideoItem,
+  type ImageGenerationHistoryItem,
+  type VideoAspectRatio,
+  type VideoDurationSeconds,
 } from "@/lib/aiProvider";
 import { isAbortError, warmUpOllamaModel } from "@/lib/ollamaApi";
 import { getScrollBehavior } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -125,27 +174,12 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AiModelIcon } from "@/components/shared/AiModelIcon";
+import { ToastAction } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
 import type { Note } from "@/hooks/useNotes";
 import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { getNoteDefaultIconKey, getDefaultFileIconKey, formatDisplayFileName, getNoteDisplayName } from "@/lib/fileIconUtils";
-
-function stripMarkdownSyntax(text: string): string {
-  if (!text) return "";
-  let clean = text;
-  clean = clean.replace(/<[^>]+>/g, " ");
-  clean = clean.replace(/^#{1,6}\s+/gm, "");
-  clean = clean.replace(/^\s*>\s*/gm, "");
-  clean = clean.replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm, "");
-  clean = clean.replace(/^\s*[-*+]\s+/gm, "");
-  clean = clean.replace(/^\s*\d+\.\s+/gm, "");
-  clean = clean.replace(/```[\s\S]*?```/g, " ");
-  clean = clean.replace(/`([^`]+)`/g, "$1");
-  clean = clean.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
-  clean = clean.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  clean = clean.replace(/(\*\*|__|[*_~]{1,2})/g, "");
-  return clean.replace(/\s+/g, " ").trim();
-}
+import { isAiEligibleWorkspaceNote } from "@/lib/workspaceVisibility";
 
 function extractDefaultFileName(content: string): string {
   const firstHeading = content.match(/^#+\s+(.+)$/m);
@@ -165,8 +199,23 @@ export interface GeneratedMessageImage {
   id: string;
   mimeType: string;
   alt?: string;
+  promptUsed?: string;
   aspectRatio?: ImageAspectRatio;
   dataUrl?: string;
+}
+
+function buildImageHistoryItems(msgs: MessageItem[]): ImageGenerationHistoryItem[] {
+  return (msgs || []).map((m) => {
+    const firstImg = m.generatedImages?.[0];
+    const firstVid = m.generatedVideos?.[0];
+    return {
+      role: m.role,
+      content: m.content || "",
+      isImageGeneration: Boolean(m.isImageGeneration || m.isVideoGeneration),
+      imageTitle: firstImg?.alt || firstVid?.title,
+      imagePromptUsed: firstImg?.promptUsed || firstVid?.promptUsed,
+    };
+  });
 }
 
 function renderActiveGenerationStatusIcon(statusKey: string) {
@@ -230,7 +279,15 @@ function renderActiveGenerationStatusIcon(statusKey: string) {
     case "lunoAi.statusRetryingAction":
       return <RefreshCw className={cls} aria-hidden="true" />;
     case "lunoAi.statusGeneratingImageDetail":
+    case "lunoAi.statusPreparingImagePrompt":
+    case "lunoAi.statusEditingImage":
+    case "lunoAi.statusFallbackPollinations":
       return <ImageIcon className={cls} aria-hidden="true" />;
+    case "lunoAi.statusPreparingVideoPrompt":
+    case "lunoAi.statusGeneratingVideo":
+    case "lunoAi.statusFallbackPollinationsVideo":
+    case "lunoAi.statusSavingVideo":
+      return <Video className={cls} aria-hidden="true" />;
     default:
       return <LunoAIIcon className={cls} aria-hidden="true" />;
   }
@@ -438,6 +495,10 @@ export interface MessageItem {
   generatedImages?: GeneratedMessageImage[];
   isImageGeneration?: boolean;
   imageAspectRatio?: ImageAspectRatio;
+  generatedVideos?: GeneratedVideoItem[];
+  isVideoGeneration?: boolean;
+  videoAspectRatio?: VideoAspectRatio;
+  videoDurationSeconds?: VideoDurationSeconds;
   actions?: ValidatedAiAction[];
   citedNotes?: CitedNoteRef[];
   memorySuggestion?: string;
@@ -449,6 +510,8 @@ export interface ChatSession {
   id: string;
   title: string;
   isAiTitleGenerated?: boolean;
+  isPinned?: boolean;
+  pinnedAt?: number;
   createdAt: number;
   updatedAt?: number;
   messages: MessageItem[];
@@ -469,6 +532,22 @@ export function getSessionLastModified(session: ChatSession): number {
   return session.createdAt || (Number.isFinite(Number(session.id)) ? Number(session.id) : 0);
 }
 
+export function compareChatSessions(a: ChatSession, b: ChatSession): number {
+  const aPinned = Boolean(a?.isPinned);
+  const bPinned = Boolean(b?.isPinned);
+  if (aPinned !== bPinned) {
+    return aPinned ? -1 : 1;
+  }
+  if (aPinned && bPinned) {
+    const aPinnedAt = a.pinnedAt ?? 0;
+    const bPinnedAt = b.pinnedAt ?? 0;
+    if (bPinnedAt !== aPinnedAt) {
+      return bPinnedAt - aPinnedAt;
+    }
+  }
+  return getSessionLastModified(b) - getSessionLastModified(a);
+}
+
 interface LunoAiViewProps {
   notes?: Note[];
   activeNote?: Note | null;
@@ -479,6 +558,10 @@ interface LunoAiViewProps {
   onOpenSettings?: (category?: string) => void;
   onOpenWebTab?: (url: string) => void;
   isSidebar?: boolean;
+  /** Whether this Luno AI view container is currently visible on screen (active tab or open sidebar section). */
+  isVisible?: boolean;
+  /** Brings this Luno AI view back into view when the user clicks the reply-ready notification action. */
+  onFocusAiView?: () => void;
 }
 
 const ASPECT_RATIO_OPTIONS: Array<{ value: ImageAspectRatio; labelKey: string }> = [
@@ -506,8 +589,20 @@ function serializeSessionsForStorage(sessionsToSave: ChatSession[]): ChatSession
           id: img.id,
           mimeType: img.mimeType,
           alt: img.alt,
+          ...(img.promptUsed ? { promptUsed: img.promptUsed } : {}),
           aspectRatio: img.aspectRatio,
           ...(canUseIdb ? {} : { dataUrl: img.dataUrl }),
+        }));
+      }
+      if (msg.generatedVideos && msg.generatedVideos.length > 0) {
+        nextMsg.generatedVideos = msg.generatedVideos.map((vid) => ({
+          id: vid.id,
+          mimeType: vid.mimeType,
+          title: vid.title,
+          ...(vid.promptUsed ? { promptUsed: vid.promptUsed } : {}),
+          aspectRatio: vid.aspectRatio,
+          durationSeconds: vid.durationSeconds,
+          ...(canUseIdb ? {} : { dataUrl: vid.dataUrl }),
         }));
       }
       if (msg.actions && msg.actions.length > 0) {
@@ -671,7 +766,23 @@ const AI_TOOLS: AiToolItem[] = [
     prefixEn: "",
     prefixTh: "",
   },
+  {
+    id: "generate_video",
+    icon: <Video className="h-4 w-4 shrink-0" />,
+    labelEn: "Generate Video",
+    labelTh: "สร้างวิดีโอด้วย AI",
+    prefixEn: "",
+    prefixTh: "",
+  },
 ];
+
+const VIDEO_ASPECT_RATIO_OPTIONS: Array<{ value: VideoAspectRatio; labelKey: string }> = [
+  { value: "16:9", labelKey: "lunoAi.aspectRatioLandscape" },
+  { value: "9:16", labelKey: "lunoAi.aspectRatioPortrait" },
+  { value: "1:1", labelKey: "lunoAi.aspectRatioSquare" },
+];
+
+const VIDEO_DURATION_OPTIONS: VideoDurationSeconds[] = [4, 5, 8];
 
 interface SessionGenerationState {
   runId: number;
@@ -703,10 +814,16 @@ export default function LunoAiView({
   onOpenSettings,
   onOpenWebTab,
   isSidebar = false,
+  isVisible = true,
+  onFocusAiView,
 }: LunoAiViewProps) {
   const { t, language } = useTranslation();
   const lang = (language as "th" | "en") || "th";
   const { settings, updateSetting } = useAppSettings();
+  const aiEligibleNotes = useMemo(
+    () => notes.filter((n) => isAiEligibleWorkspaceNote(n)),
+    [notes]
+  );
   const lunoAiBridge = useLunoAiBridge({
     notes,
     activeNote,
@@ -720,30 +837,38 @@ export default function LunoAiView({
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState<"smart" | "fast" | "creative">("smart");
   const [isImageMode, setIsImageMode] = useState(false);
+  const [isVideoMode, setIsVideoMode] = useState(false);
   const [isAgentMode, setIsAgentMode] = useState(false);
-  const [agentRunState, setAgentRunState] = useState<LunoAgentRunState>(() => lunoAgentRunner.getState());
-
-  useEffect(() => {
-    return lunoAgentRunner.subscribe(setAgentRunState);
-  }, []);
 
   useEffect(() => {
     agentCursorController.setAgentModeEnabled(isAgentMode);
   }, [isAgentMode]);
   const [imageAspectRatio, setImageAspectRatio] = useState<ImageAspectRatio>("1:1");
+  const [videoAspectRatio, setVideoAspectRatio] = useState<VideoAspectRatio>("16:9");
+  const [videoDurationSeconds, setVideoDurationSeconds] = useState<VideoDurationSeconds>(5);
   const [generatingBySession, setGeneratingBySession] = useState<Record<string, SessionGenerationState>>({});
   const [freeTierNoticeBySession, setFreeTierNoticeBySession] = useState<Record<string, boolean>>({});
+  const [paidVideoNoticeBySession, setPaidVideoNoticeBySession] = useState<
+    Record<string, { triedPollinations: boolean }>
+  >({});
   const [resolvedImageUrls, setResolvedImageUrls] = useState<Record<string, string>>({});
   const [loadingImageIds, setLoadingImageIds] = useState<Record<string, boolean>>({});
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+  const [resolvedVideoUrls, setResolvedVideoUrls] = useState<Record<string, string>>({});
+  const [loadingVideoIds, setLoadingVideoIds] = useState<Record<string, boolean>>({});
+  const [failedVideoIds, setFailedVideoIds] = useState<Record<string, boolean>>({});
+  const attemptedVideoIdsRef = useRef<Set<string>>(new Set());
   const [lightboxImage, setLightboxImage] = useState<{
     src: string;
     alt: string;
     fileName: string;
     message: MessageItem;
+    mediaType?: "image" | "video";
   } | null>(null);
 
   const [createNoteContent, setCreateNoteContent] = useState("");
   const [createNoteImages, setCreateNoteImages] = useState<GeneratedMessageImage[] | undefined>(undefined);
+  const [createNoteVideos, setCreateNoteVideos] = useState<GeneratedVideoItem[] | undefined>(undefined);
   const [createNoteFileName, setCreateNoteFileName] = useState("");
   const [createNoteFileExt, setCreateNoteFileExt] = useState<"md" | "html" | "txt">("md");
   const [isCreateNoteModalOpen, setIsCreateNoteModalOpen] = useState(false);
@@ -751,16 +876,20 @@ export default function LunoAiView({
   const [isInsertModalOpen, setIsInsertModalOpen] = useState(false);
   const [insertTextContent, setInsertTextContent] = useState("");
   const [insertImagesPayload, setInsertImagesPayload] = useState<GeneratedMessageImage[] | undefined>(undefined);
+  const [insertVideosPayload, setInsertVideosPayload] = useState<GeneratedVideoItem[] | undefined>(undefined);
   const [isPreparingInsert, setIsPreparingInsert] = useState(false);
   const [searchInsertNoteQuery, setSearchInsertNoteQuery] = useState("");
 
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
     try {
+      localStorage.removeItem("luno-ai-video-demo-seeded-v1");
       const saved = localStorage.getItem(CHAT_SESSIONS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as ChatSession[];
         if (Array.isArray(parsed)) {
-          return parsed.sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+          return parsed
+            .filter((s) => s.id !== "luno-demo-video-chat-v1")
+            .sort(compareChatSessions);
         }
       }
       return [];
@@ -772,11 +901,11 @@ export default function LunoAiView({
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(() => {
     try {
       const lastId = localStorage.getItem(LAST_ACTIVE_SESSION_STORAGE_KEY);
-      if (!lastId || lastId === "new") return null;
+      if (!lastId || lastId === "new" || lastId === "luno-demo-video-chat-v1") return null;
       const savedSessions = localStorage.getItem(CHAT_SESSIONS_STORAGE_KEY);
       const parsed: ChatSession[] = savedSessions ? JSON.parse(savedSessions) : [];
 
-      if (parsed.some((s) => s.id === lastId)) {
+      if (parsed.some((s) => s.id === lastId && s.id !== "luno-demo-video-chat-v1")) {
         return lastId;
       }
     } catch {
@@ -788,7 +917,7 @@ export default function LunoAiView({
   const [messages, setMessages] = useState<MessageItem[]>(() => {
     try {
       const lastId = localStorage.getItem(LAST_ACTIVE_SESSION_STORAGE_KEY);
-      if (!lastId || lastId === "new") return [];
+      if (!lastId || lastId === "new" || lastId === "luno-demo-video-chat-v1") return [];
       const savedSessions = localStorage.getItem(CHAT_SESSIONS_STORAGE_KEY);
       const parsed: ChatSession[] = savedSessions ? JSON.parse(savedSessions) : [];
 
@@ -824,6 +953,8 @@ export default function LunoAiView({
   const isGeneratingImage = Boolean(activeGenerationState?.isGeneratingImage);
   const streamingAssistantId = activeGenerationState?.streamingAssistantId ?? null;
   const showFreeTierImageNotice = Boolean(currentSessionId && freeTierNoticeBySession[currentSessionId]);
+  const activePaidVideoNotice = currentSessionId ? paidVideoNoticeBySession[currentSessionId] ?? null : null;
+  const showPaidVideoNotice = Boolean(activePaidVideoNotice);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const {
     markdownTooltip,
@@ -854,6 +985,12 @@ export default function LunoAiView({
       return false;
     }
   });
+  const isViewVisibleRef = useRef(isVisible);
+  isViewVisibleRef.current = isVisible;
+  const isHistoryRightPanelOpenRef = useRef(isHistoryRightPanelOpen);
+  isHistoryRightPanelOpenRef.current = isHistoryRightPanelOpen;
+  const onFocusAiViewRef = useRef(onFocusAiView);
+  onFocusAiViewRef.current = onFocusAiView;
   const [searchWorkspaceQuery, setSearchWorkspaceQuery] = useState("");
   const [searchHistoryQuery, setSearchHistoryQuery] = useState("");
   const [clearAllHistoryDialogOpen, setClearAllHistoryDialogOpen] = useState(false);
@@ -984,6 +1121,7 @@ export default function LunoAiView({
   };
 
   const dynamicPlaceholder = useMemo(() => {
+    if (isVideoMode) return t("lunoAi.placeholderGenerateVideo");
     if (isImageMode) return t("lunoAi.placeholderGenerateImage");
     if (!activePrefix) return t("lunoAi.inputPlaceholder");
     if (activePrefix.includes("Translate") || activePrefix.includes("แปล")) {
@@ -1026,7 +1164,7 @@ export default function LunoAiView({
       return t("lunoAi.placeholderOutline");
     }
     return t("lunoAi.inputPlaceholder");
-  }, [activePrefix, isImageMode, t]);
+  }, [activePrefix, isImageMode, isVideoMode, t]);
 
   const filteredTools = useMemo(() => {
     if (!slashQuery.trim()) return AI_TOOLS;
@@ -1043,6 +1181,21 @@ export default function LunoAiView({
   const applySlashTool = (tool: AiToolItem) => {
     if (tool.id === "generate_image") {
       setIsImageMode(true);
+      setIsVideoMode(false);
+      setIsAgentMode(false);
+      setActivePrefix(null);
+      setPrompt("");
+      setIsSlashMenuOpen(false);
+      setTimeout(() => {
+        textareaRef.current?.focus();
+        chatInputRef.current?.focus();
+      }, 50);
+      return;
+    }
+    if (tool.id === "generate_video") {
+      setIsVideoMode(true);
+      setIsImageMode(false);
+      setIsAgentMode(false);
       setActivePrefix(null);
       setPrompt("");
       setIsSlashMenuOpen(false);
@@ -1053,6 +1206,7 @@ export default function LunoAiView({
       return;
     }
     setIsImageMode(false);
+    setIsVideoMode(false);
     const prefix = lang === "th" ? tool.prefixTh : tool.prefixEn;
     setActivePrefix(prefix);
     setPrompt("");
@@ -1475,6 +1629,371 @@ export default function LunoAiView({
     }
   };
 
+  const isAnySessionGenerating = useMemo(
+    () => Object.values(generatingBySession).some((state) => Boolean(state?.isGenerating)),
+    [generatingBySession]
+  );
+
+  const [isHeroIdlePlayActive, setIsHeroIdlePlayActive] = useState(false);
+  const [activeHeroClickAnimation, setActiveHeroClickAnimation] = useState<{
+    id: LunoAiClickAnimationId;
+    url: string;
+    durationMs: number;
+    playId: number;
+    isLoaded: boolean;
+  } | null>(null);
+  const heroClickAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heroClickAnimationRevokeRef = useRef<(() => void) | null>(null);
+  const heroClickAnimationSeqRef = useRef(0);
+  const lastHeroClickAnimationIdRef = useRef<LunoAiClickAnimationId | null>(null);
+
+  const clearHeroClickAnimation = useCallback((invalidatePending = false) => {
+    if (invalidatePending) {
+      heroClickAnimationSeqRef.current += 1;
+    }
+    if (heroClickAnimationTimerRef.current) {
+      clearTimeout(heroClickAnimationTimerRef.current);
+      heroClickAnimationTimerRef.current = null;
+    }
+    if (heroClickAnimationRevokeRef.current) {
+      heroClickAnimationRevokeRef.current();
+      heroClickAnimationRevokeRef.current = null;
+    }
+    setActiveHeroClickAnimation(null);
+  }, []);
+
+  const scheduleHeroClickAnimationEnd = useCallback(
+    (playId: number, durationMs: number) => {
+      if (heroClickAnimationTimerRef.current) {
+        clearTimeout(heroClickAnimationTimerRef.current);
+      }
+      heroClickAnimationTimerRef.current = setTimeout(() => {
+        heroClickAnimationTimerRef.current = null;
+        if (heroClickAnimationSeqRef.current !== playId) return;
+        clearHeroClickAnimation(false);
+      }, durationMs);
+    },
+    [clearHeroClickAnimation]
+  );
+
+  const handleHeroMascotClick = useCallback(() => {
+    if (settings.enableAnimations === false) return;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const chosen = pickRandomLunoAiClickAnimation(lastHeroClickAnimationIdRef.current);
+    lastHeroClickAnimationIdRef.current = chosen.id;
+
+    const playId = heroClickAnimationSeqRef.current + 1;
+    heroClickAnimationSeqRef.current = playId;
+    setIsHeroIdlePlayActive(false);
+
+    if (heroClickAnimationTimerRef.current) {
+      clearTimeout(heroClickAnimationTimerRef.current);
+      heroClickAnimationTimerRef.current = null;
+    }
+
+    void loadLunoAiClickAnimationSvg(chosen.id)
+      .then((rawSvg) => {
+        if (heroClickAnimationSeqRef.current !== playId) return;
+        const themedSvg = applyThemeToLunoAiClickAnimationSvg(
+          rawSvg,
+          settings.theme,
+          settings.customAccentColor
+        );
+        const asset = createLunoAiClickAnimationUrl(themedSvg);
+        if (heroClickAnimationRevokeRef.current) {
+          heroClickAnimationRevokeRef.current();
+        }
+        heroClickAnimationRevokeRef.current = asset.revoke;
+        setActiveHeroClickAnimation({
+          id: chosen.id,
+          url: asset.url,
+          durationMs: chosen.durationMs,
+          playId,
+          isLoaded: false,
+        });
+        scheduleHeroClickAnimationEnd(playId, chosen.durationMs);
+      })
+      .catch(() => {
+        if (heroClickAnimationSeqRef.current !== playId) return;
+        clearHeroClickAnimation(false);
+      });
+  }, [
+    settings.enableAnimations,
+    settings.theme,
+    settings.customAccentColor,
+    scheduleHeroClickAnimationEnd,
+    clearHeroClickAnimation,
+  ]);
+
+  const handleHeroClickAnimationImageLoad = useCallback(
+    (playId: number, durationMs: number) => {
+      if (heroClickAnimationSeqRef.current !== playId) return;
+      setActiveHeroClickAnimation((prev) =>
+        prev && prev.playId === playId && !prev.isLoaded ? { ...prev, isLoaded: true } : prev
+      );
+      scheduleHeroClickAnimationEnd(playId, durationMs);
+    },
+    [scheduleHeroClickAnimationEnd]
+  );
+
+  // Stop any active/pending hero click animation when leaving the hero view or disabling animations.
+  useEffect(() => {
+    const canShowHeroMascot =
+      messages.length === 0 &&
+      isVisible &&
+      !(isSidebar && isHistoryRightPanelOpen) &&
+      settings.enableAnimations !== false;
+    if (!canShowHeroMascot) {
+      clearHeroClickAnimation(true);
+    }
+  }, [
+    messages.length,
+    isVisible,
+    isSidebar,
+    isHistoryRightPanelOpen,
+    settings.enableAnimations,
+    clearHeroClickAnimation,
+  ]);
+
+  useEffect(() => () => clearHeroClickAnimation(true), [clearHeroClickAnimation]);
+
+  const [activeGinoSneakPeek, setActiveGinoSneakPeek] = useState<{
+    url: string;
+    durationMs: number;
+    playId: number;
+    isLoaded: boolean;
+  } | null>(null);
+  const [isGinoReplayButtonVisible, setIsGinoReplayButtonVisible] = useState<boolean>(() =>
+    isGinoSneakPeekButtonRevealed()
+  );
+  const ginoSneakPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ginoSneakPeekActivePlayIdRef = useRef<number | null>(null);
+  const ginoSneakPeekHasLoadedCurrentRunRef = useRef(false);
+
+  const revealGinoReplayButton = useCallback(() => {
+    markGinoSneakPeekButtonRevealed();
+    setIsGinoReplayButtonVisible(true);
+  }, []);
+
+  const clearGinoSneakPeek = useCallback(
+    (invalidatePending = false, revealIfLoaded = false) => {
+      if (invalidatePending) {
+        ginoSneakPeekActivePlayIdRef.current = null;
+      }
+      if (ginoSneakPeekTimerRef.current) {
+        clearTimeout(ginoSneakPeekTimerRef.current);
+        ginoSneakPeekTimerRef.current = null;
+      }
+      const hadLoaded = ginoSneakPeekHasLoadedCurrentRunRef.current;
+      ginoSneakPeekHasLoadedCurrentRunRef.current = false;
+      setActiveGinoSneakPeek(null);
+      if (revealIfLoaded && hadLoaded) {
+        revealGinoReplayButton();
+      }
+    },
+    [revealGinoReplayButton]
+  );
+
+  const scheduleGinoSneakPeekEnd = useCallback(
+    (playId: number, durationMs: number) => {
+      if (ginoSneakPeekTimerRef.current) {
+        clearTimeout(ginoSneakPeekTimerRef.current);
+      }
+      ginoSneakPeekTimerRef.current = setTimeout(() => {
+        ginoSneakPeekTimerRef.current = null;
+        if (ginoSneakPeekActivePlayIdRef.current !== playId) return;
+        ginoSneakPeekActivePlayIdRef.current = null;
+        const hadLoaded = ginoSneakPeekHasLoadedCurrentRunRef.current;
+        ginoSneakPeekHasLoadedCurrentRunRef.current = false;
+        setActiveGinoSneakPeek(null);
+        if (hadLoaded) {
+          revealGinoReplayButton();
+        }
+      }, durationMs);
+    },
+    [revealGinoReplayButton]
+  );
+
+  const startGinoSneakPeek = useCallback(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (
+      isSidebar ||
+      !isVisible ||
+      messages.length > 0 ||
+      settings.enableAnimations === false ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+
+    if (ginoSneakPeekTimerRef.current) {
+      clearTimeout(ginoSneakPeekTimerRef.current);
+      ginoSneakPeekTimerRef.current = null;
+    }
+
+    const playId = nextGinoSneakPeekPlayId();
+    ginoSneakPeekActivePlayIdRef.current = playId;
+    ginoSneakPeekHasLoadedCurrentRunRef.current = false;
+
+    void loadGinoSneakPeekUrl(playId)
+      .then((url) => {
+        if (ginoSneakPeekActivePlayIdRef.current !== playId) return;
+        setActiveGinoSneakPeek({
+          url,
+          durationMs: GINO_SNEAK_PEEK_DURATION_MS,
+          playId,
+          isLoaded: false,
+        });
+        scheduleGinoSneakPeekEnd(playId, GINO_SNEAK_PEEK_DURATION_MS);
+      })
+      .catch(() => {
+        if (ginoSneakPeekActivePlayIdRef.current !== playId) return;
+        clearGinoSneakPeek(true, false);
+      });
+  }, [
+    isSidebar,
+    isVisible,
+    messages.length,
+    settings.enableAnimations,
+    scheduleGinoSneakPeekEnd,
+    clearGinoSneakPeek,
+  ]);
+
+  const handleGinoSneakPeekImageLoad = useCallback(
+    (playId: number, durationMs: number) => {
+      if (ginoSneakPeekActivePlayIdRef.current !== playId) return;
+      ginoSneakPeekHasLoadedCurrentRunRef.current = true;
+      markGinoSneakPeekAutoPlayed();
+      setActiveGinoSneakPeek((prev) =>
+        prev && prev.playId === playId && !prev.isLoaded ? { ...prev, isLoaded: true } : prev
+      );
+      scheduleGinoSneakPeekEnd(playId, durationMs);
+    },
+    [scheduleGinoSneakPeekEnd]
+  );
+
+  const handleReplayGinoSneakPeek = useCallback(() => {
+    startGinoSneakPeek();
+  }, [startGinoSneakPeek]);
+
+  // Per-app-session Gino AI Agent sneak peek: auto-plays once on the first visit to
+  // the Luno AI New Chat screen (`messages.length === 0`), then reveals the top-left GINO replay button.
+  useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canDisplayGinoSneakPeek =
+      !isSidebar &&
+      isVisible &&
+      messages.length === 0 &&
+      settings.enableAnimations !== false &&
+      !prefersReducedMotion;
+
+    if (!canDisplayGinoSneakPeek) {
+      if (ginoSneakPeekActivePlayIdRef.current !== null) {
+        clearGinoSneakPeek(true, true);
+      }
+      return;
+    }
+
+    if (isGinoSneakPeekButtonRevealed() && !isGinoReplayButtonVisible) {
+      setIsGinoReplayButtonVisible(true);
+    }
+
+    if (ginoSneakPeekActivePlayIdRef.current !== null || hasPlayedGinoSneakPeekInSession()) {
+      return;
+    }
+
+    startGinoSneakPeek();
+  }, [
+    isSidebar,
+    isVisible,
+    messages.length,
+    settings.enableAnimations,
+    isGinoReplayButtonVisible,
+    startGinoSneakPeek,
+    clearGinoSneakPeek,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (ginoSneakPeekHasLoadedCurrentRunRef.current) {
+        markGinoSneakPeekButtonRevealed();
+      }
+      ginoSneakPeekActivePlayIdRef.current = null;
+      ginoSneakPeekHasLoadedCurrentRunRef.current = false;
+      if (ginoSneakPeekTimerRef.current) {
+        clearTimeout(ginoSneakPeekTimerRef.current);
+        ginoSneakPeekTimerRef.current = null;
+      }
+    },
+    []
+  );
+
+  const isHeroClickAnimationActive = Boolean(activeHeroClickAnimation);
+
+  // Every 20 seconds of not typing on the visible hero screen (when no chat is processing),
+  // play the 3.2s `luno-ai-idle-play` animation once, then return to `idle` and repeat.
+  useEffect(() => {
+    const canIdlePlay =
+      messages.length === 0 &&
+      isVisible &&
+      !(isSidebar && isHistoryRightPanelOpen) &&
+      !isAnySessionGenerating &&
+      !isListening &&
+      !isHeroClickAnimationActive &&
+      settings.enableAnimations !== false;
+
+    if (!canIdlePlay) {
+      setIsHeroIdlePlayActive(false);
+      return;
+    }
+
+    setIsHeroIdlePlayActive(false);
+    let waitTimer: ReturnType<typeof setTimeout> | null = null;
+    let playEndTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextIdlePlay = () => {
+      waitTimer = setTimeout(() => {
+        waitTimer = null;
+        setIsHeroIdlePlayActive(true);
+        playEndTimer = setTimeout(() => {
+          playEndTimer = null;
+          setIsHeroIdlePlayActive(false);
+          scheduleNextIdlePlay();
+        }, 3_200);
+      }, 20_000);
+    };
+
+    scheduleNextIdlePlay();
+
+    return () => {
+      if (waitTimer) clearTimeout(waitTimer);
+      if (playEndTimer) clearTimeout(playEndTimer);
+    };
+  }, [
+    prompt,
+    messages.length,
+    isVisible,
+    isSidebar,
+    isHistoryRightPanelOpen,
+    isAnySessionGenerating,
+    isListening,
+    isHeroClickAnimationActive,
+    settings.enableAnimations,
+  ]);
+
   const isAnySessionStreaming = useMemo(
     () => Object.values(generatingBySession).some((state) => Boolean(state?.streamingAssistantId)),
     [generatingBySession]
@@ -1542,6 +2061,59 @@ export default function LunoAiView({
     };
   }, [messages, resolvedImageUrls]);
 
+  // Hydrate generated videos from IndexedDB
+  useEffect(() => {
+    let cancelled = false;
+    const toLoad: GeneratedVideoItem[] = [];
+    for (const msg of messages) {
+      if (!msg.generatedVideos) continue;
+      for (const vid of msg.generatedVideos) {
+        if (!vid.dataUrl && !resolvedVideoUrls[vid.id] && !attemptedVideoIdsRef.current.has(vid.id)) {
+          attemptedVideoIdsRef.current.add(vid.id);
+          toLoad.push(vid);
+        }
+      }
+    }
+    if (toLoad.length === 0) return;
+
+    setLoadingVideoIds((prev) => {
+      const next = { ...prev };
+      for (const vid of toLoad) next[vid.id] = true;
+      return next;
+    });
+
+    void Promise.all(
+      toLoad.map(async (vid) => {
+        try {
+          const blob = await getImageFromIndexedDb(vid.id);
+          if (!cancelled && blob) {
+            const videoUrl =
+              typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+                ? URL.createObjectURL(blob)
+                : await blobToDataUrl(blob);
+            if (!cancelled && videoUrl) {
+              setResolvedVideoUrls((prev) => ({ ...prev, [vid.id]: videoUrl }));
+            }
+          }
+        } catch {
+          /* ignore */
+        } finally {
+          if (!cancelled) {
+            setLoadingVideoIds((prev) => {
+              const next = { ...prev };
+              delete next[vid.id];
+              return next;
+            });
+          }
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [messages]);
+
   // Sync current active session ID to localStorage
   useEffect(() => {
     try {
@@ -1595,16 +2167,34 @@ export default function LunoAiView({
     });
   };
 
-  const startSessionGeneration = (sessionId: string, isImage: boolean): number => {
+  const dismissPaidVideoNotice = (sessionId: string | null = currentSessionIdRef.current) => {
+    if (!sessionId) return;
+    setPaidVideoNoticeBySession((prev) => {
+      if (!prev[sessionId]) return prev;
+      const next = { ...prev };
+      delete next[sessionId];
+      return next;
+    });
+  };
+
+  const startSessionGeneration = (
+    sessionId: string,
+    isImage: boolean,
+    isVideo = false
+  ): number => {
     const runId = ++generationRunCounterRef.current;
     setGeneratingBySession((prev) => ({
       ...prev,
       [sessionId]: {
         runId,
         isGenerating: true,
-        isGeneratingImage: isImage,
+        isGeneratingImage: isImage || isVideo,
         streamingAssistantId: null,
-        statusKey: isImage ? "lunoAi.statusGeneratingImageDetail" : "lunoAi.statusUnderstandingPrompt",
+        statusKey: isVideo
+          ? "lunoAi.statusGeneratingVideo"
+          : isImage
+            ? "lunoAi.statusGeneratingImageDetail"
+            : "lunoAi.statusUnderstandingPrompt",
         completedSteps: [],
       },
     }));
@@ -1781,7 +2371,7 @@ export default function LunoAiView({
 
       const nextSessions = prevSessions
         .map((s) => (s.id === targetSessionId ? updatedSession : s))
-        .sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+        .sort(compareChatSessions);
       sessionsRef.current = nextSessions;
       return nextSessions;
     });
@@ -1810,7 +2400,7 @@ export default function LunoAiView({
     const nextSessions = [
       newSession,
       ...sessionsRef.current.filter((s) => s.id !== targetSessionId),
-    ].sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+    ].sort(compareChatSessions);
     sessionsRef.current = nextSessions;
     setSessions(nextSessions);
 
@@ -1849,8 +2439,39 @@ export default function LunoAiView({
     }
   };
 
-  const requestDeleteSession = (session: ChatSession, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleTogglePinSession = (sessionId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setSessions((prevSessions) => {
+      const target = prevSessions.find((s) => s.id === sessionId);
+      if (!target) return prevSessions;
+
+      const nextIsPinned = !target.isPinned;
+      const maxPinnedAt = prevSessions.reduce(
+        (max, s) =>
+          s.isPinned && typeof s.pinnedAt === "number" && s.pinnedAt > max
+            ? s.pinnedAt
+            : max,
+        0
+      );
+      const nextPinnedAt = nextIsPinned ? Math.max(Date.now(), maxPinnedAt + 1) : undefined;
+
+      const nextSessions = prevSessions
+        .map((s) => {
+          if (s.id !== sessionId) return s;
+          if (nextIsPinned) {
+            return { ...s, isPinned: true, pinnedAt: nextPinnedAt };
+          }
+          const { isPinned: _omitPinned, pinnedAt: _omitPinnedAt, ...rest } = s;
+          return rest;
+        })
+        .sort(compareChatSessions);
+      sessionsRef.current = nextSessions;
+      return nextSessions;
+    });
+  };
+
+  const requestDeleteSession = (session: ChatSession, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     setSessionToDelete({ id: session.id, title: session.title || "Luno AI Chat" });
   };
 
@@ -1873,12 +2494,16 @@ export default function LunoAiView({
       return next;
     });
     dismissFreeTierImageNotice(sessionId);
+    dismissPaidVideoNotice(sessionId);
 
     const targetSession = sessionsRef.current.find((s) => s.id === sessionId);
     if (targetSession && typeof indexedDB !== "undefined") {
       for (const m of targetSession.messages || []) {
         for (const img of m.generatedImages || []) {
           void deleteImageFromIndexedDb(img.id);
+        }
+        for (const vid of m.generatedVideos || []) {
+          void deleteImageFromIndexedDb(vid.id);
         }
       }
     }
@@ -1932,12 +2557,16 @@ export default function LunoAiView({
     titleGeneratingSessionIdsRef.current.clear();
     setGeneratingBySession({});
     setFreeTierNoticeBySession({});
+    setPaidVideoNoticeBySession({});
 
     if (typeof indexedDB !== "undefined") {
       for (const s of sessionsRef.current) {
         for (const m of s.messages || []) {
           for (const img of m.generatedImages || []) {
             void deleteImageFromIndexedDb(img.id);
+          }
+          for (const vid of m.generatedVideos || []) {
+            void deleteImageFromIndexedDb(vid.id);
           }
         }
       }
@@ -1948,6 +2577,10 @@ export default function LunoAiView({
     setCurrentSessionId(null);
     setMessages([]);
     setResolvedImageUrls({});
+    setFailedImageIds({});
+    setResolvedVideoUrls({});
+    setFailedVideoIds({});
+    attemptedVideoIdsRef.current.clear();
     try {
       localStorage.removeItem(CHAT_SESSIONS_STORAGE_KEY);
       localStorage.setItem(LAST_ACTIVE_SESSION_STORAGE_KEY, "new");
@@ -2092,6 +2725,26 @@ export default function LunoAiView({
     return null;
   };
 
+  const resolveLatestGeneratedImageFromHistory = async (
+    historyMsgs: MessageItem[]
+  ): Promise<ReferenceImageInput | null> => {
+    for (let i = historyMsgs.length - 1; i >= 0; i--) {
+      const imgs = historyMsgs[i]?.generatedImages;
+      if (imgs && imgs.length > 0) {
+        const latest = imgs[0];
+        const dataUrl = await resolveImageDataUrlAsync(latest);
+        if (dataUrl && dataUrl.startsWith("data:image/")) {
+          return {
+            dataUrl,
+            mimeType: latest.mimeType || "image/jpeg",
+            name: latest.alt || "previous-image",
+          };
+        }
+      }
+    }
+    return null;
+  };
+
   const prepareImagesForNote = async (
     images: GeneratedMessageImage[],
     captionText: string,
@@ -2132,20 +2785,102 @@ export default function LunoAiView({
     };
   };
 
+  const persistGeneratedVideos = async (generatedVideos: GeneratedVideoItem[]) => {
+    const urlUpdates: Record<string, string> = {};
+    const canUseIdb = typeof indexedDB !== "undefined";
+    for (const vid of generatedVideos) {
+      if (vid.dataUrl) {
+        const blob = dataUrlToBlob(vid.dataUrl);
+        if (blob && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          urlUpdates[vid.id] = URL.createObjectURL(blob);
+        } else {
+          urlUpdates[vid.id] = vid.dataUrl;
+        }
+        if (canUseIdb && blob) {
+          void saveImageToIndexedDb(vid.id, blob);
+        }
+      }
+    }
+    if (Object.keys(urlUpdates).length > 0) {
+      setResolvedVideoUrls((prev) => ({ ...prev, ...urlUpdates }));
+    }
+  };
+
+  const resolveMessageVideoSrc = (vid: GeneratedVideoItem): string | null => {
+    return resolvedVideoUrls[vid.id] || vid.dataUrl || null;
+  };
+
+  const resolveVideoSrcAsync = async (vid: GeneratedVideoItem): Promise<string | null> => {
+    const immediate = resolveMessageVideoSrc(vid);
+    if (immediate) return immediate;
+    try {
+      const blob = await getImageFromIndexedDb(vid.id);
+      if (blob) {
+        const url =
+          typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(blob)
+            : await blobToDataUrl(blob);
+        setResolvedVideoUrls((prev) => ({ ...prev, [vid.id]: url }));
+        return url;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  };
+
+  const prepareVideosForNote = async (
+    videos: GeneratedVideoItem[],
+    captionText: string,
+    targetFolderPath?: string
+  ): Promise<{ markdown: string; htmlContent: string } | null> => {
+    const savedItems = [];
+    for (const vid of videos) {
+      const src = await resolveVideoSrcAsync(vid);
+      if (!src) continue;
+      const saved = await saveAiVideoToWorkspaceAttachment({
+        src,
+        title: vid.title,
+        mimeType: vid.mimeType,
+        targetFolderPath,
+      });
+      savedItems.push(saved);
+    }
+    if (savedItems.length === 0) return null;
+
+    const trimmedCaption = (captionText || "").trim();
+    const mdParts = savedItems.map((s) => s.markdown);
+    if (trimmedCaption) mdParts.push(trimmedCaption);
+    const htmlParts = savedItems.map((s) => s.htmlTag);
+    if (trimmedCaption) htmlParts.push(`<p>${sanitizeHtml(trimmedCaption)}</p>`);
+
+    return {
+      markdown: mdParts.join("\n\n"),
+      htmlContent: htmlParts.join("\n"),
+    };
+  };
+
   const handleOpenInsertModalForMessage = (msg: MessageItem) => {
     setInsertTextContent(msg.content || "");
     setInsertImagesPayload(msg.generatedImages && msg.generatedImages.length > 0 ? msg.generatedImages : undefined);
+    setInsertVideosPayload(msg.generatedVideos && msg.generatedVideos.length > 0 ? msg.generatedVideos : undefined);
     setSearchInsertNoteQuery("");
     setIsInsertModalOpen(true);
   };
 
   const handleOpenCreateNoteModalForMessage = (msg: MessageItem) => {
     const hasImages = Boolean(msg.generatedImages && msg.generatedImages.length > 0);
-    const seedText = msg.content || msg.generatedImages?.[0]?.alt || "AI_Generated_Image";
+    const hasVideos = Boolean(msg.generatedVideos && msg.generatedVideos.length > 0);
+    const seedText =
+      msg.content ||
+      msg.generatedVideos?.[0]?.title ||
+      msg.generatedImages?.[0]?.alt ||
+      (hasVideos ? "AI_Generated_Video" : "AI_Generated_Image");
     const fullDefaultName = extractDefaultFileName(seedText);
     const baseName = fullDefaultName.replace(/\.(md|html|txt)$/i, "");
     setCreateNoteContent(msg.content || "");
     setCreateNoteImages(hasImages ? msg.generatedImages : undefined);
+    setCreateNoteVideos(hasVideos ? msg.generatedVideos : undefined);
     setCreateNoteFileName(baseName || "Untitled");
     setCreateNoteFileExt("md");
     setIsCreateNoteModalOpen(true);
@@ -2153,6 +2888,30 @@ export default function LunoAiView({
 
   const handleConfirmInsertToNote = async (targetNote: Note) => {
     if (isPreparingInsert) return;
+    if (insertVideosPayload && insertVideosPayload.length > 0) {
+      setIsPreparingInsert(true);
+      try {
+        const prepared = await prepareVideosForNote(insertVideosPayload, insertTextContent, targetNote.folderPath);
+        if (!prepared) {
+          toast({
+            title: t("common.error"),
+            description: t("lunoAi.videoInsertError"),
+          });
+          return;
+        }
+        if (onInsertToSelectedNote) {
+          onInsertToSelectedNote(targetNote.id, prepared.markdown);
+        } else if (onInsertToActiveNote) {
+          onInsertToActiveNote(prepared.markdown);
+        }
+        setIsInsertModalOpen(false);
+        setInsertVideosPayload(undefined);
+      } finally {
+        setIsPreparingInsert(false);
+      }
+      return;
+    }
+
     if (insertImagesPayload && insertImagesPayload.length > 0) {
       setIsPreparingInsert(true);
       try {
@@ -2190,6 +2949,27 @@ export default function LunoAiView({
     const cleanName = createNoteFileName.trim() || "Untitled";
     const baseName = cleanName.replace(/\.(md|html|txt)$/i, "");
     const fullFileName = `${baseName}.${createNoteFileExt}`;
+
+    if (createNoteVideos && createNoteVideos.length > 0) {
+      setIsPreparingInsert(true);
+      try {
+        const prepared = await prepareVideosForNote(createNoteVideos, createNoteContent, "");
+        if (!prepared) {
+          toast({
+            title: t("common.error"),
+            description: t("lunoAi.videoInsertError"),
+          });
+          return;
+        }
+        const finalContent = createNoteFileExt === "html" ? prepared.htmlContent : prepared.markdown;
+        onCreateNewNote(fullFileName, finalContent);
+        setIsCreateNoteModalOpen(false);
+        setCreateNoteVideos(undefined);
+      } finally {
+        setIsPreparingInsert(false);
+      }
+      return;
+    }
 
     if (createNoteImages && createNoteImages.length > 0) {
       setIsPreparingInsert(true);
@@ -2241,11 +3021,21 @@ export default function LunoAiView({
     const src = await resolveImageDataUrlAsync(img);
     if (!src) return;
     const ext = img.mimeType?.includes("jpeg") ? "jpg" : img.mimeType?.includes("webp") ? "webp" : "png";
-    const slug = (img.alt || "luno-ai-image")
+    const slug = truncateAtWordBoundary(img.alt || "luno-ai-image", 48)
       .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\u0E00-\u0E7F_-]+/g, "_")
-      .slice(0, 32) || "luno-ai-image";
+      .replace(/[\\/:*?"<>|]+/g, "")
+      .replace(/\s+/g, "_") || "luno-ai-image";
+    downloadMediaFile(src, `${slug}.${ext}`);
+  };
+
+  const handleDownloadGeneratedVideo = async (vid: GeneratedVideoItem) => {
+    const src = await resolveVideoSrcAsync(vid);
+    if (!src) return;
+    const ext = vid.mimeType?.includes("webm") ? "webm" : "mp4";
+    const slug = truncateAtWordBoundary(vid.title || "luno-ai-video", 48)
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, "")
+      .replace(/\s+/g, "_") || "luno-ai-video";
     downloadMediaFile(src, `${slug}.${ext}`);
   };
 
@@ -2254,6 +3044,19 @@ export default function LunoAiView({
     fallbackMessage: string,
     targetSessionId?: string | null
   ) => {
+    if (error instanceof VideoPaidKeyRequiredError) {
+      if (targetSessionId) {
+        setPaidVideoNoticeBySession((prev) => ({
+          ...prev,
+          [targetSessionId]: { triedPollinations: error.triedPollinations },
+        }));
+      }
+      toast({
+        title: t("lunoAi.videoPaidKeyTitle"),
+        description: t("lunoAi.videoPaidKeyToastDesc"),
+      });
+      return;
+    }
     if (error instanceof GeminiFreeTierImageError) {
       if (targetSessionId) {
         setFreeTierNoticeBySession((prev) => ({ ...prev, [targetSessionId]: true }));
@@ -2271,10 +3074,66 @@ export default function LunoAiView({
     });
   };
 
+  const isViewingTargetChat = (targetSessionId: string): boolean => {
+    if (!isViewVisibleRef.current) return false;
+    if (isSidebar && isHistoryRightPanelOpenRef.current) return false;
+    return currentSessionIdRef.current === targetSessionId;
+  };
+
+  const notifyBackgroundReplyReady = (
+    targetSessionId: string,
+    options?: { isImage?: boolean; isVideo?: boolean }
+  ): boolean => {
+    if (isViewingTargetChat(targetSessionId)) {
+      return false;
+    }
+    const targetSession = sessionsRef.current.find((s) => s.id === targetSessionId);
+    if (!targetSession) {
+      return false;
+    }
+    const rawTitle = (targetSession.title || "").trim();
+    const displayTitle =
+      rawTitle && rawTitle !== "Luno AI Chat"
+        ? truncateAtWordBoundary(rawTitle, 48)
+        : t("lunoAi.title");
+
+    toast({
+      title: options?.isVideo
+        ? t("lunoAi.videoReadyTitle")
+        : options?.isImage
+          ? t("lunoAi.imageReadyTitle")
+          : t("lunoAi.replyReadyTitle"),
+      description: options?.isVideo
+        ? t("lunoAi.videoReadyDesc", { title: displayTitle })
+        : options?.isImage
+          ? t("lunoAi.imageReadyDesc", { title: displayTitle })
+          : t("lunoAi.replyReadyDesc", { title: displayTitle }),
+      action: (
+        <ToastAction
+          altText={t("lunoAi.openReplyChat")}
+          onClick={() => {
+            const latest = sessionsRef.current.find((s) => s.id === targetSessionId);
+            if (latest) {
+              handleSelectSession(latest);
+            }
+            if (isSidebar) {
+              setIsHistoryRightPanelOpen(false);
+            }
+            onFocusAiViewRef.current?.();
+          }}
+        >
+          {t("lunoAi.openReplyChat")}
+        </ToastAction>
+      ),
+    });
+    return true;
+  };
+
   const handleStopGeneration = () => {
     const targetSessionId = currentSessionIdRef.current;
     if (targetSessionId) {
       sessionAbortControllersRef.current.get(targetSessionId)?.abort();
+      titleAbortControllersRef.current.get(targetSessionId)?.abort();
     }
     const phase = lunoAgentRunner.getState().phase;
     if (phase === "planning" || phase === "acting" || phase === "observing") {
@@ -2289,10 +3148,19 @@ export default function LunoAiView({
     promptText: string;
     attachedContext?: string;
     attachedImages?: ReferenceImageInput[];
+    agentMode?: boolean;
+    modelStyle?: "smart" | "fast" | "creative";
     fallbackErrorMessage: string;
     onComplete?: () => void;
   }): Promise<{ completed: boolean; result?: string }> => {
     const { targetSessionId, runId } = params;
+    const effectiveAgentMode = params.agentMode ?? isAgentMode;
+    const effectiveModelStyle = params.modelStyle ?? model;
+    const releaseAutoAgentCursor =
+      effectiveAgentMode && !isAgentMode
+        ? agentCursorController.beginAutoAgentTurn()
+        : null;
+    let startedAgentRun = false;
     sessionAbortControllersRef.current.get(targetSessionId)?.abort();
     const abortController = new AbortController();
     sessionAbortControllersRef.current.set(targetSessionId, abortController);
@@ -2391,6 +3259,17 @@ export default function LunoAiView({
       const activeDocumentContext = lunoAiBridge.getActiveDocumentContext(params.promptText);
       const projectContext = lunoAiBridge.getFolderProjectContext();
       const actionsEnabled = settings.aiAppActionsEnabled !== false;
+      const canGenerateInlineImage =
+        Boolean(settings.geminiApiKey && settings.geminiApiKey.trim()) ||
+        settings.autoFallbackImageToPollinations !== false;
+
+      const ensureAgentRunStarted = () => {
+        if (!effectiveAgentMode || startedAgentRun) return;
+        startedAgentRun = true;
+        const agentSignal = lunoAgentRunner.startRun();
+        agentSignal.addEventListener("abort", () => abortController.abort(), { once: true });
+      };
+
       const runtimeContext: AiChatRuntimeContext = {
         liveContext,
         activeDocumentContext,
@@ -2399,7 +3278,7 @@ export default function LunoAiView({
           ? { attachedImages: params.attachedImages }
           : {}),
         actionsEnabled,
-        agentMode: isAgentMode,
+        agentMode: effectiveAgentMode,
         openBrowserSearchOrUrl: lunoAiBridge.openBrowserSearchOrUrl,
         readBrowserPage: lunoAiBridge.readBrowserPage,
         clickBrowserElement: lunoAiBridge.clickBrowserElement,
@@ -2413,6 +3292,44 @@ export default function LunoAiView({
         getNoteVersionDiff: lunoAiBridge.getNoteVersionDiff,
         customFontNames: lunoAiBridge.getCustomFontNames(),
         previewProposedActions: actionsEnabled ? lunoAiBridge.classifyProposals : undefined,
+        ...(canGenerateInlineImage
+          ? {
+              generateImage: async (imgParams) => {
+                try {
+                  const res = await executeAiImageGeneration(settings, imgParams.prompt, {
+                    aspectRatio: imgParams.aspectRatio || imageAspectRatio,
+                    referenceImages: params.attachedImages,
+                    history: buildImageHistoryItems(params.historyForApi),
+                    lang,
+                    signal: abortController.signal,
+                    onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
+                  });
+                  setSessionGenerationStatus(targetSessionId, runId, { stage: "saving_image" });
+                  await persistGeneratedImages(res.images);
+                  return {
+                    ok: true,
+                    images: res.images,
+                    modelUsed: res.modelUsed,
+                    fallbackFrom: res.fallbackFrom,
+                    fallbackReason: res.fallbackReason,
+                    referenceImagesOmitted: res.referenceImagesOmitted,
+                    imageTitle: res.imageTitle,
+                  };
+                } catch (err) {
+                  if (isAbortError(err) || abortController.signal.aborted) {
+                    throw err;
+                  }
+                  if (err instanceof GeminiFreeTierImageError) {
+                    setFreeTierNoticeBySession((prev) => ({ ...prev, [targetSessionId]: true }));
+                  }
+                  return {
+                    ok: false,
+                    error: err instanceof Error ? err.message : "Failed to generate image",
+                  };
+                }
+              },
+            }
+          : {}),
       };
 
       const {
@@ -2424,12 +3341,18 @@ export default function LunoAiView({
         downgradeReason,
         proposedActions,
         citedNotes,
+        generatedImages: inlineGeneratedImages,
+        imageAspectRatio: inlineImageAspectRatio,
+        imageModelUsed: inlineImageModelUsed,
+        imageFallbackFrom: inlineImageFallbackFrom,
+        imageFallbackReason: inlineImageFallbackReason,
+        imageReferenceImagesOmitted: inlineImageRefOmitted,
       } = await executeAiChatHistory(
         settings,
         params.historyForApi,
         params.promptText,
         params.attachedContext,
-        model,
+        effectiveModelStyle,
         lang,
         {
           signal: abortController.signal,
@@ -2447,6 +3370,13 @@ export default function LunoAiView({
                 clearTimeout(slowWaitTimer);
                 slowWaitTimer = null;
               }
+            }
+            if (effectiveAgentMode && statusEvent.stage === "tool") {
+              ensureAgentRunStarted();
+              lunoAgentRunner.pushStep(
+                statusEvent.toolName,
+                statusEvent.toolName.replace(/_/g, " ")
+              );
             }
             setSessionGenerationStatus(targetSessionId, runId, statusEvent);
           },
@@ -2612,12 +3542,12 @@ export default function LunoAiView({
         }
         const processed: ValidatedAiAction[] = [];
         const hasAutoExec = classified.some((item) => item.tier === 0 && item.status === "executed");
-        if (isAgentMode && hasAutoExec) {
-          lunoAgentRunner.startRun();
+        if (effectiveAgentMode && hasAutoExec) {
+          ensureAgentRunStarted();
         }
         for (const item of classified) {
           if (item.tier === 0 && item.status === "executed") {
-            const step = isAgentMode
+            const step = effectiveAgentMode
               ? lunoAgentRunner.pushStep(item.kind, item.kind.replace(/_/g, " "))
               : null;
             const executed = await lunoAiBridge.executeAction(item);
@@ -2629,12 +3559,12 @@ export default function LunoAiView({
             processed.push(item);
           }
         }
-        if (isAgentMode && hasAutoExec) {
-          lunoAgentRunner.complete();
-        }
         if (processed.length > 0) {
           resolvedActions = processed;
         }
+      }
+      if (startedAgentRun && !abortController.signal.aborted) {
+        lunoAgentRunner.complete();
       }
 
       const isFallback = fallbackFrom === "gemini";
@@ -2655,6 +3585,12 @@ export default function LunoAiView({
       const enrichedMeta: Partial<MessageItem> = {
         ...(resolvedActions ? { actions: resolvedActions } : {}),
         ...(citedNotes && citedNotes.length > 0 ? { citedNotes } : {}),
+        ...(inlineGeneratedImages && inlineGeneratedImages.length > 0
+          ? {
+              generatedImages: inlineGeneratedImages,
+              ...(inlineImageAspectRatio ? { imageAspectRatio: inlineImageAspectRatio } : {}),
+            }
+          : {}),
         ...(memorySuggestion
           ? { memorySuggestion, memorySuggestionState: "pending" as const }
           : {}),
@@ -2691,29 +3627,42 @@ export default function LunoAiView({
         ]);
       }
 
-      if (isFallback) {
-        toast({
-          title: t("lunoAi.fallbackTitle"),
-          description:
-            fallbackReason === "quota"
-              ? t("lunoAi.fallbackQuotaDesc", { model: modelUsed })
-              : t("lunoAi.fallbackOfflineDesc", { model: modelUsed }),
-        });
-      } else {
-        if (downgradedFrom) {
-          const fromModel = formatModelName(downgradedFrom);
-          const toModel = formatModelName(modelUsed);
+      if (!notifyBackgroundReplyReady(targetSessionId)) {
+        if (isFallback) {
           toast({
-            title: t("lunoAi.modelDowngradedTitle"),
+            title: t("lunoAi.fallbackTitle"),
             description:
-              downgradeReason === "unsupported"
-                ? t("lunoAi.modelDowngradedUnavailableDesc", { fromModel, toModel })
-                : downgradeReason === "server"
-                  ? t("lunoAi.modelDowngradedTemporaryDesc", { fromModel, toModel })
-                  : t("lunoAi.modelDowngradedQuotaDesc", { fromModel, toModel }),
+              fallbackReason === "quota"
+                ? t("lunoAi.fallbackQuotaDesc", { model: modelUsed })
+                : t("lunoAi.fallbackOfflineDesc", { model: modelUsed }),
           });
+        } else {
+          if (downgradedFrom) {
+            const fromModel = formatModelName(downgradedFrom);
+            const toModel = formatModelName(modelUsed);
+            toast({
+              title: t("lunoAi.modelDowngradedTitle"),
+              description:
+                downgradeReason === "unsupported"
+                  ? t("lunoAi.modelDowngradedUnavailableDesc", { fromModel, toModel })
+                  : downgradeReason === "server"
+                    ? t("lunoAi.modelDowngradedTemporaryDesc", { fromModel, toModel })
+                    : t("lunoAi.modelDowngradedQuotaDesc", { fromModel, toModel }),
+            });
+          }
+          if (inlineImageFallbackFrom && inlineImageModelUsed) {
+            const prettyModel = formatModelName(inlineImageModelUsed);
+            toast({
+              title: t("lunoAi.imageFallbackTitle"),
+              description: inlineImageRefOmitted
+                ? t("lunoAi.imageFallbackRefOmittedDesc", { model: prettyModel })
+                : inlineImageFallbackReason === "free_tier"
+                  ? t("lunoAi.imageFallbackFreeTierDesc", { model: prettyModel })
+                  : t("lunoAi.imageFallbackNoKeyDesc", { model: prettyModel }),
+            });
+          }
+          params.onComplete?.();
         }
-        params.onComplete?.();
       }
       return { completed: true, result };
     } catch (error) {
@@ -2721,6 +3670,12 @@ export default function LunoAiView({
       setSessionStreamingId(targetSessionId, runId, null);
 
       if (isAbortError(error) || abortController.signal.aborted) {
+        if (startedAgentRun) {
+          const phase = lunoAgentRunner.getState().phase;
+          if (phase === "planning" || phase === "acting" || phase === "observing") {
+            lunoAgentRunner.abort();
+          }
+        }
         const cleanPartial = latestVisibleText.trimEnd();
         if (hasInsertedBubble && cleanPartial) {
           flushPartialText(cleanPartial, true);
@@ -2732,6 +3687,9 @@ export default function LunoAiView({
         return { completed: false };
       }
 
+      if (startedAgentRun) {
+        lunoAgentRunner.setPhase("error");
+      }
       if (hasInsertedBubble) {
         applySessionMessagesUpdate(targetSessionId, (prev) =>
           prev.filter((m) => m.id !== assistantMsgId)
@@ -2741,6 +3699,7 @@ export default function LunoAiView({
       return { completed: false };
     } finally {
       cancelPendingFlush();
+      releaseAutoAgentCursor?.();
       if (sessionAbortControllersRef.current.get(targetSessionId) === abortController) {
         sessionAbortControllersRef.current.delete(targetSessionId);
       }
@@ -2889,24 +3848,6 @@ export default function LunoAiView({
     const textToSend = rawText.trim();
     if (!textToSend || isGenerating) return;
 
-    if (isImageMode) {
-      if (!settings.geminiApiKey || !settings.geminiApiKey.trim()) {
-        toast({
-          title: t("lunoAi.apiKeyRequiredTitle"),
-          description: t("lunoAi.imageRequiresGeminiDesc"),
-        });
-        onOpenSettings?.("ai");
-        return;
-      }
-    } else if (!isAiProviderConfigured(settings)) {
-      toast({
-        title: t("lunoAi.apiKeyRequiredTitle"),
-        description: t("lunoAi.apiKeyRequired"),
-      });
-      onOpenSettings?.("ai");
-      return;
-    }
-
     const currentAttachedFiles = [...attachedFiles];
     const attachedFileNames = currentAttachedFiles.length > 0 ? currentAttachedFiles.map((f) => f.name) : undefined;
     const referenceImages = currentAttachedFiles
@@ -2925,8 +3866,53 @@ export default function LunoAiView({
         : undefined;
 
     const editIdx = editingUserMsgId ? messages.findIndex((m) => m.id === editingUserMsgId) : -1;
-    const runImageMode = isImageMode;
-    const selectedAspect = imageAspectRatio;
+    const historyBeforeSend = editIdx !== -1 ? messages.slice(0, editIdx) : [...messages];
+
+    const resolvedIntent = resolveLunoAiPromptIntent({
+      prompt: textToSend,
+      explicitImageMode: isImageMode,
+      explicitVideoMode: isVideoMode,
+      explicitAgentMode: isAgentMode,
+      selectedModelStyle: model,
+      selectedAspectRatio: imageAspectRatio,
+      selectedVideoAspectRatio: videoAspectRatio,
+      selectedVideoDurationSeconds: videoDurationSeconds,
+      hasActivePrefix: Boolean(activePrefix && !customPrompt),
+      attachedImageCount: referenceImages.length,
+      hasAttachedTextFiles: nonImageFiles.length > 0,
+      history: buildImageHistoryItems(historyBeforeSend),
+      actionsEnabled: settings.aiAppActionsEnabled !== false,
+    });
+
+    const runVideoMode = resolvedIntent.runVideoMode;
+    const runImageMode = resolvedIntent.runImageMode;
+    const runAgentMode = resolvedIntent.runAgentMode;
+    const effectiveModelStyle = resolvedIntent.effectiveModelStyle;
+    const selectedAspect = resolvedIntent.aspectRatio;
+    const selectedVideoAspect = resolvedIntent.videoAspectRatio;
+    const selectedVideoDuration = resolvedIntent.videoDurationSeconds;
+
+    if (runVideoMode) {
+      // Allow sending to enter the video flow cleanly (even without a paid key, the handler
+      // shows the inline Paid Key notice card with 1-click Open Video Demo & AI Settings).
+    } else if (runImageMode) {
+      const canFallbackImage = settings.autoFallbackImageToPollinations !== false;
+      if ((!settings.geminiApiKey || !settings.geminiApiKey.trim()) && !canFallbackImage) {
+        toast({
+          title: t("lunoAi.apiKeyRequiredTitle"),
+          description: t("lunoAi.imageRequiresGeminiDesc"),
+        });
+        onOpenSettings?.("ai");
+        return;
+      }
+    } else if (!isAiProviderConfigured(settings)) {
+      toast({
+        title: t("lunoAi.apiKeyRequiredTitle"),
+        description: t("lunoAi.apiKeyRequired"),
+      });
+      onOpenSettings?.("ai");
+      return;
+    }
 
     let targetSessionId: string;
     let historyForApi: MessageItem[];
@@ -2934,7 +3920,7 @@ export default function LunoAiView({
 
     if (editIdx !== -1) {
       // In-place Replace Mode: Truncate messages after editIdx, replace user prompt, generate new AI response
-      historyForApi = messages.slice(0, editIdx);
+      historyForApi = historyBeforeSend;
       const updatedUserMessage: MessageItem = {
         id: editingUserMsgId!,
         role: "user",
@@ -2943,6 +3929,13 @@ export default function LunoAiView({
         attachedFileNames,
         ...(attachedImagePreviews ? { attachedImagePreviews } : {}),
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
+        ...(runVideoMode
+          ? {
+              isVideoGeneration: true,
+              videoAspectRatio: selectedVideoAspect,
+              videoDurationSeconds: selectedVideoDuration,
+            }
+          : {}),
       };
 
       if (currentSessionIdRef.current) {
@@ -2969,6 +3962,13 @@ export default function LunoAiView({
         attachedFileNames,
         ...(attachedImagePreviews ? { attachedImagePreviews } : {}),
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
+        ...(runVideoMode
+          ? {
+              isVideoGeneration: true,
+              videoAspectRatio: selectedVideoAspect,
+              videoDurationSeconds: selectedVideoDuration,
+            }
+          : {}),
       };
 
       if (currentSessionIdRef.current) {
@@ -2987,24 +3987,77 @@ export default function LunoAiView({
     if (!customPrompt) setPrompt("");
     setAttachedFiles([]);
     dismissFreeTierImageNotice(targetSessionId);
-    const runId = startSessionGeneration(targetSessionId, runImageMode);
+    dismissPaidVideoNotice(targetSessionId);
+    const runId = startSessionGeneration(targetSessionId, runImageMode, runVideoMode);
 
     try {
-      if (runImageMode) {
-        const imagePromise = generateImageWithGemini(
-          settings.geminiApiKey,
+      if (runVideoMode) {
+        const videoPromise = executeAiVideoGeneration(settings, textToSend, {
+          aspectRatio: selectedVideoAspect,
+          durationSeconds: selectedVideoDuration,
+          referenceImages,
+          history: buildImageHistoryItems(historyForApi),
+          lang,
+          onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
+        });
+
+        void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle);
+
+        const { videos, text, modelUsed, fallbackFrom } = await videoPromise;
+
+        setSessionGenerationStatus(targetSessionId, runId, { stage: "saving_video" });
+        await persistGeneratedVideos(videos);
+
+        const assistantMsg: MessageItem = {
+          id: (Date.now() + 1).toString(),
+          role: "assistant",
+          content: text || "",
+          timestamp: Date.now(),
+          modelUsed,
+          isFallback: Boolean(fallbackFrom),
+          generatedVideos: videos,
+          isVideoGeneration: true,
+          videoAspectRatio: selectedVideoAspect,
+          videoDurationSeconds: selectedVideoDuration,
+        };
+
+        applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, assistantMsg]);
+        const notifiedBackground = notifyBackgroundReplyReady(targetSessionId, { isVideo: true });
+        if (fallbackFrom && !notifiedBackground) {
+          toast({
+            title: t("lunoAi.videoFallbackTitle"),
+            description: t("lunoAi.videoFallbackPaidDesc", { model: formatModelName(modelUsed) }),
+          });
+        }
+      } else if (runImageMode) {
+        const previousGeneratedImage =
+          referenceImages.length === 0
+            ? await resolveLatestGeneratedImageFromHistory(historyForApi)
+            : null;
+        const imagePromise = executeAiImageGeneration(
+          settings,
           textToSend,
           {
             aspectRatio: selectedAspect,
             referenceImages,
+            previousGeneratedImage,
+            history: buildImageHistoryItems(historyForApi),
             lang,
+            onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
           }
         );
 
         // Start AI title generation immediately in parallel so it finishes before output arrives
         void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle);
 
-        const { images, text, modelUsed } = await imagePromise;
+        const {
+          images,
+          text,
+          modelUsed,
+          fallbackFrom,
+          fallbackReason,
+          referenceImagesOmitted,
+        } = await imagePromise;
 
         setSessionGenerationStatus(targetSessionId, runId, { stage: "saving_image" });
         await persistGeneratedImages(images);
@@ -3015,12 +4068,25 @@ export default function LunoAiView({
           content: text || "",
           timestamp: Date.now(),
           modelUsed,
+          isFallback: Boolean(fallbackFrom),
           generatedImages: images,
           isImageGeneration: true,
           imageAspectRatio: selectedAspect,
         };
 
         applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, assistantMsg]);
+        const notifiedBackground = notifyBackgroundReplyReady(targetSessionId, { isImage: true });
+        if (fallbackFrom && !notifiedBackground) {
+          const prettyModel = formatModelName(modelUsed);
+          toast({
+            title: t("lunoAi.imageFallbackTitle"),
+            description: referenceImagesOmitted
+              ? t("lunoAi.imageFallbackRefOmittedDesc", { model: prettyModel })
+              : fallbackReason === "free_tier"
+                ? t("lunoAi.imageFallbackFreeTierDesc", { model: prettyModel })
+                : t("lunoAi.imageFallbackNoKeyDesc", { model: prettyModel }),
+          });
+        }
       } else {
         const chatPromise = executeStreamingChatTurn({
           targetSessionId,
@@ -3029,6 +4095,8 @@ export default function LunoAiView({
           promptText: textToSend,
           attachedContext: fileContexts,
           attachedImages: referenceImages.length > 0 ? referenceImages : undefined,
+          agentMode: runAgentMode,
+          modelStyle: effectiveModelStyle,
           fallbackErrorMessage: "Failed to generate AI response",
         });
 
@@ -3054,8 +4122,19 @@ export default function LunoAiView({
     const safeText = text || "";
     setEditingUserMsgId(userMsgId);
     setActivePrefix(null);
-    if (originalMsg?.isImageGeneration) {
+    if (originalMsg?.isVideoGeneration) {
+      setIsVideoMode(true);
+      setIsImageMode(false);
+      setIsAgentMode(false);
+      if (originalMsg.videoAspectRatio) {
+        setVideoAspectRatio(originalMsg.videoAspectRatio);
+      }
+      if (originalMsg.videoDurationSeconds) {
+        setVideoDurationSeconds(originalMsg.videoDurationSeconds);
+      }
+    } else if (originalMsg?.isImageGeneration) {
       setIsImageMode(true);
+      setIsVideoMode(false);
       if (originalMsg.imageAspectRatio) {
         setImageAspectRatio(originalMsg.imageAspectRatio);
       }
@@ -3095,14 +4174,20 @@ export default function LunoAiView({
 
     const targetUserMsg = messages[userMsgIndex];
     const historyForApi = messages.slice(0, userMsgIndex);
-    const shouldGenerateImage = Boolean(
-      targetAssistantMsg.isImageGeneration ||
-        (targetAssistantMsg.generatedImages && targetAssistantMsg.generatedImages.length > 0) ||
-        targetUserMsg.isImageGeneration
+    const shouldGenerateVideo = Boolean(
+      targetAssistantMsg.isVideoGeneration ||
+        (targetAssistantMsg.generatedVideos && targetAssistantMsg.generatedVideos.length > 0) ||
+        targetUserMsg.isVideoGeneration
     );
+    const shouldGenerateImage =
+      !shouldGenerateVideo &&
+      Boolean(targetAssistantMsg.isImageGeneration || targetUserMsg.isImageGeneration);
 
-    if (shouldGenerateImage) {
-      if (!settings.geminiApiKey || !settings.geminiApiKey.trim()) {
+    if (shouldGenerateVideo) {
+      // Paid Key validation happens inside executeAiVideoGeneration so the inline Paid Key notice card renders cleanly.
+    } else if (shouldGenerateImage) {
+      const canFallbackImage = settings.autoFallbackImageToPollinations !== false;
+      if ((!settings.geminiApiKey || !settings.geminiApiKey.trim()) && !canFallbackImage) {
         toast({
           title: t("lunoAi.apiKeyRequiredTitle"),
           description: t("lunoAi.imageRequiresGeminiDesc"),
@@ -3124,21 +4209,87 @@ export default function LunoAiView({
 
     const aspectForRegen: ImageAspectRatio =
       targetAssistantMsg.imageAspectRatio || targetUserMsg.imageAspectRatio || imageAspectRatio;
+    const videoAspectForRegen: VideoAspectRatio =
+      targetAssistantMsg.videoAspectRatio || targetUserMsg.videoAspectRatio || videoAspectRatio;
+    const videoDurationForRegen: VideoDurationSeconds =
+      targetAssistantMsg.videoDurationSeconds ||
+      targetUserMsg.videoDurationSeconds ||
+      videoDurationSeconds;
     const firstUserPromptForTitle =
       historyForApi.find((m) => m.role === "user")?.content || targetUserMsg.content;
 
     applySessionMessagesUpdate(targetSessionId, (prev) => prev.slice(0, userMsgIndex + 1));
     dismissFreeTierImageNotice(targetSessionId);
-    const runId = startSessionGeneration(targetSessionId, shouldGenerateImage);
+    dismissPaidVideoNotice(targetSessionId);
+    const runId = startSessionGeneration(targetSessionId, shouldGenerateImage, shouldGenerateVideo);
 
     try {
-      if (shouldGenerateImage) {
-        const { images, text, modelUsed } = await generateImageWithGemini(
-          settings.geminiApiKey,
+      if (shouldGenerateVideo) {
+        const refImagesForRegen = (targetUserMsg.attachedImagePreviews || []).map((img) => ({
+          dataUrl: img.dataUrl,
+          name: img.name,
+        }));
+        const { videos, text, modelUsed, fallbackFrom } = await executeAiVideoGeneration(
+          settings,
+          targetUserMsg.content,
+          {
+            aspectRatio: videoAspectForRegen,
+            durationSeconds: videoDurationForRegen,
+            referenceImages: refImagesForRegen,
+            history: buildImageHistoryItems(historyForApi),
+            lang,
+            onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
+          }
+        );
+
+        setSessionGenerationStatus(targetSessionId, runId, { stage: "saving_video" });
+        await persistGeneratedVideos(videos);
+
+        const newAssistantMsg: MessageItem = {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: text || "",
+          timestamp: Date.now(),
+          modelUsed,
+          isFallback: Boolean(fallbackFrom),
+          generatedVideos: videos,
+          isVideoGeneration: true,
+          videoAspectRatio: videoAspectForRegen,
+          videoDurationSeconds: videoDurationForRegen,
+        };
+
+        applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, newAssistantMsg]);
+        if (!notifyBackgroundReplyReady(targetSessionId, { isVideo: true })) {
+          if (fallbackFrom) {
+            toast({
+              title: t("lunoAi.videoFallbackTitle"),
+              description: t("lunoAi.videoFallbackPaidDesc", { model: formatModelName(modelUsed) }),
+            });
+          } else {
+            toast({
+              title: t("lunoAi.videoRegenerateSuccessTitle"),
+              description: t("lunoAi.videoRegenerateSuccessDesc"),
+            });
+          }
+        }
+        void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle, text);
+      } else if (shouldGenerateImage) {
+        const previousGeneratedImage = await resolveLatestGeneratedImageFromHistory(historyForApi);
+        const {
+          images,
+          text,
+          modelUsed,
+          fallbackFrom,
+          fallbackReason,
+        } = await executeAiImageGeneration(
+          settings,
           targetUserMsg.content,
           {
             aspectRatio: aspectForRegen,
+            previousGeneratedImage,
+            history: buildImageHistoryItems(historyForApi),
             lang,
+            onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
           }
         );
 
@@ -3151,23 +4302,51 @@ export default function LunoAiView({
           content: text || "",
           timestamp: Date.now(),
           modelUsed,
+          isFallback: Boolean(fallbackFrom),
           generatedImages: images,
           isImageGeneration: true,
           imageAspectRatio: aspectForRegen,
         };
 
         applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, newAssistantMsg]);
-        toast({
-          title: t("lunoAi.imageRegenerateSuccessTitle"),
-          description: t("lunoAi.imageRegenerateSuccessDesc"),
-        });
+        if (!notifyBackgroundReplyReady(targetSessionId, { isImage: true })) {
+          if (fallbackFrom) {
+            const prettyModel = formatModelName(modelUsed);
+            toast({
+              title: t("lunoAi.imageFallbackTitle"),
+              description:
+                fallbackReason === "free_tier"
+                  ? t("lunoAi.imageFallbackFreeTierDesc", { model: prettyModel })
+                  : t("lunoAi.imageFallbackNoKeyDesc", { model: prettyModel }),
+            });
+          } else {
+            toast({
+              title: t("lunoAi.imageRegenerateSuccessTitle"),
+              description: t("lunoAi.imageRegenerateSuccessDesc"),
+            });
+          }
+        }
         void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle, text);
       } else {
+        const regenIntent = resolveLunoAiPromptIntent({
+          prompt: targetUserMsg.content,
+          explicitImageMode: false,
+          explicitVideoMode: false,
+          explicitAgentMode: isAgentMode,
+          selectedModelStyle: model,
+          selectedAspectRatio: imageAspectRatio,
+          selectedVideoAspectRatio: videoAspectRatio,
+          selectedVideoDurationSeconds: videoDurationSeconds,
+          history: buildImageHistoryItems(historyForApi),
+          actionsEnabled: settings.aiAppActionsEnabled !== false,
+        });
         const turnOutcome = await executeStreamingChatTurn({
           targetSessionId,
           runId,
           historyForApi,
           promptText: targetUserMsg.content,
+          agentMode: regenIntent.runAgentMode,
+          modelStyle: regenIntent.effectiveModelStyle,
           fallbackErrorMessage: "Failed to regenerate AI response",
           onComplete: () => {
             toast({
@@ -3196,6 +4375,8 @@ export default function LunoAiView({
   ) => {
     if (actionKey === "generate_image") {
       setIsImageMode(true);
+      setIsVideoMode(false);
+      setIsAgentMode(false);
       setActivePrefix(null);
       setTimeout(() => {
         textareaRef.current?.focus();
@@ -3205,6 +4386,7 @@ export default function LunoAiView({
     }
 
     setIsImageMode(false);
+    setIsVideoMode(false);
     let prefixText = "";
     if (lang === "th") {
       if (actionKey === "summarize") {
@@ -3308,20 +4490,152 @@ export default function LunoAiView({
         const contentText = (s.messages || []).map((m) => m.content).join(" ").toLowerCase();
         return title.includes(q) || contentText.includes(q);
       })
-      .sort((a, b) => getSessionLastModified(b) - getSessionLastModified(a));
+      .sort(compareChatSessions);
   }, [sessions, searchHistoryQuery]);
 
-  const getSessionPreviewText = (session: ChatSession): string => {
-    const msgs = session.messages || [];
-    const lastWithText = [...msgs].reverse().find((m) => (m?.content || "").trim());
-    if (lastWithText?.content) {
-      return stripMarkdownSyntax(lastWithText.content) || t("lunoAi.imageHistoryPreview");
-    }
-    const hasGeneratedImg = msgs.some((m) => Boolean(m?.generatedImages && m.generatedImages.length > 0));
-    if (hasGeneratedImg) {
-      return t("lunoAi.imageHistoryPreview");
-    }
-    return t("lunoAi.noHistory");
+  const pinnedSessions = useMemo(
+    () => filteredSessions.filter((s) => Boolean(s.isPinned)),
+    [filteredSessions]
+  );
+
+  const unpinnedSessions = useMemo(
+    () => filteredSessions.filter((s) => !s.isPinned),
+    [filteredSessions]
+  );
+
+  const renderHistorySessionCard = (session: ChatSession, mode: "sidebar" | "panel") => {
+    const isSidebarCard = mode === "sidebar";
+    const isActive = session.id === currentSessionId;
+    const isPinned = Boolean(session.isPinned);
+    const timeStr = formatRelativeDateTime(
+      getSessionLastModified(session) || Date.now(),
+      settings.dateFormat,
+      settings.timeFormat,
+      settings.language
+    );
+    const pinLabel = isPinned ? t("lunoAi.unpinChat") : t("lunoAi.pinChat");
+
+    const selectSession = () => {
+      handleSelectSession(session);
+      if (isSidebarCard) {
+        setIsHistoryRightPanelOpen(false);
+      }
+    };
+
+    return (
+      <ContextMenu key={session.id}>
+        <ContextMenuTrigger asChild>
+          <div
+            data-luno-ai-history-card="true"
+            data-luno-ai-history-pinned={isPinned ? "true" : "false"}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                selectSession();
+              }
+            }}
+            onClick={selectSession}
+            className={
+              isSidebarCard
+                ? `group relative flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isActive
+                      ? "bg-sidebar-accent text-foreground font-semibold"
+                      : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
+                  }`
+                : `group relative flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isActive
+                      ? "bg-sidebar-accent text-foreground font-semibold"
+                      : "text-foreground/80 hover:bg-sidebar-accent/50 hover:text-foreground"
+                  }`
+            }
+          >
+            <div className="min-w-0 flex-1">
+              <div
+                className={`truncate ${isSidebarCard ? "text-xs" : "text-[13px]"} leading-snug ${
+                  isActive ? "font-semibold text-primary" : "font-normal"
+                }`}
+              >
+                {session.title || "Luno AI Chat"}
+              </div>
+              <div className="mt-0.5 truncate text-[10.5px] font-normal leading-tight text-muted-foreground/80">
+                {timeStr}
+              </div>
+            </div>
+
+            <div
+              className="shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t("lunoAi.moreOptions")}
+                        data-luno-ai-history-menu-btn="true"
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3.5"
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("lunoAi.moreOptions")}</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-44"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <DropdownMenuItem
+                    onSelect={() => handleTogglePinSession(session.id)}
+                    className="gap-2"
+                  >
+                    {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                    <span>{pinLabel}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => requestDeleteSession(session)}
+                    className="gap-2 text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                    <span>{t("lunoAi.deleteChat")}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-44">
+          <ContextMenuItem
+            onSelect={() => handleTogglePinSession(session.id)}
+            className="gap-2"
+          >
+            {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            <span>{pinLabel}</span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            variant="destructive"
+            onSelect={() => requestDeleteSession(session)}
+            className="gap-2 text-destructive focus:text-destructive"
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+            <span>{t("lunoAi.deleteChat")}</span>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
   };
 
   const renderImageModeControls = (compact = false) => {
@@ -3344,6 +4658,7 @@ export default function LunoAiView({
                 const next = !prev;
                 if (next) {
                   setIsImageMode(false);
+                  setIsVideoMode(false);
                 } else {
                   agentCursorController.hide();
                 }
@@ -3374,26 +4689,6 @@ export default function LunoAiView({
         </TooltipContent>
       </Tooltip>
 
-      {(agentRunState.phase === "planning" ||
-        agentRunState.phase === "acting" ||
-        agentRunState.phase === "observing") && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={t("lunoAi.agentStopBtn")}
-              data-luno-ai-agent-stop="true"
-              onClick={() => lunoAgentRunner.abort()}
-              className={`${btnHeight} ${activePillPad} rounded-full text-xs font-medium bg-destructive/15 text-destructive hover:bg-destructive/20 flex items-center transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring`}
-            >
-              <Square className="h-3 w-3 fill-current shrink-0" />
-              {!isSidebar && <span>{t("lunoAi.agentStopBtn")}</span>}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{t("lunoAi.agentStopTooltip")}</TooltipContent>
-        </Tooltip>
-      )}
-
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -3404,7 +4699,11 @@ export default function LunoAiView({
             onClick={() => {
               setIsImageMode((prev) => {
                 const next = !prev;
-                if (next) setActivePrefix(null);
+                if (next) {
+                  setIsVideoMode(false);
+                  setIsAgentMode(false);
+                  setActivePrefix(null);
+                }
                 return next;
               });
               setTimeout(() => {
@@ -3473,6 +4772,134 @@ export default function LunoAiView({
             })}
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={t("lunoAi.generateVideo")}
+            aria-pressed={isVideoMode}
+            data-luno-ai-video-mode-toggle="true"
+            onClick={() => {
+              setIsVideoMode((prev) => {
+                const next = !prev;
+                if (next) {
+                  setIsImageMode(false);
+                  setIsAgentMode(false);
+                  setActivePrefix(null);
+                }
+                return next;
+              });
+              setTimeout(() => {
+                textareaRef.current?.focus();
+                chatInputRef.current?.focus();
+              }, 30);
+            }}
+            className={`${
+              isVideoMode
+                ? `${btnHeight} ${activePillPad} bg-primary/15 text-primary hover:bg-primary/20 font-medium`
+                : `${iconBtnSize} justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70`
+            } rounded-full text-xs flex items-center transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring`}
+          >
+            <Video className={`${isVideoMode ? "h-3.5 w-3.5" : iconSize} shrink-0`} />
+            {isVideoMode && !isSidebar && (
+              <>
+                <span>{t("lunoAi.generateVideo")}</span>
+                <X className="h-3 w-3 opacity-70 shrink-0" />
+              </>
+            )}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {isVideoMode ? t("lunoAi.exitImageMode") : t("lunoAi.generateVideo")}
+        </TooltipContent>
+      </Tooltip>
+
+      {isVideoMode && (
+        <>
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("lunoAi.videoAspectRatio")}
+                    data-luno-ai-video-aspect-ratio="true"
+                    className={`${btnHeight} px-2.5 rounded-full bg-muted/60 hover:bg-muted text-xs font-medium text-foreground transition-colors flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring`}
+                  >
+                    <span>{videoAspectRatio}</span>
+                    <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t("lunoAi.videoAspectRatio")}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent
+              align="start"
+              className="w-44 rounded-xl p-1.5 shadow-lg border border-border bg-popover text-popover-foreground z-[60]"
+            >
+              {VIDEO_ASPECT_RATIO_OPTIONS.map((opt) => {
+                const isSelected = videoAspectRatio === opt.value;
+                return (
+                  <DropdownMenuItem
+                    key={opt.value}
+                    onClick={() => setVideoAspectRatio(opt.value)}
+                    className={`flex items-center justify-between text-xs px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]"
+                        : "text-foreground hover:bg-primary/[0.08] hover:text-primary focus:bg-primary/[0.08] focus:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
+                    }`}
+                  >
+                    <span>{t(opt.labelKey as any)}</span>
+                    {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0 ml-1.5" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("lunoAi.videoDuration")}
+                    data-luno-ai-video-duration="true"
+                    className={`${btnHeight} px-2.5 rounded-full bg-muted/60 hover:bg-muted text-xs font-medium text-foreground transition-colors flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring`}
+                  >
+                    <span>{t("lunoAi.videoDurationLabel", { seconds: String(videoDurationSeconds) })}</span>
+                    <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t("lunoAi.videoDuration")}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent
+              align="start"
+              className="w-36 rounded-xl p-1.5 shadow-lg border border-border bg-popover text-popover-foreground z-[60]"
+            >
+              {VIDEO_DURATION_OPTIONS.map((sec) => {
+                const isSelected = videoDurationSeconds === sec;
+                return (
+                  <DropdownMenuItem
+                    key={sec}
+                    onClick={() => setVideoDurationSeconds(sec)}
+                    className={`flex items-center justify-between text-xs px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-primary/15 text-primary font-semibold data-[highlighted]:bg-primary/[0.18] hover:bg-primary/[0.18]"
+                        : "text-foreground hover:bg-primary/[0.08] hover:text-primary focus:bg-primary/[0.08] focus:text-primary data-[highlighted]:bg-primary/[0.08] data-[highlighted]:text-primary"
+                    }`}
+                  >
+                    <span>{t("lunoAi.videoDurationLabel", { seconds: String(sec) })}</span>
+                    {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0 ml-1.5" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
       )}
     </>
     );
@@ -3688,107 +5115,43 @@ export default function LunoAiView({
                 </button>
               )}
             </div>
-
-            {sessions.length > 0 && (
-              <div className="flex items-center justify-between px-0.5 pt-0.5 text-[10.5px] font-bold text-muted-foreground uppercase tracking-wider select-none">
-                <span>{t("lunoAi.recentChats")}</span>
-              </div>
-            )}
           </div>
 
           {/* History List */}
-          <div className={`flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filteredSessions.length === 0 ? "flex flex-col" : "space-y-1.5"}`}>
+          <div className={`flex-1 min-h-0 overflow-y-auto px-1.5 pb-4 ${filteredSessions.length === 0 ? "flex flex-col" : "space-y-2.5"}`}>
             {filteredSessions.length === 0 ? (
               <EmptyState
-                icon={<Clock />}
-                title={t("lunoAi.noHistory")}
+                icon={searchHistoryQuery.trim() ? <Search /> : <Clock />}
+                title={searchHistoryQuery.trim() ? t("lunoAi.noMatchingHistory") : t("lunoAi.noHistory")}
+                description={searchHistoryQuery.trim() ? t("lunoAi.noMatchingHistoryDesc") : t("lunoAi.noHistoryDesc")}
                 variant="compact"
               />
             ) : (
-              filteredSessions.map((session) => {
-                const isActive = session.id === currentSessionId;
-                const timeStr = formatRelativeDateTime(
-                  getSessionLastModified(session) || Date.now(),
-                  settings.dateFormat,
-                  settings.timeFormat,
-                  settings.language
-                );
-                const previewText = getSessionPreviewText(session);
-
-                return (
-                  <div
-                    key={session.id}
-                    data-luno-ai-history-card="true"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleSelectSession(session);
-                        setIsHistoryRightPanelOpen(false);
-                      }
-                    }}
-                    onClick={() => {
-                      handleSelectSession(session);
-                      setIsHistoryRightPanelOpen(false);
-                    }}
-                    className={`group relative rounded-xl border p-2.5 transition-all cursor-pointer select-none outline-none ${
-                      isActive
-                        ? "bg-primary/10 border-primary/40 text-primary shadow-sm"
-                        : "border-border/40 hover:border-primary/40 hover:bg-sidebar-accent/50 text-foreground"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                        <MessageSquare
-                          className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                            isActive ? "text-primary font-semibold" : "text-muted-foreground"
-                          }`}
-                        />
-                        <span
-                          className={`truncate text-xs ${
-                            isActive ? "font-bold text-primary" : "font-semibold text-foreground"
-                          }`}
-                        >
-                          {session.title || "Luno AI Chat"}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {timeStr}
-                      </span>
+              <>
+                {pinnedSessions.length > 0 && (
+                  <div className="space-y-0.5 luno-section-enter" data-luno-ai-history-section="pinned">
+                    <div className="flex items-center justify-between px-2.5 pt-1 pb-0.5 text-[10.5px] font-bold text-muted-foreground uppercase tracking-wider select-none">
+                      <span>{t("lunoAi.pinnedChats")}</span>
                     </div>
-
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="line-clamp-1 text-[11px] leading-relaxed text-muted-foreground flex-1">
-                        {previewText}
-                      </p>
-
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t("lunoAi.deleteChat")}
-                            onClick={(e) => {
-                              requestDeleteSession(session, e);
-                            }}
-                            className="h-5 w-5 shrink-0 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>{t("lunoAi.deleteChat")}</TooltipContent>
-                      </Tooltip>
-                    </div>
+                    {pinnedSessions.map((session) => renderHistorySessionCard(session, "sidebar"))}
                   </div>
-                );
-              })
+                )}
+
+                {unpinnedSessions.length > 0 && (
+                  <div className="space-y-0.5" data-luno-ai-history-section="recent">
+                    <div className={`flex items-center justify-between px-2.5 ${pinnedSessions.length > 0 ? "pt-1.5" : "pt-1"} pb-0.5 text-[10.5px] font-bold text-muted-foreground uppercase tracking-wider select-none`}>
+                      <span>{t("lunoAi.recentChats")}</span>
+                    </div>
+                    {unpinnedSessions.map((session) => renderHistorySessionCard(session, "sidebar"))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
       ) : (
         /* Main Chat Area */
-        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+        <div data-luno-ai-main-area="true" className="@container relative flex-1 flex flex-col h-full min-w-0 overflow-hidden">
           {/* Top Header Bar (Only in full tab mode) */}
           {!isSidebar && (
             <div data-luno-ai-header="true" className="w-full h-10 shrink-0 px-4 bg-background flex items-center justify-between z-10">
@@ -3801,6 +5164,29 @@ export default function LunoAiView({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {messages.length === 0 &&
+                  isGinoReplayButtonVisible &&
+                  settings.enableAnimations !== false && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          data-luno-ai-gino-replay-btn="true"
+                          aria-label={t("lunoAi.ginoSneakPeekReplay")}
+                          onClick={handleReplayGinoSneakPeek}
+                          className={`flex items-center gap-1.5 text-xs transition-colors px-2.5 py-1.5 rounded-lg font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer animate-in fade-in duration-200 ${
+                            activeGinoSneakPeek
+                              ? "bg-muted text-foreground"
+                              : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                          }`}
+                        >
+                          <GinoHorizontalLogoIcon className="h-4 w-auto shrink-0" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("lunoAi.ginoSneakPeekReplay")}</TooltipContent>
+                    </Tooltip>
+                  )}
+
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -3842,15 +5228,60 @@ export default function LunoAiView({
           <div className="flex-1 overflow-y-auto w-full flex flex-col justify-between">
             {messages.length === 0 ? (
               /* Hero Content in Hero Mode */
-              <div className={`w-full max-w-[50.4rem] mx-auto ${isSidebar ? "px-2 py-2 h-full flex-1 flex flex-col justify-between" : "px-4 py-7 -mt-6 sm:-mt-10 space-y-5 flex-1 flex flex-col items-center justify-center"}`}>
+              <div className={`w-full max-w-[50.4rem] mx-auto ${isSidebar ? "px-2 py-2 h-full flex-1 flex flex-col justify-between" : "px-4 py-7 -mt-6 @sm:-mt-10 space-y-5 flex-1 flex flex-col items-center justify-center"}`}>
                 {/* Hero Logo & Header - Centered */}
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className={`flex flex-col items-center text-center ${isSidebar ? "flex-1 justify-center space-y-1.5" : "space-y-2 mb-5 sm:mb-7"}`}
+                  className={`flex flex-col items-center text-center ${isSidebar ? "flex-1 justify-center space-y-1.5" : "space-y-2 mb-5 @sm:mb-7"}`}
                 >
-                  <LunoAiLogoIcon className={`${isSidebar ? "h-8 w-8" : "h-11 w-11"} mb-1 shrink-0 select-none`} />
-                  <h1 className={`${isSidebar ? "text-base" : "text-xl md:text-2xl"} font-bold tracking-tight text-foreground font-krona`}>
+                  <button
+                    type="button"
+                    onClick={handleHeroMascotClick}
+                    aria-label={t("lunoAi.heroMascotAction")}
+                    data-luno-ai-hero-mascot="true"
+                    className={`${isSidebar ? "h-8 w-8" : "h-11 w-11"} relative mb-1 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background`}
+                  >
+                    {(!activeHeroClickAnimation || !activeHeroClickAnimation.isLoaded) && (
+                      <LunoAiLogoIcon
+                        animation={
+                          activeHeroClickAnimation
+                            ? "none"
+                            : isAnySessionGenerating
+                              ? "thinking"
+                              : isHeroIdlePlayActive
+                                ? "idle-play"
+                                : "idle"
+                        }
+                        className="h-full w-full shrink-0 select-none"
+                      />
+                    )}
+                    {activeHeroClickAnimation && (
+                      <img
+                        key={activeHeroClickAnimation.playId}
+                        src={activeHeroClickAnimation.url}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        data-luno-ai-click-animation={activeHeroClickAnimation.id}
+                        onLoad={() =>
+                          handleHeroClickAnimationImageLoad(
+                            activeHeroClickAnimation.playId,
+                            activeHeroClickAnimation.durationMs
+                          )
+                        }
+                        onError={() => {
+                          if (heroClickAnimationSeqRef.current === activeHeroClickAnimation.playId) {
+                            clearHeroClickAnimation(false);
+                          }
+                        }}
+                        className={`pointer-events-none h-full w-full select-none object-contain ${
+                          activeHeroClickAnimation.isLoaded ? "opacity-100" : "absolute inset-0 opacity-0"
+                        }`}
+                      />
+                    )}
+                  </button>
+                  <h1 className={`${isSidebar ? "text-base" : "text-xl @md:text-2xl"} font-bold tracking-tight text-foreground font-krona`}>
                     Luno AI
                   </h1>
                   <p className="text-xs text-muted-foreground max-w-sm text-center px-2">
@@ -3923,7 +5354,7 @@ export default function LunoAiView({
                           <TooltipTrigger asChild>
                             <span
                               onClick={() => setActivePrefix(null)}
-                              className="text-primary font-bold text-xs sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
+                              className="text-primary font-bold text-xs @sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
                               aria-label={t("lunoAi.clickOrBackspaceToRemove")}
                             >
                               {activePrefix}
@@ -3975,7 +5406,7 @@ export default function LunoAiView({
                           }
                         }}
                         placeholder={dynamicPlaceholder}
-                        className={`flex-1 min-w-[140px] bg-transparent text-xs sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[32px] max-h-[120px]" : "min-h-[36px] max-h-[150px]"} leading-relaxed py-0.5`}
+                        className={`flex-1 min-w-[140px] bg-transparent text-xs @sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[32px] max-h-[120px]" : "min-h-[36px] max-h-[150px]"} leading-relaxed py-0.5`}
                       />
                     </div>
 
@@ -3984,7 +5415,7 @@ export default function LunoAiView({
 
                   {/* 6 Quick Action Cards Grid (Only in full tab mode, hidden in sidebar mode) */}
                   {!isSidebar && (
-                    <div data-luno-ai-actions="true" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 w-full pt-1">
+                    <div data-luno-ai-actions="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-6 gap-2 w-full pt-1">
                       <button
                         type="button"
                         onClick={() => handleQuickAction("summarize")}
@@ -4091,32 +5522,52 @@ export default function LunoAiView({
                             data-luno-ai-user-images="true"
                             className="flex flex-wrap items-center gap-1.5 justify-end"
                           >
-                            {msg.attachedImagePreviews.map((img, i) => (
-                              <Tooltip key={`${img.name}-${i}`}>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    type="button"
-                                    aria-label={t("lunoAi.viewFullImage")}
-                                    onClick={() =>
-                                      setLightboxImage({
-                                        src: img.dataUrl,
-                                        alt: img.name,
-                                        fileName: img.name,
-                                        message: msg,
-                                      })
-                                    }
-                                    className="relative h-16 w-16 rounded-xl overflow-hidden border border-border/80 bg-muted/50 shadow-sm hover:border-primary/60 transition-all cursor-zoom-in shrink-0"
+                            {msg.attachedImagePreviews.map((img, i) => {
+                              const attachedKey = `attached:${msg.id}:${i}`;
+                              if (failedImageIds[attachedKey] || !img.dataUrl) {
+                                return (
+                                  <div
+                                    key={`${img.name}-${i}`}
+                                    data-luno-ai-image-error="true"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full transition-all duration-150"
                                   >
-                                    <img
-                                      src={img.dataUrl}
-                                      alt={img.name}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent>{img.name}</TooltipContent>
-                              </Tooltip>
-                            ))}
+                                    <ImageOff className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                                    <span className="truncate max-w-[280px]">
+                                      {img.name || t("editor.imageLoadError")}
+                                    </span>
+                                  </div>
+                                );
+                              }
+                              return (
+                                <Tooltip key={`${img.name}-${i}`}>
+                                  <TooltipTrigger asChild>
+                                    <button
+                                      type="button"
+                                      aria-label={t("lunoAi.viewFullImage")}
+                                      onClick={() =>
+                                        setLightboxImage({
+                                          src: img.dataUrl,
+                                          alt: img.name,
+                                          fileName: img.name,
+                                          message: msg,
+                                        })
+                                      }
+                                      className="relative h-16 w-16 rounded-xl overflow-hidden border border-border/80 bg-muted/50 shadow-sm hover:border-primary/60 transition-all cursor-zoom-in shrink-0"
+                                    >
+                                      <img
+                                        src={img.dataUrl}
+                                        alt={img.name}
+                                        onError={() =>
+                                          setFailedImageIds((prev) => ({ ...prev, [attachedKey]: true }))
+                                        }
+                                        className="h-full w-full object-cover"
+                                      />
+                                    </button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>{img.name}</TooltipContent>
+                                </Tooltip>
+                              );
+                            })}
                           </div>
                         )}
                         {msg.attachedFileNames && msg.attachedFileNames.length > 0 && (
@@ -4134,13 +5585,33 @@ export default function LunoAiView({
                         )}
 
                         {/* Text Prompt Bubble */}
-                        <div className="bg-primary/10 text-foreground font-medium px-4 py-2.5 rounded-2xl border border-primary/15 text-xs sm:text-[13px] leading-relaxed shadow-sm space-y-1">
+                        <div className="bg-primary/10 text-foreground font-medium px-4 py-2.5 rounded-2xl border border-primary/15 text-xs @sm:text-[13px] leading-relaxed shadow-sm space-y-1">
                           {msg.isImageGeneration && (
                             <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary">
                               <ImageIcon className="h-3 w-3 shrink-0" />
                               <span>{t("lunoAi.generateImage")}</span>
                               {msg.imageAspectRatio && (
                                 <span className="opacity-75">({msg.imageAspectRatio})</span>
+                              )}
+                            </div>
+                          )}
+                          {msg.isVideoGeneration && (
+                            <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary">
+                              <Video className="h-3 w-3 shrink-0" />
+                              <span>{t("lunoAi.generateVideo")}</span>
+                              {(msg.videoAspectRatio || msg.videoDurationSeconds) && (
+                                <span className="opacity-75">
+                                  ({[
+                                    msg.videoAspectRatio,
+                                    msg.videoDurationSeconds
+                                      ? t("lunoAi.videoDurationLabel", {
+                                          seconds: String(msg.videoDurationSeconds),
+                                        })
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")})
+                                </span>
                               )}
                             </div>
                           )}
@@ -4184,35 +5655,46 @@ export default function LunoAiView({
                         {msg.generatedImages && msg.generatedImages.length > 0 && (
                           <div
                             data-luno-ai-generated-images="true"
-                            className={`grid gap-3 ${msg.generatedImages.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"}`}
+                            className={`grid gap-3 ${msg.generatedImages.length > 1 ? "grid-cols-1 @sm:grid-cols-2" : "grid-cols-1"}`}
                           >
                             {msg.generatedImages.map((imgItem, imgIdx) => {
                               const imgSrc = resolveMessageImageSrc(imgItem);
                               const isImgLoading = Boolean(loadingImageIds[imgItem.id]);
+                              const hasImgError = Boolean(failedImageIds[imgItem.id]);
                               const ext = imgItem.mimeType?.includes("jpeg")
                                 ? "jpg"
                                 : imgItem.mimeType?.includes("webp")
                                 ? "webp"
                                 : "png";
-                              const downloadName = `${(imgItem.alt || "luno-ai-image").slice(0, 32)}.${ext}`;
+                              const safeDownloadStem =
+                                truncateAtWordBoundary(imgItem.alt || "luno-ai-image", 48)
+                                  .trim()
+                                  .replace(/[\\/:*?"<>|]+/g, "") || "luno-ai-image";
+                              const downloadName = `${safeDownloadStem}.${ext}`;
 
-                              if (!imgSrc) {
+                              if (!imgSrc && isImgLoading) {
                                 return (
                                   <div
                                     key={imgItem.id || imgIdx}
-                                    className="max-w-md rounded-2xl border border-dashed border-border/80 bg-muted/40 px-4 py-8 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full w-fit"
                                   >
-                                    {isImgLoading ? (
-                                      <>
-                                        <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                                        <span>{t("lunoAi.imageRestoring")}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <ImageOff className="h-5 w-5 opacity-60" />
-                                        <span>{t("lunoAi.imageUnavailable")}</span>
-                                      </>
-                                    )}
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin opacity-70 shrink-0" />
+                                    <span className="truncate max-w-[280px]">{t("lunoAi.imageRestoring")}</span>
+                                  </div>
+                                );
+                              }
+
+                              if (!imgSrc || hasImgError) {
+                                return (
+                                  <div
+                                    key={imgItem.id || imgIdx}
+                                    data-luno-ai-image-error="true"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full w-fit transition-all duration-150"
+                                  >
+                                    <ImageOff className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                                    <span className="truncate max-w-[280px]">
+                                      {imgItem.alt || t("editor.imageLoadError")}
+                                    </span>
                                   </div>
                                 );
                               }
@@ -4225,6 +5707,9 @@ export default function LunoAiView({
                                   <img
                                     src={imgSrc}
                                     alt={imgItem.alt || t("lunoAi.generatedImagePreview")}
+                                    onError={() =>
+                                      setFailedImageIds((prev) => ({ ...prev, [imgItem.id]: true }))
+                                    }
                                     onClick={() =>
                                       setLightboxImage({
                                         src: imgSrc,
@@ -4281,9 +5766,99 @@ export default function LunoAiView({
                           </div>
                         )}
 
+                        {msg.generatedVideos && msg.generatedVideos.length > 0 && (
+                          <div
+                            data-luno-ai-generated-videos="true"
+                            className="grid gap-3 grid-cols-1"
+                          >
+                            {msg.generatedVideos.map((vidItem, vidIdx) => {
+                              const vidSrc = resolveMessageVideoSrc(vidItem);
+                              const isVidLoading = Boolean(loadingVideoIds[vidItem.id]);
+                              const hasVidError = Boolean(failedVideoIds[vidItem.id]);
+                              const vidTitle = vidItem.title || t("lunoAi.generatedVideoPreview");
+                              const ext = vidItem.mimeType?.includes("webm") ? "webm" : "mp4";
+                              const safeDownloadStem =
+                                truncateAtWordBoundary(vidTitle || "luno-ai-video", 48)
+                                  .trim()
+                                  .replace(/[\\/:*?"<>|]+/g, "") || "luno-ai-video";
+                              const downloadName = `${safeDownloadStem}.${ext}`;
+
+                              if (!vidSrc && isVidLoading) {
+                                return (
+                                  <div
+                                    key={vidItem.id || vidIdx}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full w-fit"
+                                  >
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin opacity-70 shrink-0" />
+                                    <span className="truncate max-w-[280px]">{t("lunoAi.videoRestoring")}</span>
+                                  </div>
+                                );
+                              }
+
+                              if (!vidSrc || hasVidError) {
+                                return (
+                                  <div
+                                    key={vidItem.id || vidIdx}
+                                    data-luno-ai-video-error="true"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-border/80 bg-muted/40 text-muted-foreground text-xs select-none max-w-full w-fit transition-all duration-150"
+                                  >
+                                    <VideoOff className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                                    <span className="truncate max-w-[280px]">
+                                      {vidItem.title || t("editor.videoLoadError")}
+                                    </span>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div
+                                  key={vidItem.id || vidIdx}
+                                  className="group/gen-vid relative max-w-md w-full rounded-2xl overflow-hidden border border-border/80 bg-card shadow-sm"
+                                >
+                                  <VideoPlayer
+                                    src={vidSrc}
+                                    title={vidTitle}
+                                    fitContainer
+                                    hideLoadingOverlay
+                                    onError={() =>
+                                      setFailedVideoIds((prev) => ({ ...prev, [vidItem.id]: true }))
+                                    }
+                                    onViewFull={() =>
+                                      setLightboxImage({
+                                        src: vidSrc,
+                                        alt: vidTitle,
+                                        fileName: downloadName,
+                                        message: msg,
+                                        mediaType: "video",
+                                      })
+                                    }
+                                    className="w-full"
+                                  />
+                                  <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-border/50 bg-card text-xs">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <Video className="h-3.5 w-3.5 text-primary shrink-0" />
+                                      <span className="font-medium text-foreground truncate">{vidTitle}</span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0 text-[10.5px] text-muted-foreground">
+                                      {vidItem.aspectRatio && <span>{vidItem.aspectRatio}</span>}
+                                      {vidItem.durationSeconds && (
+                                        <span>
+                                          {t("lunoAi.videoDurationLabel", {
+                                            seconds: String(vidItem.durationSeconds),
+                                          })}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
                         {msg.content && (
                           <div
-                            className="editor-markdown-content text-xs sm:text-sm leading-relaxed text-foreground"
+                            className="editor-markdown-content text-xs @sm:text-sm leading-relaxed text-foreground"
                             data-accent-headings={settings?.accentHeadings ? "true" : undefined}
                             onClick={handleContentClick}
                             onMouseOver={handleContentMouseOver}
@@ -4394,7 +5969,11 @@ export default function LunoAiView({
                             {msg.modelUsed && (
                               <AiModelIcon
                                 modelId={msg.modelUsed}
-                                provider={msg.isFallback ? "ollama" : undefined}
+                                provider={
+                                  msg.isFallback && !msg.isImageGeneration && !msg.isVideoGeneration
+                                    ? "ollama"
+                                    : undefined
+                                }
                                 className="h-3 w-3 shrink-0"
                               />
                             )}
@@ -4420,7 +5999,21 @@ export default function LunoAiView({
                             <TooltipContent>{t("lunoAi.regenerate")}</TooltipContent>
                           </Tooltip>
 
-                          {msg.generatedImages && msg.generatedImages.length > 0 ? (
+                          {msg.generatedVideos && msg.generatedVideos.length > 0 ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <button
+                                  type="button"
+                                  aria-label={t("lunoAi.downloadVideo")}
+                                  onClick={() => void handleDownloadGeneratedVideo(msg.generatedVideos![0])}
+                                  className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-all flex items-center justify-center cursor-pointer"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                              </TooltipTrigger>
+                              <TooltipContent>{t("lunoAi.downloadVideo")}</TooltipContent>
+                            </Tooltip>
+                          ) : msg.generatedImages && msg.generatedImages.length > 0 ? (
                             <>
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -4472,9 +6065,11 @@ export default function LunoAiView({
                                 <button
                                   type="button"
                                   aria-label={
-                                    msg.generatedImages && msg.generatedImages.length > 0
-                                      ? t("lunoAi.insertImageToNote")
-                                      : t("lunoAi.insertToNote")
+                                    msg.generatedVideos && msg.generatedVideos.length > 0
+                                      ? t("lunoAi.insertVideoToNote")
+                                      : msg.generatedImages && msg.generatedImages.length > 0
+                                        ? t("lunoAi.insertImageToNote")
+                                        : t("lunoAi.insertToNote")
                                   }
                                   onClick={() => handleOpenInsertModalForMessage(msg)}
                                   className="h-7 w-7 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all flex items-center justify-center cursor-pointer"
@@ -4483,9 +6078,11 @@ export default function LunoAiView({
                                 </button>
                               </TooltipTrigger>
                               <TooltipContent>
-                                {msg.generatedImages && msg.generatedImages.length > 0
-                                  ? t("lunoAi.insertImageToNote")
-                                  : t("lunoAi.insertToNote")}
+                                {msg.generatedVideos && msg.generatedVideos.length > 0
+                                  ? t("lunoAi.insertVideoToNote")
+                                  : msg.generatedImages && msg.generatedImages.length > 0
+                                    ? t("lunoAi.insertImageToNote")
+                                    : t("lunoAi.insertToNote")}
                               </TooltipContent>
                             </Tooltip>
                           )}
@@ -4593,8 +6190,75 @@ export default function LunoAiView({
                       <p className="text-xs text-muted-foreground leading-relaxed mt-1">
                         {t("lunoAi.imageFreeTierNoticeDesc")}
                       </p>
-                      {onOpenSettings && (
-                        <div className="mt-3 flex items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          data-luno-ai-try-pollinations="true"
+                          onClick={async () => {
+                            const targetSessionId = currentSessionIdRef.current;
+                            if (!targetSessionId || isGenerating) return;
+                            let lastUserIdx = -1;
+                            for (let i = messages.length - 1; i >= 0; i--) {
+                              if (messages[i].role === "user" && Boolean(messages[i].content?.trim())) {
+                                lastUserIdx = i;
+                                break;
+                              }
+                            }
+                            if (lastUserIdx === -1) return;
+                            const lastUserImgMsg = messages[lastUserIdx];
+                            const priorHistory = messages.slice(0, lastUserIdx);
+                            const aspect = lastUserImgMsg.imageAspectRatio || imageAspectRatio;
+                            dismissFreeTierImageNotice(targetSessionId);
+                            const runId = startSessionGeneration(targetSessionId, true);
+                            try {
+                              const previousGeneratedImage =
+                                await resolveLatestGeneratedImageFromHistory(priorHistory);
+                              const { images, text, modelUsed } = await executeAiImageGeneration(
+                                settings,
+                                lastUserImgMsg.content,
+                                {
+                                  aspectRatio: aspect,
+                                  previousGeneratedImage,
+                                  history: buildImageHistoryItems(priorHistory),
+                                  lang,
+                                  forcePollinations: true,
+                                  onStatus: (event) => setSessionGenerationStatus(targetSessionId, runId, event),
+                                }
+                              );
+                              setSessionGenerationStatus(targetSessionId, runId, { stage: "saving_image" });
+                              await persistGeneratedImages(images);
+                              const assistantMsg: MessageItem = {
+                                id: Date.now().toString(),
+                                role: "assistant",
+                                content: text || "",
+                                timestamp: Date.now(),
+                                modelUsed,
+                                isFallback: true,
+                                generatedImages: images,
+                                isImageGeneration: true,
+                                imageAspectRatio: aspect,
+                              };
+                              applySessionMessagesUpdate(targetSessionId, (prev) => [...prev, assistantMsg]);
+                              if (!notifyBackgroundReplyReady(targetSessionId, { isImage: true })) {
+                                toast({
+                                  title: t("lunoAi.imageFallbackTitle"),
+                                  description: t("lunoAi.imageFallbackFreeTierDesc", {
+                                    model: formatModelName(modelUsed),
+                                  }),
+                                });
+                              }
+                            } catch (err) {
+                              handleAiErrorNotification(err, "Failed to generate image", targetSessionId);
+                            } finally {
+                              clearSessionGeneration(targetSessionId, runId);
+                            }
+                          }}
+                          className="h-8 px-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span>{t("lunoAi.tryPollinationsImage")}</span>
+                        </button>
+                        {onOpenSettings && (
                           <button
                             type="button"
                             onClick={() => onOpenSettings("ai")}
@@ -4603,8 +6267,146 @@ export default function LunoAiView({
                             <Settings className="h-3.5 w-3.5 text-primary shrink-0" />
                             <span>{t("lunoAi.openAiSettings")}</span>
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {showPaidVideoNotice && !isGenerating && (
+                  <motion.div
+                    data-luno-ai-video-paid-notice="true"
+                    data-luno-ai-notice="true"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={`rounded-2xl border border-border/60 bg-card ${isSidebar ? "p-3" : "p-4"} shadow-sm`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="text-xs font-semibold text-foreground leading-snug">
+                          {t("lunoAi.videoPaidKeyTitle")}
+                        </h4>
+                        <button
+                          type="button"
+                          aria-label={t("common.close")}
+                          onClick={() => dismissPaidVideoNotice()}
+                          className="h-6 w-6 -mt-0.5 -mr-1 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed mt-1">
+                        {t("lunoAi.videoPaidKeyNoticeDesc")}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {Boolean(settings.pollinationsApiKey?.trim()) &&
+                          !activePaidVideoNotice?.triedPollinations && (
+                            <button
+                              type="button"
+                              data-luno-ai-try-pollinations-video="true"
+                              onClick={async () => {
+                                const targetSessionId = currentSessionIdRef.current;
+                                if (!targetSessionId || isGenerating) return;
+                                let lastUserIdx = -1;
+                                for (let i = messages.length - 1; i >= 0; i--) {
+                                  if (messages[i].role === "user" && Boolean(messages[i].content?.trim())) {
+                                    lastUserIdx = i;
+                                    break;
+                                  }
+                                }
+                                if (lastUserIdx === -1) return;
+                                const lastUserVidMsg = messages[lastUserIdx];
+                                const priorHistory = messages.slice(0, lastUserIdx);
+                                const aspect = lastUserVidMsg.videoAspectRatio || videoAspectRatio;
+                                const duration =
+                                  lastUserVidMsg.videoDurationSeconds || videoDurationSeconds;
+                                const refImgs = (lastUserVidMsg.attachedImagePreviews || []).map(
+                                  (img) => ({ dataUrl: img.dataUrl, name: img.name })
+                                );
+                                dismissPaidVideoNotice(targetSessionId);
+                                const runId = startSessionGeneration(targetSessionId, false, true);
+                                try {
+                                  const { videos, text, modelUsed } = await executeAiVideoGeneration(
+                                    settings,
+                                    lastUserVidMsg.content,
+                                    {
+                                      aspectRatio: aspect,
+                                      durationSeconds: duration,
+                                      referenceImages: refImgs,
+                                      history: buildImageHistoryItems(priorHistory),
+                                      lang,
+                                      forcePollinations: true,
+                                      onStatus: (event) =>
+                                        setSessionGenerationStatus(targetSessionId, runId, event),
+                                    }
+                                  );
+                                  setSessionGenerationStatus(targetSessionId, runId, {
+                                    stage: "saving_video",
+                                  });
+                                  await persistGeneratedVideos(videos);
+                                  const assistantMsg: MessageItem = {
+                                    id: Date.now().toString(),
+                                    role: "assistant",
+                                    content: text || "",
+                                    timestamp: Date.now(),
+                                    modelUsed,
+                                    isFallback: true,
+                                    generatedVideos: videos,
+                                    isVideoGeneration: true,
+                                    videoAspectRatio: aspect,
+                                    videoDurationSeconds: duration,
+                                  };
+                                  applySessionMessagesUpdate(targetSessionId, (prev) => [
+                                    ...prev,
+                                    assistantMsg,
+                                  ]);
+                                  if (!notifyBackgroundReplyReady(targetSessionId, { isVideo: true })) {
+                                    toast({
+                                      title: t("lunoAi.videoFallbackTitle"),
+                                      description: t("lunoAi.videoFallbackPaidDesc", {
+                                        model: formatModelName(modelUsed),
+                                      }),
+                                    });
+                                  }
+                                } catch (err) {
+                                  handleAiErrorNotification(
+                                    err,
+                                    "Failed to generate video",
+                                    targetSessionId
+                                  );
+                                } finally {
+                                  clearSessionGeneration(targetSessionId, runId);
+                                }
+                              }}
+                              className="h-8 px-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                            >
+                              <Video className="h-3.5 w-3.5 shrink-0" />
+                              <span>{t("lunoAi.tryPollinationsImage")}</span>
+                            </button>
+                          )}
+                        {onOpenSettings && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSettings("ai")}
+                            className={`h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer ${
+                              Boolean(settings.pollinationsApiKey?.trim()) &&
+                              !activePaidVideoNotice?.triedPollinations
+                                ? "border border-border/60 bg-background hover:bg-muted text-foreground"
+                                : "bg-primary text-primary-foreground hover:bg-primary/90"
+                            }`}
+                          >
+                            <Settings
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                Boolean(settings.pollinationsApiKey?.trim()) &&
+                                !activePaidVideoNotice?.triedPollinations
+                                  ? "text-primary"
+                                  : ""
+                              }`}
+                            />
+                            <span>{t("lunoAi.openAiSettings")}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </motion.div>
                 )}
@@ -4691,7 +6493,7 @@ export default function LunoAiView({
                       <TooltipTrigger asChild>
                         <span
                           onClick={() => setActivePrefix(null)}
-                          className="text-primary font-bold text-xs sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
+                          className="text-primary font-bold text-xs @sm:text-[13px] select-none cursor-pointer hover:opacity-80 shrink-0"
                           aria-label={t("lunoAi.clickOrBackspaceToRemove")}
                         >
                           {activePrefix}
@@ -4743,7 +6545,7 @@ export default function LunoAiView({
                       }
                     }}
                     placeholder={dynamicPlaceholder}
-                    className={`flex-1 min-w-[140px] bg-transparent text-xs sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[26px] max-h-[108px]" : "min-h-[26px] max-h-[136px]"} leading-relaxed py-0.5`}
+                    className={`flex-1 min-w-[140px] bg-transparent text-xs @sm:text-sm text-foreground font-normal placeholder:text-muted-foreground border-0 border-none outline-none ring-0 shadow-none focus:border-0 focus:border-none focus:outline-none focus:ring-0 focus:shadow-none resize-none overflow-y-auto ${isSidebar ? "min-h-[26px] max-h-[108px]" : "min-h-[26px] max-h-[136px]"} leading-relaxed py-0.5`}
                   />
                 </div>
 
@@ -4756,6 +6558,38 @@ export default function LunoAiView({
               <Lock className={`${isSidebar ? "h-2.5 w-2.5" : "h-3 w-3"} shrink-0 opacity-70`} />
               <span className={isSidebar ? "truncate" : ""}>{t("lunoAi.disclaimer")}</span>
             </div>
+          </div>
+        )}
+
+        {/* Per-session Gino AI Agent Sneak Peek Overlay (bounded to Main Chat Area so it never overlaps the Chat History panel) */}
+        {!isSidebar && messages.length === 0 && activeGinoSneakPeek && (
+          <div
+            data-luno-ai-gino-sneak-peek="true"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden select-none"
+          >
+            <img
+              key={activeGinoSneakPeek.playId}
+              src={activeGinoSneakPeek.url}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              data-luno-ai-gino-sneak-peek-img="true"
+              onLoad={() =>
+                handleGinoSneakPeekImageLoad(
+                  activeGinoSneakPeek.playId,
+                  activeGinoSneakPeek.durationMs
+                )
+              }
+              onError={() => {
+                if (ginoSneakPeekActivePlayIdRef.current === activeGinoSneakPeek.playId) {
+                  clearGinoSneakPeek(true, false);
+                }
+              }}
+              className={`pointer-events-none block w-full h-auto select-none ${
+                activeGinoSneakPeek.isLoaded ? "opacity-100" : "opacity-0"
+              }`}
+            />
           </div>
         )}
       </div>
@@ -4832,9 +6666,11 @@ export default function LunoAiView({
               {t("lunoAi.selectNoteToInsert")}
             </DialogTitle>
             <DialogDescription>
-              {insertImagesPayload && insertImagesPayload.length > 0
-                ? t("lunoAi.selectNoteToInsertImageDesc")
-                : t("lunoAi.selectNoteToInsertDesc")}
+              {insertVideosPayload && insertVideosPayload.length > 0
+                ? t("lunoAi.selectNoteToInsertVideoDesc")
+                : insertImagesPayload && insertImagesPayload.length > 0
+                  ? t("lunoAi.selectNoteToInsertImageDesc")
+                  : t("lunoAi.selectNoteToInsertDesc")}
             </DialogDescription>
           </DialogHeader>
 
@@ -4849,7 +6685,7 @@ export default function LunoAiView({
           {/* Notes Folder Tree */}
           <div className="max-h-64 overflow-y-auto pr-1 py-1">
             <WorkspaceFolderTree
-              notes={notes}
+              notes={aiEligibleNotes}
               searchQuery={searchInsertNoteQuery}
               activeNoteId={activeNote?.id}
               actionType="insert"
@@ -4887,7 +6723,7 @@ export default function LunoAiView({
           {/* Notes Folder Tree */}
           <div className="max-h-60 overflow-y-auto pr-1 py-1">
             <WorkspaceFolderTree
-              notes={notes}
+              notes={aiEligibleNotes}
               searchQuery={searchWorkspaceQuery}
               attachedFileNames={attachedFiles.map((f) => f.name)}
               actionType="attach"
@@ -4980,98 +6816,39 @@ export default function LunoAiView({
                 )}
               </div>
 
-              {/* Section Title */}
-              {sessions.length > 0 && (
-                <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider pt-1 shrink-0">
-                  {t("lunoAi.recentChats")}
-                </div>
-              )}
-
               {/* Chat Sessions List */}
-              <div className={filteredSessions.length === 0 ? "flex-1 flex flex-col" : "space-y-2"}>
+              <div className={filteredSessions.length === 0 ? "flex-1 flex flex-col" : "space-y-3"}>
                 {filteredSessions.length === 0 ? (
                   <EmptyState
-                    icon={<Clock />}
-                    title={t("lunoAi.noHistory")}
+                    icon={searchHistoryQuery.trim() ? <Search /> : <Clock />}
+                    title={searchHistoryQuery.trim() ? t("lunoAi.noMatchingHistory") : t("lunoAi.noHistory")}
+                    description={searchHistoryQuery.trim() ? t("lunoAi.noMatchingHistoryDesc") : t("lunoAi.noHistoryDesc")}
                     variant="compact"
                   />
                 ) : (
-                  filteredSessions.map((session) => {
-                    const isActive = session.id === currentSessionId;
-                    const timeStr = formatRelativeDateTime(
-                      getSessionLastModified(session) || Date.now(),
-                      settings.dateFormat,
-                      settings.timeFormat,
-                      settings.language
-                    );
-
-                    // Extract preview snippet from messages with all markdown syntax stripped
-                    const previewText = getSessionPreviewText(session);
-
-                    return (
-                      <div
-                        key={session.id}
-                        data-luno-ai-history-card="true"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            handleSelectSession(session);
-                          }
-                        }}
-                        onClick={() => handleSelectSession(session)}
-                        className={`group relative rounded-xl border-[1.5px] p-2.5 transition-all cursor-pointer select-none outline-none focus-visible:border-primary ${
-                          isActive
-                            ? "bg-primary/10 border-primary/50 text-primary shadow-sm"
-                            : "border-border/40 hover:border-primary/60 hover:bg-muted/50 text-foreground/90"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                            <MessageSquare
-                              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                                isActive ? "text-primary font-semibold" : "text-muted-foreground"
-                              }`}
-                            />
-                            <span
-                              className={`truncate text-xs ${
-                                isActive ? "font-bold text-primary" : "font-semibold text-foreground"
-                              }`}
-                            >
-                              {session.title || "Luno AI Chat"}
-                            </span>
-                          </div>
-                          <span className="shrink-0 text-[10px] text-muted-foreground font-medium">
-                            {timeStr}
-                          </span>
+                  <>
+                    {pinnedSessions.length > 0 && (
+                      <div className="space-y-1 luno-section-enter" data-luno-ai-history-section="pinned">
+                        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider shrink-0 select-none">
+                          {t("lunoAi.pinnedChats")}
                         </div>
-
-                        <div className="mt-1 flex items-center justify-between gap-2">
-                          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground flex-1">
-                            {previewText}
-                          </p>
-
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={t("lunoAi.deleteChat")}
-                                onClick={(e) => {
-                                  requestDeleteSession(session, e);
-                                }}
-                                className="h-6 w-6 shrink-0 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer [&_svg]:size-3.5"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>{t("lunoAi.deleteChat")}</TooltipContent>
-                          </Tooltip>
+                        <div className="space-y-0.5">
+                          {pinnedSessions.map((session) => renderHistorySessionCard(session, "panel"))}
                         </div>
                       </div>
-                    );
-                  })
+                    )}
+
+                    {unpinnedSessions.length > 0 && (
+                      <div className="space-y-1" data-luno-ai-history-section="recent">
+                        <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider shrink-0 select-none">
+                          {t("lunoAi.recentChats")}
+                        </div>
+                        <div className="space-y-0.5">
+                          {unpinnedSessions.map((session) => renderHistorySessionCard(session, "panel"))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -5157,7 +6934,12 @@ export default function LunoAiView({
       <MediaLightbox
         open={Boolean(lightboxImage)}
         onClose={() => setLightboxImage(null)}
-        ariaLabel={lightboxImage?.alt || t("lunoAi.generatedImagePreview")}
+        ariaLabel={
+          lightboxImage?.alt ||
+          (lightboxImage?.mediaType === "video"
+            ? t("lunoAi.generatedVideoPreview")
+            : t("lunoAi.generatedImagePreview"))
+        }
         footer={lightboxImage?.alt}
         topControls={
           lightboxImage && (
@@ -5167,7 +6949,11 @@ export default function LunoAiView({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      aria-label={t("lunoAi.insertImageToNote")}
+                      aria-label={
+                        lightboxImage.mediaType === "video"
+                          ? t("lunoAi.insertVideoToNote")
+                          : t("lunoAi.insertImageToNote")
+                      }
                       onClick={() => {
                         const targetMsg = lightboxImage.message;
                         setLightboxImage(null);
@@ -5178,46 +6964,72 @@ export default function LunoAiView({
                       <Plus className="h-5 w-5" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">{t("lunoAi.insertImageToNote")}</TooltipContent>
+                  <TooltipContent side="bottom">
+                    {lightboxImage.mediaType === "video"
+                      ? t("lunoAi.insertVideoToNote")
+                      : t("lunoAi.insertImageToNote")}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {lightboxImage.mediaType !== "video" && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={t("lunoAi.copyImage")}
+                      onClick={() => void copyImageToClipboard(lightboxImage.src)}
+                      className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                    >
+                      <Copy className="h-5 w-5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">{t("lunoAi.copyImage")}</TooltipContent>
                 </Tooltip>
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    aria-label={t("lunoAi.copyImage")}
-                    onClick={() => void copyImageToClipboard(lightboxImage.src)}
-                    className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <Copy className="h-5 w-5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{t("lunoAi.copyImage")}</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t("lunoAi.downloadImage")}
+                    aria-label={
+                      lightboxImage.mediaType === "video"
+                        ? t("lunoAi.downloadVideo")
+                        : t("lunoAi.downloadImage")
+                    }
                     onClick={() => downloadMediaFile(lightboxImage.src, lightboxImage.fileName)}
                     className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer"
                   >
                     <Download className="h-5 w-5" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">{t("lunoAi.downloadImage")}</TooltipContent>
+                <TooltipContent side="bottom">
+                  {lightboxImage.mediaType === "video"
+                    ? t("lunoAi.downloadVideo")
+                    : t("lunoAi.downloadImage")}
+                </TooltipContent>
               </Tooltip>
             </>
           )
         }
       >
-        {lightboxImage && (
-          <img
-            src={lightboxImage.src}
-            alt={lightboxImage.alt}
-            className="max-w-[92vw] max-h-[82vh] rounded-xl object-contain shadow-2xl"
-          />
-        )}
+        {lightboxImage &&
+          (lightboxImage.mediaType === "video" ? (
+            <div className="w-[min(88vw,960px)] max-h-[82vh] rounded-xl overflow-hidden shadow-2xl">
+              <VideoPlayer
+                src={lightboxImage.src}
+                title={lightboxImage.alt}
+                fitContainer
+                hideLoadingOverlay
+                autoPlay
+                className="w-full"
+              />
+            </div>
+          ) : (
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.alt}
+              className="max-w-[92vw] max-h-[82vh] rounded-xl object-contain shadow-2xl"
+            />
+          ))}
       </MediaLightbox>
 
       <MarkdownFloatingTooltip tooltip={markdownTooltip} />

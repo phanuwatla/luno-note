@@ -116,6 +116,7 @@ describe("Security & Data Integrity Regression Guards", () => {
       theme: "emerald",
       userName: "Alice",
       geminiApiKey: "AIza-secret-key",
+      pollinationsApiKey: "sk_secret_pollinations",
       googleDriveClientId: "client-id-secret",
       ollamaBaseUrl: "http://192.168.1.50:11434",
       aiMemoryNotes: ["Always summarize concisely"],
@@ -123,6 +124,7 @@ describe("Security & Data Integrity Regression Guards", () => {
 
     expect(payload.userName).toBeUndefined();
     expect(payload.geminiApiKey).toBeUndefined();
+    expect(payload.pollinationsApiKey).toBeUndefined();
     expect(payload.googleDriveClientId).toBeUndefined();
     expect(payload.ollamaBaseUrl).toBeUndefined();
     expect(payload.aiMemoryNotes).toBeUndefined();
@@ -280,6 +282,7 @@ describe("Security & Data Integrity Regression Guards", () => {
       ...DEFAULT_SETTINGS,
       userName: "SafeUser",
       geminiApiKey: "AIzaSySecretGuardKey123",
+      pollinationsApiKey: "sk_pollinations_secret_guard_999",
       googleDriveClientId: "secret-drive-client-id",
       ollamaBaseUrl: "http://10.0.0.9:11434",
     };
@@ -303,6 +306,7 @@ describe("Security & Data Integrity Regression Guards", () => {
     });
     const serialized = `${JSON.stringify(snap)}\n${formatLunoAiLiveContextForPrompt(snap, "full")}`;
     expect(serialized).not.toContain("AIzaSySecretGuardKey123");
+    expect(serialized).not.toContain("sk_pollinations_secret_guard_999");
     expect(serialized).not.toContain("secret-drive-client-id");
     expect(serialized).not.toContain("10.0.0.9");
     expect(serialized).not.toContain("PLAINTEXT_SHOULD_NEVER_LEAK");
@@ -310,7 +314,13 @@ describe("Security & Data Integrity Regression Guards", () => {
     expect(serialized).not.toContain("C:\\Users\\Private");
 
     // Ensure every forbidden key is hard-blocked (Tier 2)
-    for (const forbidden of ["geminiApiKey", "googleDriveClientId", "ollamaBaseUrl", "aiConfirmAllActions"]) {
+    for (const forbidden of [
+      "geminiApiKey",
+      "pollinationsApiKey",
+      "googleDriveClientId",
+      "ollamaBaseUrl",
+      "aiConfirmAllActions",
+    ]) {
       expect(FORBIDDEN_SETTING_KEYS.has(forbidden)).toBe(true);
     }
     const blocked = validateAndClassifyAiActions(
@@ -361,5 +371,49 @@ describe("Security & Data Integrity Regression Guards", () => {
       ).toBe(1);
       expect(result[0].status).not.toBe("blocked");
     }
+  });
+
+  it("LN-ICON-01 & LN-PERF-01: all non-test UI source files use pack-aware icons via AppIcon/iconPacks (zero direct icon-pack imports outside iconRegistries.ts)", () => {
+    const srcRoot = path.resolve(process.cwd(), "src");
+    const directPackImportRe =
+      /from\s+["'](?:lucide-react|@tabler\/icons-react|@phosphor-icons\/react|@remixicon\/react|iconoir-react(?:\/(?:regular|solid))?)["']/;
+    const wildcardPackImportRe =
+      /import\s+\*\s+as\s+\w+\s+from\s+["'](?:lucide-react|@tabler\/icons-react|@phosphor-icons\/react|@remixicon\/react|iconoir-react(?:\/(?:regular|solid))?)["']/;
+
+    const directImportViolations: string[] = [];
+    const wildcardViolations: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          walk(fullPath);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(ent.name)) continue;
+        if (ent.name.includes(".test.")) continue;
+
+        const relPath = path.relative(srcRoot, fullPath).replace(/\\/g, "/");
+        const content = fs.readFileSync(fullPath, "utf8");
+
+        if (wildcardPackImportRe.test(content)) {
+          wildcardViolations.push(relPath);
+        }
+        if (relPath !== "lib/iconRegistries.ts" && directPackImportRe.test(content)) {
+          directImportViolations.push(relPath);
+        }
+      }
+    };
+
+    walk(srcRoot);
+
+    expect(
+      wildcardViolations,
+      `Wildcard icon-pack imports are forbidden (LN-PERF-01): ${wildcardViolations.join(", ")}`
+    ).toEqual([]);
+    expect(
+      directImportViolations,
+      `Direct icon-pack imports bypass the user's Icon Pack setting (LN-ICON-01). Import from "@/components/shared/AppIcon" or register new icons in src/lib/iconRegistries.ts + src/lib/iconPacks.ts + src/components/shared/AppIcon.tsx instead: ${directImportViolations.join(", ")}`
+    ).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Check,
   Copy,
@@ -16,7 +16,7 @@ import {
   Mic,
   Database,
   Search,
-} from "lucide-react";
+} from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -96,6 +96,7 @@ export default function HelpTabView({
   };
 
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const navScrollRef = useRef<HTMLDivElement | null>(null);
 
   const pack = settings?.iconPack || "lucide";
 
@@ -142,6 +143,11 @@ export default function HelpTabView({
     : "features";
 
   const currentCategory = categories.find((c) => c.id === safeActiveCategory) || categories[0];
+
+  useEffect(() => {
+    const activeBtn = navScrollRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    activeBtn?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [safeActiveCategory]);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -334,20 +340,30 @@ export default function HelpTabView({
   );
 
   return (
-    <div data-help-view="true" className="flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none">
+    <div data-help-view="true" className="@container flex-1 min-h-0 h-full w-full max-h-full flex flex-col bg-background text-foreground overflow-hidden select-none">
       {/* Main 2-Column Responsive Content View (Mirroring SettingsTabView) */}
-      <div className="flex-1 min-h-0 min-w-0 flex flex-col md:flex-row overflow-hidden">
-        {/* Left Navigation Category Column (Collapses to horizontal nav below md) */}
+      <div className="flex-1 min-h-0 min-w-0 flex flex-col @md:flex-row overflow-hidden">
+        {/* Left Navigation Category Column (Collapses to horizontal nav below @md) */}
         <nav
           aria-label={t("sidebar.help")}
           data-help-nav="true"
-          className="w-full md:w-56 border-b md:border-b-0 md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
+          className="w-full @md:w-56 border-b @md:border-b-0 @md:border-r border-border/50 bg-card/30 flex flex-col shrink-0 select-none"
         >
-          <div className="px-4 py-3 md:px-5 md:py-3.5 border-b border-border/40 font-bold text-lg text-foreground flex items-center justify-between">
+          <div className="px-4 py-3 @md:px-5 @md:py-3.5 border-b border-border/40 font-bold text-lg text-foreground flex items-center justify-between">
             <h1 className="text-lg font-bold leading-none">{t("sidebar.help")}</h1>
           </div>
 
-          <div className="flex flex-row md:flex-col md:flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto p-2 md:p-2.5 gap-1 md:gap-0 md:space-y-1 no-scrollbar overscroll-contain">
+          <div
+            ref={navScrollRef}
+            data-help-nav-scroll="true"
+            className="flex flex-row @md:flex-col @md:flex-1 w-full min-w-0 min-h-0 overflow-x-auto @md:overflow-x-hidden @md:overflow-y-auto p-2 @md:p-2.5 gap-1 @md:gap-0 @md:space-y-1 nav-strip-scrollbar overscroll-contain"
+            onWheel={(e) => {
+              const el = e.currentTarget;
+              if (e.deltaY !== 0 && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+                el.scrollLeft += e.deltaY;
+              }
+            }}
+          >
             {categories.map((cat) => {
               const Icon = getToolbarIcon(cat.iconKey, pack);
               const isActive = safeActiveCategory === cat.id;
@@ -358,7 +374,7 @@ export default function HelpTabView({
                   type="button"
                   aria-current={isActive ? "page" : undefined}
                   onClick={() => handleSelectCategory(cat.id)}
-                  className={`shrink-0 md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+                  className={`shrink-0 @md:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                     isActive
                       ? "bg-primary/10 text-primary font-semibold shadow-sm"
                       : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04]"
@@ -375,11 +391,11 @@ export default function HelpTabView({
           </nav>
 
           {/* Right Content Panel View */}
-          <main data-help-main="true" className="flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden">
+          <main data-help-main="true" className="@container flex-1 min-h-0 min-w-0 flex flex-col bg-background/50 overflow-hidden">
             {/* Category Header */}
-            <div data-help-header="true" className="px-4 py-3.5 sm:px-6 md:px-8 md:py-4 border-b border-border/40 bg-card/20 shrink-0">
+            <div data-help-header="true" className="px-4 py-3.5 @sm:px-6 @md:px-8 @md:py-4 border-b border-border/40 bg-card/20 shrink-0">
               <div key={safeActiveCategory} className="luno-section-enter min-w-0">
-                <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground truncate">{currentCategory.label}</h2>
+                <h2 className="text-lg @md:text-xl font-bold tracking-tight text-foreground truncate">{currentCategory.label}</h2>
                 <p className="text-xs text-muted-foreground mt-0.5 truncate">{currentCategory.desc}</p>
               </div>
             </div>
@@ -387,18 +403,18 @@ export default function HelpTabView({
             {/* Scrollable Category Body (Matched full-width layout with SettingsTabView) */}
             <div
               key={safeActiveCategory}
-              className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 md:p-6 space-y-5 no-scrollbar w-full overscroll-contain luno-section-enter"
+              className="flex-1 min-h-0 overflow-y-auto p-4 @sm:p-5 @md:p-6 space-y-5 no-scrollbar w-full overscroll-contain luno-section-enter"
             >
               {/* 1. FEATURES & TOOLS (Priority #1: App overview & tools) */}
               {safeActiveCategory === "features" && (
                 <div className="space-y-5 w-full">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 @[480px]:grid-cols-2 @md:grid-cols-3 gap-4">
                     {featureItems.map((feat) => {
                       const Icon = feat.icon;
                       return (
                         <div
                           key={feat.title}
-                          className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-border transition-colors"
+                          className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-2.5 shadow-sm hover:border-border transition-colors"
                         >
                           <div className="flex items-center gap-2.5">
                             <Icon className="h-4 w-4 text-primary shrink-0" />
@@ -416,7 +432,7 @@ export default function HelpTabView({
               {safeActiveCategory === "markdown" && (
                 <div className="space-y-5 w-full">
                   {markdownGroups.map((group, secIdx) => (
-                    <div key={group.title} className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-3 shadow-sm">
+                    <div key={group.title} className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-3 shadow-sm">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
                         {group.title}
                       </h3>
@@ -461,7 +477,7 @@ export default function HelpTabView({
               {safeActiveCategory === "faq" && (
                 <div className="space-y-4 w-full">
                   {faqItems.map((faq, idx) => (
-                    <div key={idx} className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 space-y-2 shadow-sm">
+                    <div key={idx} className="rounded-2xl border border-border/60 bg-card p-4 @sm:p-5 space-y-2 shadow-sm">
                       <div className="flex items-start gap-3">
                         <span className="w-4 text-xs font-bold text-primary shrink-0 mt-0.5 select-none">Q:</span>
                         <h4 className="text-[13px] font-bold text-foreground leading-snug flex-1">{faq.q}</h4>

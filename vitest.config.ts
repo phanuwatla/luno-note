@@ -16,6 +16,9 @@ export default defineConfig({
           enabled: true,
           noDiscovery: true,
           include: [
+            "lucide-react",
+            "@tabler/icons-react",
+            "@phosphor-icons/react",
             "iconoir-react/regular",
             "@remixicon/react",
             "@uiw/react-codemirror",

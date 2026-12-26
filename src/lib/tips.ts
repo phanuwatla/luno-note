@@ -90,8 +90,8 @@ export const TIPS: TipItem[] = [
   {
     id: "shortcut-split-view",
     category: "shortcuts",
-    th: "คลิกขวาที่แท็บแล้วเลือก 'แยกแท็บ' เพื่อเปิดดูและแก้ไขสองไฟล์พร้อมกันแบบ Split View",
-    en: "Right-click any tab and choose 'Split tab' to view and edit two files side-by-side in Split View.",
+    th: "คลิกขวาที่แท็บแล้วเลือก 'แยกแท็บ' หรือลากแท็บข้ามฝั่งไปวางอีกฝั่งใน Split View เพื่อเปิดดูและแก้ไขสองไฟล์พร้อมกันได้ทันที",
+    en: "Right-click any tab and choose 'Split tab', or drag tabs directly between Split View panes to view and edit two files side-by-side.",
   },
 
   // 2. Editor, Canvas & Rich Viewers
@@ -304,8 +304,8 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-version-history",
     category: "workspace",
-    th: "เปิดประวัติเวอร์ชัน เพื่อดูสแนปช็อตย้อนหลัง เปรียบเทียบความต่างแบบ Side-by-Side Diff และกู้คืนได้ทุกเมื่อ",
-    en: "Open Version History to review snapshots, compare changes in Side-by-Side Diff view, and restore prior versions anytime.",
+    th: "เปิดประวัติเวอร์ชัน เพื่อดูสแนปช็อตย้อนหลัง ปักหมุดเวอร์ชันสำคัญไว้ด้านบน เปรียบเทียบแบบ Side-by-Side Diff และกู้คืนได้ทุกเมื่อ",
+    en: "Open Version History to review snapshots, pin key versions to the top, compare in Side-by-Side Diff view, and restore anytime.",
   },
   {
     id: "workspace-gdrive-sync",
@@ -438,10 +438,28 @@ export const TIPS: TipItem[] = [
     en: "Highlight text to run 10 inline Editor AI actions (improve, fix grammar, shorten, translate) with a visual Diff preview before applying.",
   },
   {
+    id: "ai-video-pollinations",
+    category: "ai",
+    th: "สร้างรูปภาพและวิดีโอด้วย Luno AI ได้โดยตรง พร้อมระบบสลับไปใช้ Pollinations AI อัตโนมัติสำหรับสร้างภาพเมื่อใช้แผนฟรี และเลือกสัดส่วนหรือความยาววิดีโอได้",
+    en: "Generate images (with automatic free Pollinations AI fallback) or AI videos directly in Luno AI chat, with customizable aspect ratio, duration, and 1-click insert into notes.",
+  },
+  {
+    id: "ai-pinned-chats-notify",
+    category: "ai",
+    th: "ปักหมุดแชตสำคัญใน Luno AI ไว้ด้านบนประวัติแชตได้ และเมื่อสลับไปทำงานแท็บอื่น ระบบจะแจ้งเตือนพร้อมปุ่มเปิดแชตทันทีที่ AI ตอบหรือสร้างสื่อเสร็จ",
+    en: "Pin key Luno AI chats to the top of Chat History, and get clickable 'Open chat' notifications whenever AI finishes replying or generating media in the background.",
+  },
+  {
+    id: "ai-mascot-animations",
+    category: "ai",
+    th: "ลองคลิกที่ตัวมาสคอต Luno AI บนหน้าเริ่มแชตเพื่อเล่นอนิเมชันพิเศษ หรือปรับเปิด/ปิดอนิเมชันทั้งระบบได้ใน การตั้งค่า > ทั่วไป",
+    en: "Click the Luno AI hero mascot on the welcome screen to play fun mini animations, or toggle UI animations across the app anytime in Settings > General.",
+  },
+  {
     id: "ai-vision-images",
     category: "ai",
-    th: "แนบรูปภาพในแชท Luno AI (Gemini) เพื่อช่วยอ่านข้อความจากภาพ อธิบายแผนภาพ หรือสั่งสร้างรูปภาพใหม่ในแชทได้",
-    en: "Attach images in Luno AI chat (Gemini) to extract text, analyze diagrams, or generate new images directly in chat.",
+    th: "แนบรูปภาพในแชต Luno AI เพื่ออ่านข้อความ อธิบายแผนภาพ หรือสั่งแก้ไขภาพต่อเนื่องจากรูปที่สร้างก่อนหน้าได้ทันที",
+    en: "Attach images in Luno AI chat to extract text, analyze diagrams, or iteratively edit previously generated visuals in natural conversation.",
   },
   {
     id: "ai-attach-notes-voice",
@@ -484,8 +502,8 @@ export const TIPS: TipItem[] = [
   {
     id: "customization-icons",
     category: "customization",
-    th: "สลับชุดไอคอนทั้งแอปได้ถึง 6 สไตล์ (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) พร้อมตั้งไอคอนเฉพาะให้แต่ละไฟล์และโฟลเดอร์ได้",
-    en: "Switch across 6 app-wide icon packs (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) and customize icons for individual files or folders.",
+    th: "สลับชุดไอคอนได้ครบทุกหน้าต่างและปุ่มทั่วทั้งแอปถึง 6 สไตล์ (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) พร้อมตั้งไอคอนเฉพาะไฟล์และโฟลเดอร์ได้",
+    en: "Switch across 6 system-wide icon packs (Lucide, Tabler, Phosphor, Phosphor Duotone, Remix, Iconoir) that update every view, menu, dialog, and toolbar, plus custom file/folder icons.",
   },
   {
     id: "customization-settings-search",

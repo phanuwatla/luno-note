@@ -683,7 +683,7 @@ export default function NoteEditorPreview({
           e.stopPropagation();
         }
       }}
-      className={`editor-scroll-container ${
+      className={`@container editor-scroll-container ${
         scrollable ? "overflow-y-auto overflow-x-hidden flex-1 h-full" : ""
       } w-full select-text bg-transparent ${className || ""}`}
     >
@@ -691,7 +691,7 @@ export default function NoteEditorPreview({
         className={`flex w-full min-w-0 flex-col ${
           isCard
             ? "max-w-none px-0 pt-0 pb-0 min-h-0"
-            : `${widthClass} px-4 pt-5 pb-10 sm:px-6 sm:pt-6 md:px-8 md:pt-8 lg:px-10 lg:pt-9 mx-auto min-h-full`
+            : `${widthClass} px-4 pt-5 pb-10 @sm:px-6 @sm:pt-6 @md:px-8 @md:pt-8 @lg:px-10 @lg:pt-9 mx-auto min-h-full`
         } ${resolvedShowCodeLineNumbers ? "show-code-line-numbers" : ""} ${containerClassName || ""}`}
       >
         {((Array.isArray(displayTags) && displayTags.length > 0) || frontmatterProperties.length > 0) && (

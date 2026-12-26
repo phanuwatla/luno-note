@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { NodeViewWrapper, NodeViewProps } from "@tiptap/react";
-import { VideoOff, Maximize2, RotateCcw, X, Trash2, Link as LinkIcon } from "lucide-react";
+import { VideoOff, Maximize2, RotateCcw, X, Trash2, Link as LinkIcon } from "@/components/shared/AppIcon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {

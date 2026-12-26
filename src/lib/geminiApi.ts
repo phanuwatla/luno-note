@@ -229,6 +229,48 @@ export function formatModelName(modelName?: string): string {
   if (clean.startsWith("imagen-4.0-ultra")) return "Imagen 4.0 Ultra";
   if (clean.startsWith("imagen-4.0")) return "Imagen 4.0";
   if (clean.startsWith("imagen-3.0")) return "Imagen 3.0";
+  if (clean.startsWith("veo-3.1-fast")) return "Veo 3.1 Fast";
+  if (clean.startsWith("veo-3.1")) return "Veo 3.1";
+  if (clean.startsWith("veo-3.0-fast")) return "Veo 3.0 Fast";
+  if (clean.startsWith("veo-3.0")) return "Veo 3.0";
+  if (clean.startsWith("veo-2.0")) return "Veo 2.0";
+
+  if (lowerRaw.startsWith("pollinations/")) {
+    const sub = raw.slice("pollinations/".length).trim();
+    const subLower = sub.toLowerCase();
+    if (subLower === "zimage" || subLower === "z-image" || subLower.includes("z-image-turbo")) {
+      return "Pollinations (Z-Image Turbo)";
+    }
+    if (subLower === "flux" || subLower.includes("flux.1-schnell") || subLower.includes("flux-schnell")) {
+      return "Pollinations (FLUX.1 Schnell)";
+    }
+    if (subLower === "flux-klein" || subLower.includes("flux.2-klein")) {
+      return "Pollinations (FLUX.2 Klein 4B)";
+    }
+    if (subLower === "kontext" || subLower.includes("flux.1-kontext-pro")) {
+      return "Pollinations (FLUX.1 Kontext Pro)";
+    }
+    if (subLower.includes("mai-image-2.7-flash")) {
+      return "Pollinations (MAI Image 2.7 Flash)";
+    }
+    if (subLower.includes("wan-2.2")) {
+      return "Pollinations (Wan 2.2)";
+    }
+    if (subLower.includes("p-video")) {
+      return "Pollinations (P-Video)";
+    }
+    if (subLower.includes("seedance-1-pro")) {
+      return "Pollinations (Seedance 1.0 Pro)";
+    }
+    if (subLower.includes("happywan")) {
+      return "Pollinations (HappyWan)";
+    }
+    if (subLower === "sana") {
+      return "Pollinations (Sana)";
+    }
+    const shortName = sub.includes("/") ? sub.slice(sub.lastIndexOf("/") + 1) : sub;
+    return shortName ? `Pollinations (${shortName})` : "Pollinations AI";
+  }
 
   if (clean.includes(":") || (!clean.startsWith("gemini-") && !clean.startsWith("imagen-"))) {
     return clean;
@@ -457,6 +499,7 @@ export interface AvailableModelOption {
 export const STANDARD_MAIN_MODELS = [
   "gemini-2.5-pro",
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-2.0-flash",
   "gemini-2.0-flash-lite",
   "gemini-1.5-pro",
@@ -632,7 +675,12 @@ export function getAutoModelCandidates(preferredType?: "fast" | "smart" | "creat
     });
   }
 
-  const specialized = getStoredSpecializedModels();
+  const specialized = [...getStoredSpecializedModels()].sort((a, b) => {
+    const aFlash = a.includes("flash") ? 1 : 0;
+    const bFlash = b.includes("flash") ? 1 : 0;
+    if (aFlash !== bFlash) return bFlash - aFlash;
+    return getGeminiModelTierScore(b) - getGeminiModelTierScore(a);
+  });
 
   // Active (not exhausted) models first
   const activeMain = mainList.filter((m) => !isModelExhausted(m));
@@ -648,6 +696,41 @@ export function getAutoModelCandidates(preferredType?: "fast" | "smart" | "creat
       ...exhaustedSpecialized,
     ])
   );
+}
+
+function selectDiscoveredFallbackModels(
+  discovered: string[] | null,
+  alreadyInPool: string[],
+  maxExtra: number = 2
+): string[] {
+  if (!Array.isArray(discovered) || discovered.length === 0 || maxExtra <= 0) {
+    return [];
+  }
+  const existingSet = new Set(alreadyInPool.map((m) => m.replace(/^models\//, "").trim()));
+  const unseen = discovered
+    .map((m) => m.replace(/^models\//, "").trim())
+    .filter((m) => Boolean(m) && !existingSet.has(m));
+  if (unseen.length === 0) return [];
+
+  const sortFlashFirst = (list: string[]) =>
+    [...list].sort((a, b) => {
+      const aFlash = a.includes("flash") ? 1 : 0;
+      const bFlash = b.includes("flash") ? 1 : 0;
+      if (aFlash !== bFlash) return bFlash - aFlash;
+      return getGeminiModelTierScore(b) - getGeminiModelTierScore(a);
+    });
+
+  const healthyMain = sortFlashFirst(
+    unseen.filter((m) => !isSpecializedModel(m) && !isModelExhausted(m) && !isModelTemporarilyBusy(m))
+  );
+  const busyMain = sortFlashFirst(
+    unseen.filter((m) => !isSpecializedModel(m) && !isModelExhausted(m) && isModelTemporarilyBusy(m))
+  );
+  const healthySpecialized = sortFlashFirst(
+    unseen.filter((m) => isSpecializedModel(m) && !isModelExhausted(m) && !isModelTemporarilyBusy(m))
+  );
+
+  return Array.from(new Set([...healthyMain, ...busyMain, ...healthySpecialized])).slice(0, maxExtra);
 }
 
 async function fetchSupportedModelsStrict(apiKey: string): Promise<string[] | null> {
@@ -789,6 +872,19 @@ export interface AiChatRuntimeContext {
   }) => NoteVersionDiffSummary | null;
   customFontNames?: string[];
   previewProposedActions?: (proposals: RawAiActionProposal[]) => ValidatedAiAction[];
+  generateImage?: (params: {
+    prompt: string;
+    aspectRatio?: ImageAspectRatio;
+  }) => Promise<{
+    ok: boolean;
+    images?: GeneratedImageItem[];
+    modelUsed?: string;
+    fallbackFrom?: "gemini" | "ollama";
+    fallbackReason?: "free_tier" | "no_gemini_key" | "ollama_provider";
+    referenceImagesOmitted?: boolean;
+    imageTitle?: string;
+    error?: string;
+  }>;
 }
 
 export interface GeminiActionResult {
@@ -800,6 +896,12 @@ export interface GeminiActionResult {
   downgradeReason?: "quota" | "unsupported" | "server";
   proposedActions?: RawAiActionProposal[];
   citedNotes?: CitedNoteRef[];
+  generatedImages?: GeneratedImageItem[];
+  imageAspectRatio?: ImageAspectRatio;
+  imageModelUsed?: string;
+  imageFallbackFrom?: "gemini" | "ollama";
+  imageFallbackReason?: "free_tier" | "no_gemini_key" | "ollama_provider";
+  imageReferenceImagesOmitted?: boolean;
 }
 
 export type GeminiErrorKind =
@@ -980,12 +1082,19 @@ export type AiGenerationStatusEvent =
   | { stage: "still_processing_local" }
   | { stage: "switching_model"; model: string }
   | { stage: "fallback_ollama" }
+  | { stage: "fallback_pollinations" }
   | { stage: "tool"; toolName: string }
   | { stage: "retrying_action" }
   | { stage: "writing_reply" }
   | { stage: "applying_actions" }
+  | { stage: "preparing_image_prompt" }
+  | { stage: "editing_image" }
   | { stage: "generating_image" }
-  | { stage: "saving_image" };
+  | { stage: "saving_image" }
+  | { stage: "preparing_video_prompt" }
+  | { stage: "generating_video" }
+  | { stage: "fallback_pollinations_video" }
+  | { stage: "saving_video" };
 
 const TOOL_STATUS_TRANSLATION_KEYS: Record<string, string> = {
   search_workspace_notes: "lunoAi.statusToolSearchNotes",
@@ -1017,6 +1126,7 @@ const TOOL_STATUS_TRANSLATION_KEYS: Record<string, string> = {
   browser_wait_and_click: "lunoAi.statusToolBrowserWaitClick",
   browser_type: "lunoAi.statusToolBrowserType",
   browser_scroll: "lunoAi.statusToolBrowserScroll",
+  generate_image: "lunoAi.statusGeneratingImageDetail",
 };
 
 /**
@@ -1040,6 +1150,8 @@ export function mapAiStatusEventToTranslation(
       return { key: "lunoAi.statusSwitchingModel", vars: { model: event.model } };
     case "fallback_ollama":
       return { key: "lunoAi.statusFallbackOllama" };
+    case "fallback_pollinations":
+      return { key: "lunoAi.statusFallbackPollinations" };
     case "tool":
       return {
         key: TOOL_STATUS_TRANSLATION_KEYS[event.toolName] || "lunoAi.statusAnalyzingRequest",
@@ -1051,47 +1163,75 @@ export function mapAiStatusEventToTranslation(
       return { key: "lunoAi.statusWritingReply" };
     case "applying_actions":
       return { key: "lunoAi.statusApplyingActions" };
+    case "preparing_image_prompt":
+      return { key: "lunoAi.statusPreparingImagePrompt" };
+    case "editing_image":
+      return { key: "lunoAi.statusEditingImage" };
     case "generating_image":
       return { key: "lunoAi.statusGeneratingImageDetail" };
     case "saving_image":
       return { key: "lunoAi.statusSavingImage" };
+    case "preparing_video_prompt":
+      return { key: "lunoAi.statusPreparingVideoPrompt" };
+    case "generating_video":
+      return { key: "lunoAi.statusGeneratingVideo" };
+    case "fallback_pollinations_video":
+      return { key: "lunoAi.statusFallbackPollinationsVideo" };
+    case "saving_video":
+      return { key: "lunoAi.statusSavingVideo" };
   }
 }
 
-type ModelThinkingStrategy = "budget" | "level" | "level_low" | "none";
+type ModelThinkingStrategy = "budget" | "budget_min" | "level" | "level_low" | "none";
 const modelThinkingStrategyCache = new Map<string, ModelThinkingStrategy>();
 
-function loadThinkingStrategiesFromSession(): void {
-  const ss = getSafeSessionStorage();
-  if (!ss) return;
+function getSafeLocalStorageForCache(): Storage | null {
   try {
-    const raw = ss.getItem(THINKING_STRATEGY_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === "budget" || v === "level" || v === "level_low" || v === "none") {
-        modelThinkingStrategyCache.set(k, v);
-      }
-    }
+    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
   } catch {
-    /* ignore */
+    return null;
+  }
+}
+
+function isValidThinkingStrategy(v: unknown): v is ModelThinkingStrategy {
+  return v === "budget" || v === "budget_min" || v === "level" || v === "level_low" || v === "none";
+}
+
+function loadThinkingStrategiesFromStorage(): void {
+  const stores = [getSafeLocalStorageForCache(), getSafeSessionStorage()];
+  for (const store of stores) {
+    if (!store) continue;
+    try {
+      const raw = store.getItem(THINKING_STRATEGY_STORAGE_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (isValidThinkingStrategy(v) && !modelThinkingStrategyCache.has(k)) {
+          modelThinkingStrategyCache.set(k, v);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
   }
 }
 
 function cacheModelThinkingStrategy(modelKey: string, strategy: ModelThinkingStrategy): void {
   modelThinkingStrategyCache.set(modelKey, strategy);
-  const ss = getSafeSessionStorage();
-  if (!ss) return;
-  try {
-    const obj: Record<string, ModelThinkingStrategy> = {};
-    for (const [k, v] of modelThinkingStrategyCache.entries()) obj[k] = v;
-    ss.setItem(THINKING_STRATEGY_STORAGE_KEY, JSON.stringify(obj));
-  } catch {
-    /* ignore */
+  const obj: Record<string, ModelThinkingStrategy> = {};
+  for (const [k, v] of modelThinkingStrategyCache.entries()) obj[k] = v;
+  const serialized = JSON.stringify(obj);
+  for (const store of [getSafeLocalStorageForCache(), getSafeSessionStorage()]) {
+    if (!store) continue;
+    try {
+      store.setItem(THINKING_STRATEGY_STORAGE_KEY, serialized);
+    } catch {
+      /* ignore */
+    }
   }
 }
 
-loadThinkingStrategiesFromSession();
+loadThinkingStrategiesFromStorage();
 
 const COMPLEX_REASONING_PROMPT_RE =
   /\b(debug|refactor|architect|architecture|algorithm|optimize|compare|comparison|pros\s+and\s+cons|trade-?off|proof|derive|step\s+by\s+step|in\s+depth|detailed\s+analysis|root\s+cause|security\s+audit|code\s+review|sql\s+query|regex)\b|วิเคราะห์(?:อย่าง)?ละเอียด|เปรียบเทียบ|ข้อดีข้อเสีย|แก้บั๊ก|ออกแบบระบบ|สถาปัตยกรรม|อัลกอริทึม|พิสูจน์|ทีละขั้น|เจาะลึก|หาสาเหตุ/i;
@@ -1182,9 +1322,13 @@ export function buildGeminiGenerationConfig(params: {
       : needsReasoning
         ? 2048
         : 512
-    : needsReasoning
-      ? 1024
-      : 0;
+    : strategy === "budget_min"
+      ? needsReasoning
+        ? 1024
+        : 128
+      : needsReasoning
+        ? 1024
+        : 0;
 
   return {
     ...config,
@@ -1224,18 +1368,34 @@ const READ_ONLY_LUNO_TOOL_NAMES = new Set<string>([
   "browser_open_and_search",
   "browser_read_page",
   "browser_click",
+  "browser_wait_and_click",
   "browser_type",
   "browser_scroll",
+  "generate_image",
 ]);
 
 async function consumeGeminiSseStream(
   body: ReadableStream<Uint8Array>,
   onPart: (part: Record<string, unknown>) => void,
-  onError?: (status: number, message: string) => void
+  onError?: (status: number, message: string) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+
+  const handleAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  if (signal) {
+    if (signal.aborted) {
+      handleAbort();
+      const abortErr = new Error("ABORTED");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    signal.addEventListener("abort", handleAbort, { once: true });
+  }
 
   const processDataLine = (line: string) => {
     const trimmed = line.trim();
@@ -1264,22 +1424,52 @@ async function consumeGeminiSseStream(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() || "";
-    for (const line of lines) {
-      processDataLine(line);
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (signal?.aborted) {
+        const abortErr = new Error("ABORTED");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        processDataLine(line);
+      }
+    }
+    if (signal?.aborted) {
+      const abortErr = new Error("ABORTED");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const line of buffer.split(/\r?\n/)) {
+        processDataLine(line);
+      }
+    }
+  } finally {
+    if (signal) {
+      signal.removeEventListener("abort", handleAbort);
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ignore */
     }
   }
-  buffer += decoder.decode();
-  if (buffer.trim()) {
-    for (const line of buffer.split(/\r?\n/)) {
-      processDataLine(line);
-    }
-  }
+}
+
+function isThinkingConfigActive(payload: Record<string, unknown>): boolean {
+  const genCfg = payload.generationConfig as Record<string, unknown> | undefined;
+  const tc = genCfg?.thinkingConfig as Record<string, unknown> | undefined;
+  if (!tc || typeof tc !== "object") return false;
+  if (typeof tc.thinkingBudget === "number") return tc.thinkingBudget > 0;
+  if (typeof tc.thinkingLevel === "string") return tc.thinkingLevel !== "minimal";
+  return false;
 }
 
 async function executeGeminiGenerateContentRaw(params: {
@@ -1296,6 +1486,8 @@ async function executeGeminiGenerateContentRaw(params: {
   onToken?: (visibleText: string, delta: string) => void;
   onStatus?: (event: AiGenerationStatusEvent) => void;
   suppressActionTagsInStream?: boolean;
+  isBackgroundUtility?: boolean;
+  maxAttempts?: number;
   signal?: AbortSignal;
 }): Promise<GeminiRawGenerateResult> {
   const trimmedKey = params.apiKey.trim();
@@ -1308,10 +1500,14 @@ async function executeGeminiGenerateContentRaw(params: {
     );
   }
 
-  const MAX_GEMINI_MODEL_ATTEMPTS = 4;
+  const MAX_GEMINI_MODEL_ATTEMPTS = params.maxAttempts ?? (params.isBackgroundUtility ? 2 : 4);
   const cleanConfigured = params.configuredModel?.replace(/^models\//, "").trim() || "auto";
-  const stickyAutoModel = cleanConfigured === "auto" ? getLastFastAutoModel() : null;
-  const rawHealthyModels = params.preferredModels.filter(
+  const stickyAutoModel =
+    !params.isBackgroundUtility && cleanConfigured === "auto" ? getLastFastAutoModel() : null;
+  const uniquePreferredModels = Array.from(
+    new Set(params.preferredModels.map((m) => m.replace(/^models\//, "").trim()).filter(Boolean))
+  );
+  const rawHealthyModels = uniquePreferredModels.filter(
     (m) => !isModelExhausted(m) && !isModelTemporarilyBusy(m)
   );
   // In Auto mode, pin the most recently proven fast healthy model to slot #0 so we don't re-test slow/congested models
@@ -1319,7 +1515,7 @@ async function executeGeminiGenerateContentRaw(params: {
     stickyAutoModel && rawHealthyModels.includes(stickyAutoModel)
       ? [stickyAutoModel, ...rawHealthyModels.filter((m) => m !== stickyAutoModel)]
       : rawHealthyModels;
-  const busyButNotExhausted = params.preferredModels.filter(
+  const busyButNotExhausted = uniquePreferredModels.filter(
     (m) => !isModelExhausted(m) && isModelTemporarilyBusy(m)
   );
   const orderedPool =
@@ -1327,9 +1523,11 @@ async function executeGeminiGenerateContentRaw(params: {
       ? [...healthyModels, ...busyButNotExhausted]
       : busyButNotExhausted.length > 0
         ? busyButNotExhausted
-        : [...params.preferredModels];
+        : [...uniquePreferredModels];
   let models = orderedPool.slice(0, MAX_GEMINI_MODEL_ATTEMPTS);
   let lastError: Error | null = null;
+  let hasDynamicallyDiscovered = false;
+  let consecutiveNotFoundCount = 0;
   let configuredFailureReason: "quota" | "unsupported" | "server" | undefined =
     cleanConfigured !== "auto" && isModelExhausted(cleanConfigured) ? "quota" : undefined;
 
@@ -1378,14 +1576,22 @@ async function executeGeminiGenerateContentRaw(params: {
 
     const hasFallbackModel = i < models.length - 1;
     const attemptStartedAt = Date.now();
-    const headerTtfbTimeoutMs = hasFallbackModel ? 6_500 : 18_000;
+    let requestBody = makeRequestBody();
+    let hasActiveThinking = isThinkingConfigActive(requestBody);
+    const computeHeaderTtfbTimeoutMs = (payload: Record<string, unknown>) => {
+      if (!hasFallbackModel) return 22_000;
+      const activeThink = isThinkingConfigActive(payload);
+      if (i === 0) return activeThink ? 14_000 : 11_000;
+      return activeThink ? 12_000 : 8_500;
+    };
     const fetchWithTtfbTimeout = async (bodyPayload: Record<string, unknown>): Promise<Response> => {
       let timedOut = false;
+      const timeoutMs = computeHeaderTtfbTimeoutMs(bodyPayload);
       const ttfbTimer = attemptController
         ? setTimeout(() => {
             timedOut = true;
             attemptController.abort();
-          }, headerTtfbTimeoutMs)
+          }, timeoutMs)
         : null;
       try {
         return await fetch(url, {
@@ -1414,13 +1620,12 @@ async function executeGeminiGenerateContentRaw(params: {
     };
 
     try {
-      let requestBody = makeRequestBody();
       let response = await fetchWithTtfbTimeout(requestBody);
 
       let preParsedErrorMessage = "";
 
       // If a model rejects thinkingConfig with HTTP 400, adapt immediately on the SAME model
-      // (e.g. budget -> level, minimal -> low, or strip thinkingConfig) without cascading or falling into slow default deep thinking.
+      // (e.g. budget -> level or budget_min, minimal -> low, or strip thinkingConfig) without cascading or falling into slow default deep thinking.
       if (
         !response.ok &&
         response.status === 400 &&
@@ -1441,29 +1646,40 @@ async function executeGeminiGenerateContentRaw(params: {
           const shouldTryLevel =
             "thinkingBudget" in sentConfig &&
             /thinking.?level|not\s+supported.*budget|budget.*not\s+supported/i.test(rawMsg);
+          const shouldTryMinBudget =
+            !shouldTryLevel &&
+            sentConfig.thinkingBudget === 0 &&
+            /budget\s*0|only\s+works\s+in\s+thinking|thinking\s+mode|must\s+be\s+(?:greater|positive|>)|minimum/i.test(
+              rawMsg
+            );
           const shouldDowngradeMinimalToLow =
             sentConfig.thinkingLevel === "minimal";
           const nextStrategy: ModelThinkingStrategy = shouldTryLevel
             ? "level"
-            : shouldDowngradeMinimalToLow
-              ? "level_low"
-              : "none";
+            : shouldTryMinBudget
+              ? "budget_min"
+              : shouldDowngradeMinimalToLow
+                ? "level_low"
+                : "none";
           cacheModelThinkingStrategy(cleanModelKey, nextStrategy);
 
           requestBody = makeRequestBody(nextStrategy);
+          hasActiveThinking = isThinkingConfigActive(requestBody);
           response = await fetchWithTtfbTimeout(requestBody);
 
           // If switching from budget -> level fails on "minimal", try "low" before giving up on thinkingConfig
           if (!response.ok && response.status === 400 && nextStrategy === "level") {
             cacheModelThinkingStrategy(cleanModelKey, "level_low");
             requestBody = makeRequestBody("level_low");
+            hasActiveThinking = isThinkingConfigActive(requestBody);
             response = await fetchWithTtfbTimeout(requestBody);
           }
 
-          // If "low" also returns 400, fall back cleanly to no thinkingConfig
+          // If "low" or "budget_min" also returns 400, fall back cleanly to no thinkingConfig
           if (!response.ok && response.status === 400 && modelThinkingStrategyCache.get(cleanModelKey) !== "none") {
             cacheModelThinkingStrategy(cleanModelKey, "none");
             requestBody = makeRequestBody("none");
+            hasActiveThinking = isThinkingConfigActive(requestBody);
             response = await fetchWithTtfbTimeout(requestBody);
           }
         }
@@ -1478,23 +1694,36 @@ async function executeGeminiGenerateContentRaw(params: {
             `HTTP ${response.status} ${response.statusText}`
           );
 
+        const isNotFound = message.toLowerCase().includes("not found") || response.status === 404;
+        if (!isNotFound) {
+          consecutiveNotFoundCount = 0;
+        }
+
         if (response.status === 429 || message.toLowerCase().includes("quota") || message.toLowerCase().includes("resource_exhausted")) {
-          markModelExhausted(model);
+          if (!params.isBackgroundUtility) {
+            markModelExhausted(model);
+          }
           if (model === cleanConfigured) {
             configuredFailureReason = "quota";
           }
         }
 
-        if (message.toLowerCase().includes("not found") || response.status === 404) {
+        if (isNotFound) {
+          consecutiveNotFoundCount += 1;
           markModelUnsupported(model);
           if (model === cleanConfigured) {
             configuredFailureReason = "unsupported";
           }
-          if (i === models.length - 1) {
+          if (
+            !params.isBackgroundUtility &&
+            !hasDynamicallyDiscovered &&
+            (i === models.length - 1 || consecutiveNotFoundCount >= 2)
+          ) {
+            hasDynamicallyDiscovered = true;
             const dynamicallyDiscovered = await fetchSupportedModelsStrict(trimmedKey);
-            const newModels = (dynamicallyDiscovered || []).filter((m) => !models.includes(m));
-            if (newModels.length > 0) {
-              models = models.concat(sortModelsByTierDesc(newModels));
+            const extraModels = selectDiscoveredFallbackModels(dynamicallyDiscovered, models, 2);
+            if (extraModels.length > 0) {
+              models = models.concat(extraModels);
             }
           }
         } else if (model === cleanConfigured && !configuredFailureReason) {
@@ -1504,6 +1733,7 @@ async function executeGeminiGenerateContentRaw(params: {
         throw parseGeminiApiError(response.status, message, params.lang);
       }
 
+      consecutiveNotFoundCount = 0;
       let candidateParts: Array<Record<string, unknown>> = [];
       const functionCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
       let candidateText = "";
@@ -1520,16 +1750,28 @@ async function executeGeminiGenerateContentRaw(params: {
         let lastEmittedVisible = "";
         let streamApiError: { status: number; message: string } | null = null;
         let receivedFirstOutput = false;
+        let receivedThoughtActivity = false;
         let streamTimedOut = false;
-        const firstOutputTimeoutMs = i < models.length - 1 ? 8_500 : 28_000;
-        const firstOutputTimer = attemptController
-          ? setTimeout(() => {
-              if (!receivedFirstOutput) {
-                streamTimedOut = true;
-                attemptController.abort();
-              }
-            }, firstOutputTimeoutMs)
-          : null;
+        const streamStartedAt = Date.now();
+        const baseFirstOutputTimeoutMs = hasFallbackModel ? 11_000 : 25_000;
+        const thinkingFirstOutputTimeoutMs = hasFallbackModel ? 18_000 : 35_000;
+        let firstOutputTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const armFirstOutputTimer = (delayMs: number) => {
+          if (firstOutputTimer) {
+            clearTimeout(firstOutputTimer);
+            firstOutputTimer = null;
+          }
+          if (!attemptController || receivedFirstOutput) return;
+          firstOutputTimer = setTimeout(() => {
+            if (!receivedFirstOutput) {
+              streamTimedOut = true;
+              attemptController.abort();
+            }
+          }, delayMs);
+        };
+
+        armFirstOutputTimer(baseFirstOutputTimeoutMs);
 
         try {
           await consumeGeminiSseStream(
@@ -1542,12 +1784,24 @@ async function executeGeminiGenerateContentRaw(params: {
               if (hasUsefulPart) {
                 candidateParts.push(part);
               }
+              if (part?.thought && !receivedFirstOutput && !receivedThoughtActivity) {
+                receivedThoughtActivity = true;
+                const elapsedSinceStreamStart = Date.now() - streamStartedAt;
+                const remainingThinkingMs = Math.max(
+                  4_000,
+                  thinkingFirstOutputTimeoutMs - elapsedSinceStreamStart
+                );
+                armFirstOutputTimer(remainingThinkingMs);
+              }
               const fc = part?.functionCall as { name?: unknown; args?: unknown } | undefined;
               if (fc && typeof fc.name === "string" && fc.name.trim()) {
                 if (!receivedFirstOutput) {
                   receivedFirstOutput = true;
                   firstOutputElapsedMs = Date.now() - attemptStartedAt;
-                  if (firstOutputTimer) clearTimeout(firstOutputTimer);
+                  if (firstOutputTimer) {
+                    clearTimeout(firstOutputTimer);
+                    firstOutputTimer = null;
+                  }
                 }
                 functionCalls.push({
                   name: fc.name.trim(),
@@ -1561,7 +1815,10 @@ async function executeGeminiGenerateContentRaw(params: {
                 if (part.text.length > 0 && !receivedFirstOutput) {
                   receivedFirstOutput = true;
                   firstOutputElapsedMs = Date.now() - attemptStartedAt;
-                  if (firstOutputTimer) clearTimeout(firstOutputTimer);
+                  if (firstOutputTimer) {
+                    clearTimeout(firstOutputTimer);
+                    firstOutputTimer = null;
+                  }
                 }
                 streamedVisibleRaw += part.text;
                 if (functionCalls.length === 0) {
@@ -1577,7 +1834,8 @@ async function executeGeminiGenerateContentRaw(params: {
             },
             (status, message) => {
               streamApiError = { status, message };
-            }
+            },
+            attemptController?.signal ?? params.signal
           );
         } catch (streamErr) {
           if (streamTimedOut && !params.signal?.aborted) {
@@ -1591,9 +1849,21 @@ async function executeGeminiGenerateContentRaw(params: {
           }
           throw streamErr;
         } finally {
-          if (firstOutputTimer) clearTimeout(firstOutputTimer);
+          if (firstOutputTimer) {
+            clearTimeout(firstOutputTimer);
+            firstOutputTimer = null;
+          }
         }
 
+        if (streamTimedOut && !params.signal?.aborted) {
+          throw new GeminiApiError(
+            params.lang === "en"
+              ? "Gemini took too long to start responding. Trying another model..."
+              : "Gemini ใช้เวลาคิดนานเกินกำหนด กำลังลองสลับโมเดล...",
+            "network",
+            504
+          );
+        }
         if (params.signal?.aborted) {
           const abortErr = new Error("ABORTED");
           abortErr.name = "AbortError";
@@ -1601,14 +1871,41 @@ async function executeGeminiGenerateContentRaw(params: {
         }
         if (streamApiError) {
           const { status, message } = streamApiError as { status: number; message: string };
-          if (status === 429 || message.toLowerCase().includes("quota") || message.toLowerCase().includes("resource_exhausted")) {
+          if (
+            !params.isBackgroundUtility &&
+            (status === 429 || message.toLowerCase().includes("quota") || message.toLowerCase().includes("resource_exhausted"))
+          ) {
             markModelExhausted(model);
           }
           throw parseGeminiApiError(status, message, params.lang);
         }
         candidateText = streamedVisibleRaw;
       } else {
-        const data = await response.json();
+        let jsonTimedOut = false;
+        const jsonReadTimeoutMs = hasFallbackModel ? 12_000 : 28_000;
+        const jsonReadTimer = attemptController
+          ? setTimeout(() => {
+              jsonTimedOut = true;
+              attemptController.abort();
+            }, jsonReadTimeoutMs)
+          : null;
+        let data: any;
+        try {
+          data = await response.json();
+        } catch (jsonErr) {
+          if (jsonTimedOut && !params.signal?.aborted) {
+            throw new GeminiApiError(
+              params.lang === "en"
+                ? "Gemini response timed out. Trying another model..."
+                : "Gemini ตอบกลับช้าเกินกำหนด กำลังลองสลับโมเดล...",
+              "network",
+              504
+            );
+          }
+          throw jsonErr;
+        } finally {
+          if (jsonReadTimer) clearTimeout(jsonReadTimer);
+        }
         candidateParts = Array.isArray(data?.candidates?.[0]?.content?.parts)
           ? data.candidates[0].content.parts
           : [];
@@ -1653,6 +1950,7 @@ async function executeGeminiGenerateContentRaw(params: {
           : "";
 
         const didDowngrade = Boolean(
+          !params.isBackgroundUtility &&
           cleanConfigured &&
           cleanConfigured !== "auto" &&
           model !== cleanConfigured
@@ -1674,11 +1972,11 @@ async function executeGeminiGenerateContentRaw(params: {
           );
         }
 
-        if (cleanConfigured === "auto") {
+        if (cleanConfigured === "auto" && !params.isBackgroundUtility) {
           const observedFirstMs = firstOutputElapsedMs || Date.now() - attemptStartedAt;
-          if (i > 0 || observedFirstMs < 6_500) {
+          if (i > 0 || observedFirstMs < 10_000) {
             recordFastHealthyAutoModel(model);
-          } else if (observedFirstMs >= 8_000 && hasFallbackModel) {
+          } else if (!hasActiveThinking && observedFirstMs >= 12_000 && hasFallbackModel) {
             // Demote noticeably sluggish Auto primary models so the next turn tries a faster sibling
             markModelTemporarilyBusy(model);
           }
@@ -1720,7 +2018,9 @@ async function executeGeminiGenerateContentRaw(params: {
         );
       if (isModelCapability400) {
         markModelUnsupported(model);
-        markModelTemporarilyBusy(model);
+        if (!params.isBackgroundUtility) {
+          markModelTemporarilyBusy(model);
+        }
         if (model === cleanConfigured && !configuredFailureReason) {
           configuredFailureReason = "unsupported";
         }
@@ -1734,8 +2034,9 @@ async function executeGeminiGenerateContentRaw(params: {
         throw lastError;
       }
       // Put overloaded/timed-out models on a short 5-minute cooldown so subsequent turns
-      // skip straight to a responsive model instead of waiting 10-12s on every message.
+      // skip straight to a responsive model instead of waiting on every message.
       if (
+        !params.isBackgroundUtility &&
         lastError instanceof GeminiApiError &&
         (lastError.status === 500 ||
           lastError.status === 502 ||
@@ -1748,7 +2049,9 @@ async function executeGeminiGenerateContentRaw(params: {
         lastError.message.includes("โควตา Gemini API") ||
         lastError.message.includes("quota exceeded")
       ) {
-        markModelExhausted(model);
+        if (!params.isBackgroundUtility) {
+          markModelExhausted(model);
+        }
         if (i < models.length - 1) {
           continue;
         }
@@ -1776,6 +2079,8 @@ async function executeGeminiGenerateContent(params: {
   onToken?: (visibleText: string, delta: string) => void;
   onStatus?: (event: AiGenerationStatusEvent) => void;
   suppressActionTagsInStream?: boolean;
+  isBackgroundUtility?: boolean;
+  maxAttempts?: number;
   signal?: AbortSignal;
 }): Promise<GeminiActionResult> {
   const { rawParts: _rawParts, functionCalls: _functionCalls, ...result } =
@@ -1865,6 +2170,15 @@ function buildGeminiSystemInstruction(
     );
   }
 
+  if (
+    runtimeContext?.generateImage &&
+    (runtimeContext.agentMode || classifyGeminiToolScope(currentPrompt, recentTexts) !== "none")
+  ) {
+    sections.push(
+      "## Built-in Image Generation Capability\nYou can generate or edit images directly via the `generate_image` tool whenever the user's request asks for an image, illustration, poster, cover art, wallpaper, logo, or visual artwork (including compound requests like writing an article/summary and creating an accompanying illustration) — even when Image Generation mode was not manually selected. NEVER refuse by saying you are text-only or asking the user to toggle Image Mode; call `generate_image` directly instead."
+    );
+  }
+
   return sections.join("\n\n");
 }
 
@@ -1904,6 +2218,25 @@ export async function runGeminiTitleGeneration(
   configuredModel: string = "auto",
   signal?: AbortSignal
 ): Promise<GeminiActionResult> {
+  const cleanConfigured = configuredModel?.replace(/^models\//, "").trim() || "auto";
+  const fastAutoCandidates = getAutoModelCandidates("fast");
+  // Prefer a fast lite sibling ahead of the active chat model so parallel title
+  // generation on turn #1 avoids colliding with the chat request's per-model burst quota.
+  const titlePreferredModels =
+    cleanConfigured !== "auto"
+      ? Array.from(
+          new Set([
+            ...fastAutoCandidates.filter(
+              (m) =>
+                m !== cleanConfigured &&
+                !isModelExhausted(m) &&
+                !isModelTemporarilyBusy(m) &&
+                m.includes("lite")
+            ),
+            ...resolvePreferredGeminiModels(cleanConfigured, "fast"),
+          ])
+        )
+      : fastAutoCandidates;
   return executeGeminiGenerateContent({
     apiKey,
     body: {
@@ -1912,11 +2245,77 @@ export async function runGeminiTitleGeneration(
         temperature: 0.3,
       },
     },
-    preferredModels: resolvePreferredGeminiModels(configuredModel, "fast"),
-    configuredModel,
+    preferredModels: titlePreferredModels,
+    configuredModel: cleanConfigured,
     lang,
     cleanOutput: true,
     thinkingMode: "instant",
+    isBackgroundUtility: true,
+    signal,
+  });
+}
+
+/**
+ * Runs a fast background utility prompt via Gemini without post-processing quotes,
+ * suitable for structured JSON responses such as image prompt & title planning.
+ * Optionally attaches reference image(s) so Gemini Vision can inspect prior generated images
+ * (Vision input is available on Gemini Free Tier as well as Paid Tier).
+ */
+export async function runGeminiRawUtilityPrompt(
+  apiKey: string,
+  utilityPrompt: string,
+  lang: "th" | "en" = "th",
+  configuredModel: string = "auto",
+  signal?: AbortSignal,
+  attachedImages?: ReferenceImageInput[]
+): Promise<GeminiActionResult> {
+  const cleanConfigured = configuredModel?.replace(/^models\//, "").trim() || "auto";
+  const fastAutoCandidates = getAutoModelCandidates("fast");
+  const preferredModels =
+    cleanConfigured !== "auto"
+      ? Array.from(
+          new Set([
+            ...fastAutoCandidates.filter(
+              (m) =>
+                m !== cleanConfigured &&
+                !isModelExhausted(m) &&
+                !isModelTemporarilyBusy(m) &&
+                m.includes("lite")
+            ),
+            ...resolvePreferredGeminiModels(cleanConfigured, "fast"),
+          ])
+        )
+      : fastAutoCandidates;
+
+  const parsedImages = (attachedImages || [])
+    .slice(0, 2)
+    .map((ref) => parseDataUrlParts(ref.dataUrl, ref.mimeType || "image/jpeg"))
+    .filter((item): item is { mimeType: string; data: string } => Boolean(item));
+
+  const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
+    ...parsedImages.map((img) => ({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.data,
+      },
+    })),
+    { text: utilityPrompt },
+  ];
+
+  return executeGeminiGenerateContent({
+    apiKey,
+    body: {
+      contents: [{ parts }],
+      generationConfig: {
+        temperature: 0.25,
+      },
+    },
+    preferredModels,
+    configuredModel: cleanConfigured,
+    lang,
+    cleanOutput: false,
+    thinkingMode: "instant",
+    isBackgroundUtility: true,
     signal,
   });
 }
@@ -2048,7 +2447,11 @@ export async function runGeminiChatHistory(
 
   const recentHistoryTexts = (history || []).slice(-2).map((m) => m.content || "");
   const shouldConsiderTools = Boolean(
-    runtimeContext && (runtimeContext.actionsEnabled || runtimeContext.searchUnlockedNotes || runtimeContext.liveContext)
+    runtimeContext &&
+      (runtimeContext.actionsEnabled ||
+        runtimeContext.searchUnlockedNotes ||
+        runtimeContext.liveContext ||
+        runtimeContext.generateImage)
   );
   const toolScope = shouldConsiderTools
     ? runtimeContext?.agentMode
@@ -2057,7 +2460,9 @@ export async function runGeminiChatHistory(
     : "none";
   const tools =
     toolScope !== "none"
-      ? getGeminiLunoToolDeclarations(Boolean(runtimeContext?.actionsEnabled), toolScope)
+      ? getGeminiLunoToolDeclarations(Boolean(runtimeContext?.actionsEnabled), toolScope, {
+          includeImageTool: Boolean(runtimeContext?.generateImage),
+        })
       : undefined;
 
   if (attachedFilesContext || hasAttachedImages) {
@@ -2094,6 +2499,14 @@ export async function runGeminiChatHistory(
 
   const workingContents = [...baseContents];
   const collectedProposals: RawAiActionProposal[] = [];
+  const collectedGeneratedImages: GeneratedImageItem[] = [];
+  let lastGeneratedImageMeta: {
+    aspectRatio?: ImageAspectRatio;
+    modelUsed?: string;
+    fallbackFrom?: "gemini" | "ollama";
+    fallbackReason?: "free_tier" | "no_gemini_key" | "ollama_provider";
+    referenceImagesOmitted?: boolean;
+  } = {};
   const MAX_TOOL_ROUNDS = runtimeContext?.agentMode ? 8 : 4;
   const TOOL_ROUND_PREAMBLE_BUFFER_CHARS = 110;
   const TOOL_ROUND_PREAMBLE_HOLD_MS = 650;
@@ -2224,29 +2637,43 @@ export async function runGeminiChatHistory(
     for (const fc of lastRawRes.functionCalls) {
       onStatus?.({ stage: "tool", toolName: fc.name });
       if (fc.name === "search_workspace_notes") {
+        const searchQuery = typeof fc.args.query === "string" ? fc.args.query.trim() : "";
+        const searchFolder = typeof fc.args.folder === "string" ? fc.args.folder.trim() : undefined;
+        const searchTag = typeof fc.args.tag === "string" ? fc.args.tag.trim() : undefined;
+        const favoritesOnly = Boolean(fc.args.favoritesOnly);
         const hits = runtimeContext?.searchUnlockedNotes
           ? runtimeContext.searchUnlockedNotes({
-              query: typeof fc.args.query === "string" ? fc.args.query : "",
-              folder: typeof fc.args.folder === "string" ? fc.args.folder : undefined,
-              tag: typeof fc.args.tag === "string" ? fc.args.tag : undefined,
-              favoritesOnly: Boolean(fc.args.favoritesOnly),
+              query: searchQuery,
+              folder: searchFolder,
+              tag: searchTag,
+              favoritesOnly,
             })
           : [];
-        for (const h of hits.slice(0, 5)) {
-          registerCitedNote({
-            id: h.id,
-            title: h.title,
-            fileName: h.fileName,
-            folderPath: h.folderPath,
-          });
+        const isTargetedLookup = Boolean(searchQuery || searchFolder || searchTag || favoritesOnly);
+        if (isTargetedLookup) {
+          for (const h of hits.slice(0, 5)) {
+            registerCitedNote({
+              id: h.id,
+              title: h.title,
+              fileName: h.fileName,
+              folderPath: h.folderPath,
+            });
+          }
         }
         responseParts.push({
           functionResponse: {
             name: fc.name,
             response: {
               hits,
+              returnedCount: hits.length,
               totalFound: hits.length,
-              securityNote: "PIN-locked notes are strictly excluded from search results.",
+              ...(isTargetedLookup
+                ? {}
+                : {
+                    note: "Showing a capped sample of workspace files. Use totalFiles in <luno_live_state> for exact workspace totals.",
+                  }),
+              securityNote:
+                "PIN-locked, cache, temp, hidden, and attachment files are strictly excluded from search results.",
             },
           },
         });
@@ -2535,6 +2962,51 @@ export async function runGeminiChatHistory(
         continue;
       }
 
+      if (fc.name === "generate_image") {
+        const imgPrompt = typeof fc.args.prompt === "string" ? fc.args.prompt.trim() : "";
+        const ratioRaw = typeof fc.args.aspectRatio === "string" ? fc.args.aspectRatio.trim() : "";
+        const validRatio: ImageAspectRatio | undefined =
+          ratioRaw === "1:1" ||
+          ratioRaw === "16:9" ||
+          ratioRaw === "9:16" ||
+          ratioRaw === "4:3" ||
+          ratioRaw === "3:4"
+            ? ratioRaw
+            : undefined;
+        const res =
+          imgPrompt && runtimeContext?.generateImage
+            ? await runtimeContext.generateImage({
+                prompt: imgPrompt,
+                ...(validRatio ? { aspectRatio: validRatio } : {}),
+              })
+            : { ok: false, error: "Image generation is unavailable for this turn." };
+        if (res.ok && res.images && res.images.length > 0) {
+          collectedGeneratedImages.push(...res.images);
+          lastGeneratedImageMeta = {
+            aspectRatio: validRatio || res.images[0]?.aspectRatio,
+            modelUsed: res.modelUsed,
+            fallbackFrom: res.fallbackFrom,
+            fallbackReason: res.fallbackReason,
+            referenceImagesOmitted: res.referenceImagesOmitted,
+          };
+        }
+        responseParts.push({
+          functionResponse: {
+            name: fc.name,
+            response: res.ok
+              ? {
+                  ok: true,
+                  count: res.images?.length || 0,
+                  title: res.imageTitle || "",
+                  aspectRatio: validRatio || res.images?.[0]?.aspectRatio || "1:1",
+                  note: "The generated image is attached and will render automatically in your message. Provide a helpful, concise reply to the user (include any requested article/text/summary without saying you cannot generate images).",
+                }
+              : { ok: false, error: res.error || "Failed to generate image." },
+          },
+        });
+        continue;
+      }
+
       // In-app control tool: validate via preview gatekeeper & report exact outcome honestly to Gemini
       const proposal: RawAiActionProposal = { type: fc.name, payload: fc.args };
       const hasPreviewValidator = typeof runtimeContext?.previewProposedActions === "function";
@@ -2621,6 +3093,26 @@ export async function runGeminiChatHistory(
       : {}),
     ...(allProposals.length > 0 ? { proposedActions: allProposals } : {}),
     ...(citedNotes.length > 0 ? { citedNotes } : {}),
+    ...(collectedGeneratedImages.length > 0
+      ? {
+          generatedImages: collectedGeneratedImages,
+          ...(lastGeneratedImageMeta.aspectRatio
+            ? { imageAspectRatio: lastGeneratedImageMeta.aspectRatio }
+            : {}),
+          ...(lastGeneratedImageMeta.modelUsed
+            ? { imageModelUsed: lastGeneratedImageMeta.modelUsed }
+            : {}),
+          ...(lastGeneratedImageMeta.fallbackFrom
+            ? { imageFallbackFrom: lastGeneratedImageMeta.fallbackFrom }
+            : {}),
+          ...(lastGeneratedImageMeta.fallbackReason
+            ? { imageFallbackReason: lastGeneratedImageMeta.fallbackReason }
+            : {}),
+          ...(lastGeneratedImageMeta.referenceImagesOmitted
+            ? { imageReferenceImagesOmitted: true }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -2669,6 +3161,7 @@ export async function transcribeAudioWithGemini(
   const promptText = instruction?.trim() || defaultPrompt;
 
   let lastError: Error | null = null;
+  let hasDynamicallyDiscovered = false;
   const cleanConfigured = configuredModel?.replace(/^models\//, "").trim() || "auto";
 
   for (let i = 0; i < models.length; i++) {
@@ -2720,11 +3213,12 @@ export async function transcribeAudioWithGemini(
           if (response.status === 404 || message.toLowerCase().includes("not found")) {
             markModelUnsupported(model);
           }
-          if (i === models.length - 1) {
+          if (i === models.length - 1 && !hasDynamicallyDiscovered) {
+            hasDynamicallyDiscovered = true;
             const dynamicallyDiscovered = await fetchSupportedModelsStrict(trimmedKey);
-            const newModels = (dynamicallyDiscovered || []).filter((m) => !models.includes(m));
-            if (newModels.length > 0) {
-              models = models.concat(sortModelsByTierDesc(newModels));
+            const extraModels = selectDiscoveredFallbackModels(dynamicallyDiscovered, models, 2);
+            if (extraModels.length > 0) {
+              models = models.concat(extraModels);
             }
           }
           lastError = parseGeminiApiError(response.status, message, lang);
@@ -2884,6 +3378,7 @@ export interface GeneratedImageItem {
   dataUrl: string;
   mimeType: string;
   alt?: string;
+  promptUsed?: string;
   aspectRatio?: ImageAspectRatio;
 }
 
@@ -3343,6 +3838,310 @@ export async function generateImageWithGemini(
       lang === "en"
         ? "Failed to generate image with Gemini API."
         : "ไม่สามารถสร้างภาพด้วย Gemini API ได้"
+    )
+  );
+}
+
+export const STANDARD_VIDEO_MODELS = [
+  "veo-3.0-fast-generate-001",
+  "veo-2.0-generate-001",
+] as const;
+
+export class GeminiPaidVideoRequiredError extends Error {
+  readonly code = "PAID_VIDEO_REQUIRED" as const;
+
+  constructor(lang: "th" | "en" = "th") {
+    super(
+      lang === "en"
+        ? "Video generation with Google Veo requires a Paid Gemini API key with billing enabled."
+        : "การสร้างวิดีโอด้วย Google Veo ต้องใช้ Gemini API Key แบบชำระเงินที่เปิดใช้งาน Billing แล้ว"
+    );
+    this.name = "GeminiPaidVideoRequiredError";
+  }
+}
+
+export function isPaidVideoRestrictionError(
+  status: number,
+  message: string,
+  errorData?: unknown
+): boolean {
+  if (isFreeTierImageRestrictionError(status, message, errorData)) {
+    return true;
+  }
+  if (status === 403) {
+    return true;
+  }
+
+  const msg = String(message || "");
+  const errStatus = String(
+    (errorData as { error?: { status?: string } } | null)?.error?.status || ""
+  );
+
+  // Explicit billing / paid-plan / allowlist / tier restrictions (400/404/429)
+  if (
+    /billing|billed|paid\s+(tier|plan|account|key|user)|free\s*tier|not\s+enabled|allowlist|plan\s+and\s+billing|permission/i.test(
+      msg
+    )
+  ) {
+    // Do not misclassify a paid account's temporary per-minute rate limit if it reports a non-zero paid limit
+    if (status === 429 && /\blimit\s*:\s*[1-9]\d*\b/i.test(msg) && !/free.?tier/i.test(msg)) {
+      return false;
+    }
+    return true;
+  }
+
+  if (errStatus === "FAILED_PRECONDITION" || errStatus === "PERMISSION_DENIED") {
+    return true;
+  }
+
+  return false;
+}
+
+function bytesToBase64Chunked(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...sub);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Generates a video via Google Gemini Veo long-running prediction API (`:predictLongRunning`).
+ * Strictly requires a Paid Gemini API key (throws `GeminiPaidVideoRequiredError` on Free Tier).
+ */
+export async function generateVideoWithGemini(
+  apiKey: string,
+  promptText: string,
+  options?: {
+    aspectRatio?: "16:9" | "9:16" | "1:1";
+    durationSeconds?: 4 | 5 | 8;
+    referenceImages?: ReferenceImageInput[];
+    lang?: "th" | "en";
+    signal?: AbortSignal;
+  }
+): Promise<{
+  videos: Array<{
+    id: string;
+    dataUrl: string;
+    mimeType: string;
+    title: string;
+    promptUsed: string;
+    aspectRatio: "16:9" | "9:16" | "1:1";
+    durationSeconds: 4 | 5 | 8;
+  }>;
+  modelUsed: string;
+}> {
+  const trimmedKey = (apiKey || "").trim();
+  const lang = options?.lang || "th";
+  const aspectRatio = options?.aspectRatio || "16:9";
+  const durationSeconds = options?.durationSeconds || 5;
+  const trimmedPrompt = (promptText || "").trim();
+
+  if (!trimmedKey) {
+    throw new GeminiPaidVideoRequiredError(lang);
+  }
+  if (!trimmedPrompt) {
+    throw new Error(
+      lang === "en"
+        ? "Please enter a prompt describing the video you want to generate."
+        : "กรุณาระบุคำอธิบายวิดีโอที่ต้องการให้สร้าง"
+    );
+  }
+
+  const firstRef = (options?.referenceImages || [])
+    .map((ref) => parseDataUrlParts(ref.dataUrl, ref.mimeType || "image/jpeg"))
+    .find((item): item is { mimeType: string; data: string } => Boolean(item));
+
+  let lastError: Error | null = null;
+  let unavailableModelCount = 0;
+
+  for (let i = 0; i < STANDARD_VIDEO_MODELS.length; i++) {
+    const model = STANDARD_VIDEO_MODELS[i];
+    if (options?.signal?.aborted) {
+      const abortErr = new Error("ABORTED");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
+    try {
+      const startUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:predictLongRunning`;
+      const instance: Record<string, unknown> = { prompt: trimmedPrompt };
+      if (firstRef) {
+        instance.image = {
+          bytesBase64Encoded: firstRef.data,
+          mimeType: firstRef.mimeType,
+        };
+      }
+
+      const startRes = await fetch(startUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": trimmedKey,
+        },
+        body: JSON.stringify({
+          instances: [instance],
+          parameters: {
+            aspectRatio: aspectRatio === "1:1" ? "16:9" : aspectRatio,
+            durationSeconds,
+          },
+        }),
+        signal: options?.signal,
+      });
+
+      if (!startRes.ok) {
+        const errData = await startRes.json().catch(() => ({}));
+        const message = String(errData?.error?.message || `HTTP ${startRes.status}`);
+        if (isPaidVideoRestrictionError(startRes.status, message, errData)) {
+          throw new GeminiPaidVideoRequiredError(lang);
+        }
+        if (startRes.status === 404) {
+          unavailableModelCount += 1;
+        }
+        throw parseGeminiApiError(startRes.status, message, lang);
+      }
+
+      const startJson = (await startRes.json()) as {
+        name?: string;
+        done?: boolean;
+        response?: Record<string, unknown>;
+      };
+
+      let opResult = startJson;
+      const opName = typeof startJson?.name === "string" ? startJson.name.trim() : "";
+      const pollDeadline = Date.now() + 180_000;
+
+      while (!opResult?.done && opName && Date.now() < pollDeadline) {
+        if (options?.signal?.aborted) {
+          const abortErr = new Error("ABORTED");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 4000);
+          if (options?.signal) {
+            const onAbort = () => {
+              clearTimeout(timer);
+              const err = new Error("ABORTED");
+              err.name = "AbortError";
+              reject(err);
+            };
+            options.signal.addEventListener("abort", onAbort, { once: true });
+          }
+        });
+
+        const pollUrl = opName.startsWith("http")
+          ? opName
+          : `https://generativelanguage.googleapis.com/v1beta/${opName.replace(/^\/+/, "")}`;
+        const pollRes = await fetch(pollUrl, {
+          headers: { "x-goog-api-key": trimmedKey },
+          signal: options?.signal,
+        });
+        if (!pollRes.ok) {
+          const pollErr = await pollRes.json().catch(() => ({}));
+          throw parseGeminiApiError(
+            pollRes.status,
+            String(pollErr?.error?.message || `HTTP ${pollRes.status}`),
+            lang
+          );
+        }
+        opResult = (await pollRes.json()) as typeof startJson;
+      }
+
+      if (!opResult?.done) {
+        throw new Error(
+          lang === "en"
+            ? "Video generation timed out. Please try again."
+            : "การสร้างวิดีโอใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้ง"
+        );
+      }
+
+      const resp = (opResult.response || {}) as {
+        generateVideoResponse?: {
+          generatedSamples?: Array<{
+            video?: { uri?: string; bytesBase64Encoded?: string; mimeType?: string };
+          }>;
+        };
+      };
+      const firstSample = resp.generateVideoResponse?.generatedSamples?.[0]?.video;
+      if (!firstSample) {
+        throw new Error(
+          lang === "en"
+            ? "No video was returned by Google Veo API."
+            : "Google Veo API ไม่ได้ส่งคืนไฟล์วิดีโอ"
+        );
+      }
+
+      let dataUrl = "";
+      let mimeType = firstSample.mimeType || "video/mp4";
+      if (firstSample.bytesBase64Encoded) {
+        dataUrl = `data:${mimeType};base64,${firstSample.bytesBase64Encoded}`;
+      } else if (firstSample.uri) {
+        const dl = await fetch(firstSample.uri, {
+          headers: { "x-goog-api-key": trimmedKey },
+          signal: options?.signal,
+        });
+        if (!dl.ok) {
+          throw new Error(
+            lang === "en"
+              ? `Could not download generated video (${dl.status}).`
+              : `ไม่สามารถดาวน์โหลดวิดีโอที่สร้างได้ (${dl.status})`
+          );
+        }
+        const dlMime = (dl.headers?.get?.("content-type") || mimeType).split(";")[0].trim().toLowerCase();
+        if (dlMime.startsWith("video/")) mimeType = dlMime;
+        const buf = await dl.arrayBuffer();
+        dataUrl = `data:${mimeType};base64,${bytesToBase64Chunked(new Uint8Array(buf))}`;
+      }
+
+      if (!dataUrl) {
+        throw new Error(
+          lang === "en"
+            ? "Generated video payload was empty."
+            : "ข้อมูลวิดีโอที่สร้างว่างเปล่า"
+        );
+      }
+
+      return {
+        videos: [
+          {
+            id: `luno-ai-vid-${Date.now()}-0-${Math.random().toString(36).slice(2, 7)}`,
+            dataUrl,
+            mimeType,
+            title: trimmedPrompt,
+            promptUsed: trimmedPrompt,
+            aspectRatio,
+            durationSeconds,
+          },
+        ],
+        modelUsed: model,
+      };
+    } catch (err) {
+      if (err instanceof GeminiPaidVideoRequiredError) {
+        throw err;
+      }
+      if (err instanceof Error && err.name === "AbortError") {
+        throw err;
+      }
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (i < STANDARD_VIDEO_MODELS.length - 1) {
+        continue;
+      }
+    }
+  }
+
+  if (unavailableModelCount >= STANDARD_VIDEO_MODELS.length) {
+    throw new GeminiPaidVideoRequiredError(lang);
+  }
+
+  throw (
+    lastError ||
+    new Error(
+      lang === "en"
+        ? "Failed to generate video with Gemini Veo API."
+        : "ไม่สามารถสร้างวิดีโอด้วย Gemini Veo API ได้"
     )
   );
 }

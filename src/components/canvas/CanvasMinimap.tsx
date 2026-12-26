@@ -56,7 +56,7 @@ export const CanvasMinimap = React.memo(function CanvasMinimap({
     return { scale, offsetX, offsetY, viewWorld };
   }, [nodes, viewport, containerSize, mapW, mapH]);
 
-  if (!open || nodes.length === 0) return null;
+  if (!open || nodes.length === 0 || (containerSize.width > 0 && containerSize.width < 640)) return null;
 
   const handleMinimapPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -72,7 +72,7 @@ export const CanvasMinimap = React.memo(function CanvasMinimap({
       data-floating-window="true"
       data-canvas-minimap="true"
       style={{ fontFamily: "var(--app-font-family, inherit)" }}
-      className="pointer-events-auto absolute bottom-2.5 right-2.5 z-20 hidden sm:block overflow-hidden rounded-xl border border-border/70 bg-card/90 shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute bottom-2.5 right-2.5 z-20 overflow-hidden rounded-xl border border-border/70 bg-card/90 shadow-lg backdrop-blur-md"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <svg

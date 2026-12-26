@@ -59,6 +59,8 @@ export interface StickerSelectionPayload {
   customStickerId?: string;
   /** Optional MIME type */
   mimeType?: string;
+  /** Optional natural height/width ratio for exact drop centering */
+  aspectRatio?: number;
 }
 
 export const STICKER_PACK_METAS: Record<BuiltinStickerPackId, StickerPackMeta> = {
@@ -669,6 +671,104 @@ export function getRecentStickers(): RecentStickerEntry[] {
   }
 }
 
+export const LUNO_STICKER_DRAG_MIME = "application/x-luno-sticker";
+export const RECENT_STICKERS_UPDATED_EVENT = "luno:recent-stickers-updated";
+
+const VALID_STICKER_DRAG_PACKS: ReadonlySet<string> = new Set<Exclude<StickerPackId, "recent">>([
+  "fluent-3d",
+  "stickies",
+  "plump",
+  "freehand",
+  "openmoji",
+  "custom",
+]);
+
+export function serializeStickerDragPayload(payload: StickerSelectionPayload): string {
+  const aspectRatio =
+    typeof payload.aspectRatio === "number" &&
+    Number.isFinite(payload.aspectRatio) &&
+    payload.aspectRatio > 0
+      ? Math.round(Math.max(0.2, Math.min(5, payload.aspectRatio)) * 1000) / 1000
+      : undefined;
+  return JSON.stringify({
+    id: payload.id,
+    label: payload.label,
+    packId: payload.packId,
+    url: payload.packId === "custom" ? "" : payload.url,
+    customStickerId: payload.customStickerId,
+    mimeType: payload.mimeType,
+    ...(aspectRatio !== undefined ? { aspectRatio } : {}),
+  });
+}
+
+export function parseStickerDragPayload(
+  raw: string | null | undefined
+): StickerSelectionPayload | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+    const label = typeof parsed.label === "string" ? parsed.label.trim() : "";
+    const packId = typeof parsed.packId === "string" ? parsed.packId : "";
+    if (!id || !label || !VALID_STICKER_DRAG_PACKS.has(packId)) return null;
+
+    const typedPackId = packId as Exclude<StickerPackId, "recent">;
+    const mimeType = typeof parsed.mimeType === "string" ? parsed.mimeType.trim() : undefined;
+    const aspectRatio =
+      typeof parsed.aspectRatio === "number" &&
+      Number.isFinite(parsed.aspectRatio) &&
+      parsed.aspectRatio > 0
+        ? Math.max(0.2, Math.min(5, parsed.aspectRatio))
+        : undefined;
+
+    if (typedPackId === "custom") {
+      const customStickerId =
+        typeof parsed.customStickerId === "string" ? parsed.customStickerId.trim() : "";
+      if (!customStickerId || /[\\/]|\.\./.test(customStickerId)) return null;
+      return {
+        id,
+        label,
+        packId: "custom",
+        url: "",
+        customStickerId,
+        mimeType,
+        ...(aspectRatio !== undefined ? { aspectRatio } : {}),
+      };
+    }
+
+    const rawUrl = typeof parsed.url === "string" ? parsed.url.trim() : "";
+    if (!/^https?:\/\//i.test(rawUrl)) return null;
+    const parsedUrl = new URL(rawUrl);
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") return null;
+
+    return {
+      id,
+      label,
+      packId: typedPackId,
+      url: parsedUrl.href,
+      mimeType,
+      ...(aspectRatio !== undefined ? { aspectRatio } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function hasStickerDragPayload(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer?.types) return false;
+  return Array.from(dataTransfer.types).some(
+    (type) => type.toLowerCase() === LUNO_STICKER_DRAG_MIME
+  );
+}
+
+function notifyRecentStickersUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(RECENT_STICKERS_UPDATED_EVENT));
+  }
+}
+
 export function recordRecentSticker(entry: RecentStickerEntry): RecentStickerEntry[] {
   const existing = getRecentStickers().filter((item) => item.id !== entry.id);
   const next = [entry, ...existing].slice(0, MAX_RECENT_STICKERS);
@@ -677,6 +777,7 @@ export function recordRecentSticker(entry: RecentStickerEntry): RecentStickerEnt
   } catch {
     /* ignore storage quota errors */
   }
+  notifyRecentStickersUpdated();
   return next;
 }
 
@@ -687,5 +788,6 @@ export function removeRecentStickerById(id: string): RecentStickerEntry[] {
   } catch {
     /* ignore storage quota errors */
   }
+  notifyRecentStickersUpdated();
   return next;
 }
