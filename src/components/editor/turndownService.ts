@@ -24,11 +24,36 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       return (
         el.nodeName === "P" &&
         !el.textContent?.trim() &&
-        !el.querySelector("img, audio, video, input, label") &&
+        !el.querySelector("img, audio, video, input, label, [data-type='math-inline']") &&
         !el.closest("table, li, blockquote, [data-type='taskItem']")
       );
     },
     replacement: () => "\n<!--luno:blank-->\n",
+  });
+
+  // Serialize inline KaTeX math back to $...$
+  td.addRule("mathInline", {
+    filter: (node) => {
+      const el = node as HTMLElement;
+      return el.nodeName === "SPAN" && el.getAttribute("data-type") === "math-inline";
+    },
+    replacement: (_content, node) => {
+      const latex = ((node as HTMLElement).getAttribute("data-latex") || "").trim();
+      return latex ? `$${latex}$` : "";
+    },
+  });
+
+  // Serialize display/block KaTeX math back to $$...$$
+  td.addRule("mathBlock", {
+    filter: (node) => {
+      const el = node as HTMLElement;
+      return el.nodeName === "DIV" && el.getAttribute("data-type") === "math-block";
+    },
+    replacement: (_content, node) => {
+      const latex = ((node as HTMLElement).getAttribute("data-latex") || "").trim();
+      if (!latex) return "";
+      return `\n$$\n${latex}\n$$\n`;
+    },
   });
 
   // Serialize headings matching Obsidian line structure
@@ -42,13 +67,13 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       const next = h.nextElementSibling;
       const isPrevNonEmptyBlock = prev && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(prev.nodeName) ||
-        (prev.nodeName === "DIV" && prev.classList?.contains("tableWrapper")) ||
-        (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label")))
+        (prev.nodeName === "DIV" && (prev.classList?.contains("tableWrapper") || prev.getAttribute("data-type") === "math-block")) ||
+        (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label, [data-type='math-inline']")))
       );
       const isNextNonEmptyBlock = next && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(next.nodeName) ||
-        (next.nodeName === "DIV" && next.classList?.contains("tableWrapper")) ||
-        (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label")))
+        (next.nodeName === "DIV" && (next.classList?.contains("tableWrapper") || next.getAttribute("data-type") === "math-block")) ||
+        (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label, [data-type='math-inline']")))
       );
       const leadingNl = isPrevNonEmptyBlock ? "" : "\n\n";
       const trailingNl = isNextNonEmptyBlock ? "\n" : "\n\n";
@@ -66,7 +91,7 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       const el = node as HTMLElement;
       return (
         el.nodeName === "P" &&
-        Boolean(el.textContent?.trim() || el.querySelector("img, audio, video, input, label")) &&
+        Boolean(el.textContent?.trim() || el.querySelector("img, audio, video, input, label, [data-type='math-inline']")) &&
         !el.closest("table, li, blockquote, [data-type='taskItem']")
       );
     },
@@ -76,13 +101,13 @@ export function createTurndownService(assetBlobUrlMap?: Map<string, string>): Tu
       const next = el.nextElementSibling;
       const isPrevNonEmptyBlock = prev && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(prev.nodeName) ||
-        (prev.nodeName === "DIV" && prev.classList?.contains("tableWrapper")) ||
-        (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label")))
+        (prev.nodeName === "DIV" && (prev.classList?.contains("tableWrapper") || prev.getAttribute("data-type") === "math-block")) ||
+        (prev.nodeName === "P" && Boolean(prev.textContent?.trim() || prev.querySelector("img, audio, video, input, label, [data-type='math-inline']")))
       );
       const isNextNonEmptyBlock = next && (
         /^H[1-6]|IMG|AUDIO|VIDEO|HR|UL|OL|TABLE|BLOCKQUOTE$/i.test(next.nodeName) ||
-        (next.nodeName === "DIV" && next.classList?.contains("tableWrapper")) ||
-        (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label")))
+        (next.nodeName === "DIV" && (next.classList?.contains("tableWrapper") || next.getAttribute("data-type") === "math-block")) ||
+        (next.nodeName === "P" && Boolean(next.textContent?.trim() || next.querySelector("img, audio, video, input, label, [data-type='math-inline']")))
       );
       const leadingNl = isPrevNonEmptyBlock ? "" : "\n\n";
       const trailingNl = isNextNonEmptyBlock ? "\n" : "\n\n";

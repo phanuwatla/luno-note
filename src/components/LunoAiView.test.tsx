@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import fs from "fs";
 import path from "path";
@@ -357,7 +357,7 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
       expect(await screen.findByText("my-attached-doc")).toBeInTheDocument();
 
       // Top header bar should NOT contain the attached file name
-      const topHeader = container.querySelector(".h-10.shrink-0.px-4.bg-background");
+      const topHeader = container.querySelector('[data-luno-ai-header="true"]');
       expect(topHeader).not.toBeNull();
       expect(topHeader?.textContent).not.toContain("my-attached-doc.pdf");
     } finally {
@@ -1204,6 +1204,25 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     expect(lunoAiRuleMatch!.index!).toBeGreaterThan(editorMarkdownRuleIdx);
     expect(cssContent).toContain(".editor-markdown-content code:not(pre code)");
     expect(cssContent).toContain(".code-block-wrapper pre code");
+  });
+
+  it("keeps the Luno AI top header bar transparent without duplicate theme background layers so the page background blends seamlessly", () => {
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView notes={[]} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const header = container.querySelector('[data-luno-ai-header="true"]');
+    expect(header).not.toBeNull();
+    expect(header?.className).toContain("bg-transparent");
+    expect(header?.className).not.toContain("bg-background");
+
+    const cssPath = path.resolve(process.cwd(), "src/index.css");
+    const cssContent = fs.readFileSync(cssPath, "utf8");
+    expect(cssContent).not.toMatch(/\[data-luno-ai-header="true"\]/);
   });
 
   it("isolates thinking indicator and AI response per chat session when switching chats mid-generation", async () => {
@@ -3577,4 +3596,574 @@ describe("LunoAiView Workspace Note and Folder Icons", () => {
     }
   });
 });
+
+describe("LunoAiView Image Paste Support", () => {
+  const SAMPLE_PNG_BASE64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const SAMPLE_PNG_DATA_URL = `data:image/png;base64,${SAMPLE_PNG_BASE64}`;
+  const storageMap = new Map<string, string>();
+  const localStorageMock: Storage = {
+    getItem: (key: string) => storageMap.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storageMap.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      storageMap.delete(key);
+    },
+    clear: () => {
+      storageMap.clear();
+    },
+    key: (index: number) => Array.from(storageMap.keys())[index] ?? null,
+    get length() {
+      return storageMap.size;
+    },
+  };
+  const originalElectronAPI = window.electronAPI;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    storageMap.clear();
+    resetGinoSneakPeekState();
+    markGinoSneakPeekAutoPlayed();
+    delete window.electronAPI;
+    Object.defineProperty(window, "localStorage", {
+      value: localStorageMock,
+      writable: true,
+      configurable: true,
+    });
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        language: "en",
+        aiProvider: "gemini",
+        geminiApiKey: "AIza-test-key",
+        geminiModel: "gemini-2.5-flash",
+      })
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    global.fetch = originalFetch;
+    if (originalElectronAPI !== undefined) {
+      window.electronAPI = originalElectronAPI;
+    } else {
+      delete window.electronAPI;
+    }
+  });
+
+  it("pastes screenshot images via clipboardData.items in welcome composer, assigns unique names, and sends inlineData to Gemini", async () => {
+    let capturedChatBody: any = null;
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes(":streamGenerateContent")) {
+        capturedChatBody = JSON.parse(String(init?.body || "{}"));
+        const sseChunk = `data: ${JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "This image shows a 1x1 pixel." }] } }],
+        })}\n\n`;
+        return new Response(sseChunk, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "Image Analysis" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isVisible={true} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea).not.toBeNull();
+    expect(textarea.getAttribute("data-luno-accept-image-paste")).toBe("true");
+
+    const file1 = new File([Uint8Array.from(atob(SAMPLE_PNG_BASE64), (c) => c.charCodeAt(0))], "image.png", {
+      type: "image/png",
+    });
+    const file2 = new File([Uint8Array.from(atob(SAMPLE_PNG_BASE64), (c) => c.charCodeAt(0))], "image.png", {
+      type: "image/png",
+    });
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: () => "",
+        files: [],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => file1 }],
+      },
+    });
+
+    expect(await screen.findByText("Pasted image 1")).toBeInTheDocument();
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: () => "",
+        files: [],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => file2 }],
+      },
+    });
+
+    expect(await screen.findByText("Pasted image 2")).toBeInTheDocument();
+
+    // Send button is enabled even without typing text when images are pasted
+    const sendBtn = screen.getByRole("button", { name: /^send$/i });
+    expect(sendBtn).not.toBeDisabled();
+
+    fireEvent.click(sendBtn);
+
+    await waitFor(() => {
+      expect(capturedChatBody).not.toBeNull();
+    });
+
+    const userParts = capturedChatBody.contents[capturedChatBody.contents.length - 1].parts;
+    const inlineParts = userParts.filter((p: any) => Boolean(p.inlineData));
+    expect(inlineParts).toHaveLength(2);
+    expect(inlineParts[0].inlineData.mimeType).toBe("image/png");
+    expect(await screen.findByText("This image shows a 1x1 pixel.")).toBeInTheDocument();
+  });
+
+  it("pastes Electron native clipboard images with preserved filename and supports pasting in active chat mode", async () => {
+    storageMap.set(
+      "luno-ai-chat-sessions-v2",
+      JSON.stringify([
+        {
+          id: "session-chat-paste",
+          title: "Existing Chat",
+          createdAt: Date.now() - 1000,
+          updatedAt: Date.now() - 1000,
+          messages: [
+            { id: "m1", role: "user", content: "Hello", timestamp: Date.now() - 1000 },
+            { id: "m2", role: "assistant", content: "Hi there!", timestamp: Date.now() - 500 },
+          ],
+        },
+      ])
+    );
+    storageMap.set("luno-ai-last-active-session-id", "session-chat-paste");
+
+    window.electronAPI = {
+      readClipboardImageSync: vi.fn().mockReturnValue({
+        hasImage: true,
+        dataUrl: SAMPLE_PNG_DATA_URL,
+        fileName: "architecture-diagram.png",
+      }),
+    };
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView isVisible={true} />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const chatTextarea = container.querySelector(
+      '[data-luno-ai-composer-compact="true"] textarea'
+    ) as HTMLTextAreaElement;
+    expect(chatTextarea).not.toBeNull();
+
+    fireEvent.paste(chatTextarea, {
+      clipboardData: {
+        getData: () => "",
+        files: [],
+        items: [],
+      },
+    });
+
+    expect(await screen.findByText("architecture-diagram")).toBeInTheDocument();
+
+    // Right-click context menu paste-image custom event also attaches images cleanly
+    act(() => {
+      chatTextarea.dispatchEvent(
+        new CustomEvent("luno:text-context-paste-image", {
+          bubbles: true,
+          cancelable: true,
+          detail: {
+            dataUrl: SAMPLE_PNG_DATA_URL,
+            mimeType: "image/png",
+          },
+        })
+      );
+    });
+
+    expect(await screen.findByText("Pasted image 1")).toBeInTheDocument();
+  });
+
+  it("preserves normal text paste when clipboard contains substantive text alongside an image preview and enforces the 4-image limit", async () => {
+    function ToasterHarness() {
+      const { toasts } = useToast();
+      return (
+        <ToastProvider>
+          <LunoAiView isVisible={true} />
+          {toasts.map(({ id, title, description }) => (
+            <Toast key={id} open>
+              {title && <ToastTitle>{title}</ToastTitle>}
+              {description && <ToastDescription>{description}</ToastDescription>}
+            </Toast>
+          ))}
+          <ToastViewport />
+        </ToastProvider>
+      );
+    }
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <ToasterHarness />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    const bitmapFile = new File([Uint8Array.from(atob(SAMPLE_PNG_BASE64), (c) => c.charCodeAt(0))], "image.png", {
+      type: "image/png",
+    });
+
+    // 1. Excel/Word mixed text + bitmap should NOT hijack as an attached image
+    const textPasteEvt = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(textPasteEvt, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/plain"
+            ? "Quarterly Revenue\t1200"
+            : type === "text/html"
+              ? "<table><tr><td>Quarterly Revenue</td><td>1200</td></tr></table>"
+              : "",
+        files: [],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => bitmapFile }],
+      },
+    });
+    act(() => {
+      textarea.dispatchEvent(textPasteEvt);
+    });
+    expect(textPasteEvt.defaultPrevented).toBe(false);
+    expect(screen.queryByText("Pasted image 1")).not.toBeInTheDocument();
+
+    // 2. Pasting 5 image files at once attaches up to 4 and shows localized limit notice
+    const fiveImages = Array.from({ length: 5 }, (_, idx) =>
+      new File([Uint8Array.from(atob(SAMPLE_PNG_BASE64), (c) => c.charCodeAt(0))], `shot-${idx + 1}.png`, {
+        type: "image/png",
+      })
+    );
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: () => "",
+        files: fiveImages,
+        items: [],
+      },
+    });
+
+    expect(await screen.findByText("shot-1")).toBeInTheDocument();
+    expect(await screen.findByText("shot-4")).toBeInTheDocument();
+    expect(screen.queryByText("shot-5")).not.toBeInTheDocument();
+    expect(await screen.findByText("Image attachment limit reached")).toBeInTheDocument();
+    expect(screen.getByText("You can attach up to 4 images per message.")).toBeInTheDocument();
+  });
+
+  it("opens Split View preview when clicking attached files in both the composer and sent messages", async () => {
+    const onPreviewAttachmentInSplit = vi.fn();
+    const workspaceNotes: Note[] = [
+      {
+        id: "note-spec-1",
+        title: "Product Spec",
+        fileName: "product-spec.md",
+        content: "# Product Spec\nDetails here",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ];
+
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(":streamGenerateContent")) {
+        const sseChunk = `data: ${JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "Reviewed both attachments." }] } }],
+        })}\n\n`;
+        return new Response(sseChunk, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "Attachment Review" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const { container } = render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <LunoAiView
+            isVisible={true}
+            notes={workspaceNotes}
+            onPreviewAttachmentInSplit={onPreviewAttachmentInSplit}
+          />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+    // 1. Paste an image and upload a computer text file
+    const pastedShot = new File(
+      [Uint8Array.from(atob(SAMPLE_PNG_BASE64), (c) => c.charCodeAt(0))],
+      "image.png",
+      { type: "image/png" }
+    );
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: () => "",
+        files: [],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => pastedShot }],
+      },
+    });
+    expect(await screen.findByText("Pasted image 1")).toBeInTheDocument();
+
+    const uploadedTextFile = new File(["const answer = 42;"], "snippet.js", {
+      type: "text/javascript",
+    });
+    fireEvent.change(fileInput, { target: { files: [uploadedTextFile] } });
+    expect(await screen.findByText("snippet")).toBeInTheDocument();
+
+    // 2. Click composer pasted image chip -> opens split preview with dataUrl
+    const pastedChipBtn = screen.getByRole("button", {
+      name: /Preview Pasted image 1 in Split View/i,
+    });
+    fireEvent.click(pastedChipBtn);
+    expect(onPreviewAttachmentInSplit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "Pasted image 1.png",
+        dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+      })
+    );
+
+    // 3. Click composer uploaded text chip -> opens split preview with text content
+    const textChipBtn = screen.getByRole("button", {
+      name: /Preview snippet in Split View/i,
+    });
+    fireEvent.click(textChipBtn);
+    expect(onPreviewAttachmentInSplit).toHaveBeenLastCalledWith({
+      name: "snippet.js",
+      content: "const answer = 42;",
+    });
+
+    // 4. Send message, then click both the sent image thumbnail and sent file chip
+    onPreviewAttachmentInSplit.mockClear();
+    fireEvent.change(textarea, { target: { value: "Review these files" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText("Reviewed both attachments.")).toBeInTheDocument();
+
+    const sentThumbBtn = container.querySelector(
+      '[data-luno-ai-user-image-preview-trigger="true"]'
+    ) as HTMLButtonElement;
+    expect(sentThumbBtn).not.toBeNull();
+    fireEvent.click(sentThumbBtn);
+    expect(onPreviewAttachmentInSplit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "Pasted image 1.png",
+        dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+      })
+    );
+
+    const sentTextChipBtn = screen.getByRole("button", {
+      name: /Preview snippet in Split View/i,
+    });
+    fireEvent.click(sentTextChipBtn);
+    expect(onPreviewAttachmentInSplit).toHaveBeenLastCalledWith({
+      name: "snippet.js",
+      content: "const answer = 42;",
+    });
+  });
+
+  it("resolves workspace note IDs when clicking sent workspace attachment chips and shows calm notice if temporary attachment is unavailable", async () => {
+    const onPreviewAttachmentInSplit = vi.fn();
+    const workspaceNotes: Note[] = [
+      {
+        id: "note-ws-99",
+        title: "Roadmap",
+        fileName: "roadmap.md",
+        content: "# Roadmap",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ];
+
+    storageMap.set(
+      "luno-ai-chat-sessions-v2",
+      JSON.stringify([
+        {
+          id: "session-sent-attach",
+          title: "Previous Session",
+          createdAt: Date.now() - 5000,
+          updatedAt: Date.now() - 5000,
+          messages: [
+            {
+              id: "m-user-1",
+              role: "user",
+              content: "Summarize these",
+              timestamp: Date.now() - 5000,
+              attachedFileNames: ["roadmap.md", "old-pasted-shot.png"],
+            },
+            {
+              id: "m-ai-1",
+              role: "assistant",
+              content: "Done.",
+              timestamp: Date.now() - 4000,
+            },
+          ],
+        },
+      ])
+    );
+    storageMap.set("luno-ai-last-active-session-id", "session-sent-attach");
+
+    function Harness() {
+      const { toasts } = useToast();
+      return (
+        <ToastProvider>
+          <LunoAiView
+            isVisible={true}
+            notes={workspaceNotes}
+            onPreviewAttachmentInSplit={onPreviewAttachmentInSplit}
+          />
+          {toasts.map(({ id, title, description }) => (
+            <Toast key={id} open>
+              {title && <ToastTitle>{title}</ToastTitle>}
+              {description && <ToastDescription>{description}</ToastDescription>}
+            </Toast>
+          ))}
+          <ToastViewport />
+        </ToastProvider>
+      );
+    }
+
+    render(
+      <TooltipProvider>
+        <AppSettingsProvider>
+          <Harness />
+        </AppSettingsProvider>
+      </TooltipProvider>
+    );
+
+    // Clicking a workspace note attachment resolves its noteId even from persisted history
+    fireEvent.click(screen.getByRole("button", { name: /Preview roadmap in Split View/i }));
+    expect(onPreviewAttachmentInSplit).toHaveBeenCalledWith({
+      name: "roadmap.md",
+      noteId: "note-ws-99",
+    });
+
+    // Clicking an old temporary attachment without in-memory data shows calm localized notice
+    onPreviewAttachmentInSplit.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /Preview old-pasted-shot in Split View/i }));
+    expect(onPreviewAttachmentInSplit).not.toHaveBeenCalled();
+    expect(await screen.findByText("Preview unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText("This temporary attachment is no longer available from an earlier session.")
+    ).toBeInTheDocument();
+  });
+
+  it("renders AI-generated content-specific follow-up recommendations without leaking hidden tags and sends them on click", async () => {
+    storageMap.set(
+      "notes-app-settings",
+      JSON.stringify({
+        language: "en",
+        aiProvider: "gemini",
+        geminiApiKey: "test-gemini-key",
+        aiModel: "gemini-2.5-flash",
+        enableAnimations: false,
+      })
+    );
+
+    const capturedPrompts: string[] = [];
+    let chatTurn = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("generativelanguage.googleapis.com")) {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        if (!parsed.systemInstruction) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              candidates: [{ content: { role: "model", parts: [{ text: "Cognitive Dissonance Guide" }] } }],
+            }),
+          };
+        }
+        const contents = (parsed.contents as Array<{ parts?: Array<{ text?: string }> }>) || [];
+        const lastParts = contents[contents.length - 1]?.parts || [];
+        capturedPrompts.push(lastParts.map((p) => p.text || "").join(""));
+        chatTurn += 1;
+        const replyText =
+          chatTurn === 1
+            ? [
+                "Cognitive dissonance happens when beliefs and actions conflict.",
+                "",
+                "<<<LUNO_FOLLOWUPS>>>",
+                JSON.stringify([
+                  "Compare with confirmation bias",
+                  "Real-world workplace examples",
+                ]),
+                "<<<END_LUNO_FOLLOWUPS>>>",
+              ].join("\n")
+            : "Confirmation bias focuses on seeking confirming evidence, whereas cognitive dissonance is discomfort from conflicting beliefs and actions.";
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { role: "model", parts: [{ text: replyText }] } }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AppSettingsProvider>
+            <LunoAiView isSidebar={false} isVisible={true} />
+          </AppSettingsProvider>
+        </TooltipProvider>
+      );
+
+      const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: "Explain cognitive dissonance" } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+      });
+
+      const followUpChip = await screen.findByRole("button", {
+        name: "Compare with confirmation bias",
+      });
+      expect(followUpChip).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Real-world workplace examples" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Turn into Canvas" })).not.toBeInTheDocument();
+      expect(container.textContent).not.toContain("LUNO_FOLLOWUPS");
+
+      await act(async () => {
+        fireEvent.click(followUpChip);
+      });
+
+      await waitFor(() => {
+        expect(capturedPrompts).toContain("Compare with confirmation bias");
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 

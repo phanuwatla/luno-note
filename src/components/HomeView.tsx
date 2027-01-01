@@ -35,7 +35,11 @@ import { renderCustomIcon, getToolbarIcon } from "@/lib/iconPacks";
 import { NoteIcon as SharedNoteIcon } from "@/components/shared/NoteIcon";
 import { NoteSharedIndicator } from "@/components/shared/NoteSharedIndicator";
 import type { WorkspaceSharedState } from "@/lib/workspaceSharedItems";
-import { NOTE_TEMPLATE_METADATA, getTemplateIcon, type NoteTemplateType } from "@/lib/templates";
+import { NOTE_TEMPLATE_METADATA, getTemplateIcon, type NoteTemplateType } from "@/lib/templateMetadata";
+import {
+  TemplateMiniPreview,
+  type TemplateMiniPreviewFormat,
+} from "@/components/shared/TemplateMiniPreview";
 import { isWorkspaceVisibleNote } from "@/lib/workspaceVisibility";
 import {
   resolveVisibleRecentNotes,
@@ -536,7 +540,7 @@ export default function HomeView({
             )}
           </div>
 
-          <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 @xs:grid-cols-2 @md:grid-cols-3 gap-2.5">
             {(() => {
               const ext = settings?.defaultExtension || "md";
               interface HomeTemplateItem {
@@ -728,6 +732,15 @@ export default function HomeView({
                 },
               ];
 
+              const currentFormat: TemplateMiniPreviewFormat =
+                ext === "canvas"
+                  ? "canvas"
+                  : ext === "html"
+                    ? "html"
+                    : ext === "txt"
+                      ? "plain"
+                      : "markdown";
+
               const currentTemplates =
                 ext === "canvas"
                   ? canvasTemplates
@@ -756,8 +769,7 @@ export default function HomeView({
                 return (
                   <motion.div
                     key={`${tmpl.type}-${isBlank ? "blank" : "tmpl"}`}
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileTap={{ scale: 0.985 }}
                     onClick={handleClick}
                     tabIndex={0}
                     onKeyDown={(e) => {
@@ -767,25 +779,45 @@ export default function HomeView({
                       }
                     }}
                     data-home-card="true"
-                    className={`flex flex-col text-left p-3.5 rounded-xl bg-card border-[1.5px] ${
+                    data-home-template-card="true"
+                    className={`flex items-stretch text-left rounded-2xl bg-card border overflow-hidden min-h-[84px] ${
                       isBlank
-                        ? "border-dashed border-border/80 hover:border-primary/60 hover:bg-muted/50 items-center justify-center text-center"
-                        : "border-border/70 hover:border-primary/60 hover:bg-muted/50"
-                    } transition-all group shadow-sm cursor-pointer focus-visible:border-primary outline-none`}
+                        ? "border-dashed border-border/70 hover:border-foreground/30 hover:bg-foreground/[0.02]"
+                        : "border-border/60 hover:border-foreground/30 hover:bg-foreground/[0.02]"
+                    } transition-all group cursor-pointer focus-visible:border-primary outline-none`}
                   >
-                    {renderCustomIcon(
-                      iconStr,
-                      `h-5 w-5 mb-2 group-hover:scale-110 transition-transform shrink-0 ${
-                        isBlank ? "text-muted-foreground group-hover:text-primary mb-1.5" : ""
-                      }`,
-                      { color: colorStr }
-                    )}
-                    <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
-                      {tmpl.title}
-                    </span>
-                    <span className="text-[10.5px] text-muted-foreground leading-relaxed mt-0.5 line-clamp-2">
-                      {tmpl.description}
-                    </span>
+                    {/* Left Metadata Content (Concept D Split-Peek) */}
+                    <div className="w-[64%] min-w-0 p-3 flex flex-col justify-center">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {renderCustomIcon(
+                          iconStr,
+                          `h-4 w-4 shrink-0 transition-transform group-hover:scale-110 ${
+                            isBlank ? "text-muted-foreground group-hover:text-primary" : ""
+                          }`,
+                          { color: colorStr }
+                        )}
+                        <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                          {tmpl.title}
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] text-muted-foreground leading-relaxed mt-1 line-clamp-2">
+                        {tmpl.description}
+                      </span>
+                    </div>
+
+                    {/* Right Peeking Miniature Preview */}
+                    <div
+                      data-template-preview-stage="true"
+                      className="w-[36%] relative overflow-hidden border-l shrink-0"
+                    >
+                      <TemplateMiniPreview
+                        type={tmpl.type}
+                        format={currentFormat}
+                        color={colorStr}
+                        variant="peek"
+                        isBlank={Boolean(isBlank)}
+                      />
+                    </div>
                   </motion.div>
                 );
               });
@@ -1000,7 +1032,7 @@ export default function HomeView({
                   <h4 className="text-[11.5px] font-bold text-foreground">
                     {t("home.tipOfTheDay")}
                   </h4>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed truncate @sm:whitespace-normal">
+                  <p key={tipIndex} className="text-[11px] text-muted-foreground leading-relaxed truncate @sm:whitespace-normal luno-section-enter">
                     {isTh ? (TIPS[tipIndex] || TIPS[0]).th : (TIPS[tipIndex] || TIPS[0]).en}
                   </p>
                 </div>

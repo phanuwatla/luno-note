@@ -38,7 +38,7 @@ import {
 } from "@/lib/lunoAiWorkspaceIntel";
 import { patchMarkdownSection, toggleMarkdownTaskItem } from "@/lib/lunoAgentRunner";
 import { computeLineDiff } from "@/lib/diffUtils";
-import { NOTE_TEMPLATE_METADATA, type NoteTemplateType } from "@/lib/templates";
+import { NOTE_TEMPLATE_METADATA, type NoteTemplateType } from "@/lib/templateMetadata";
 import { translate } from "@/translation/translate";
 
 export type LunoAiActionTier = 0 | 1 | 2;
@@ -1827,6 +1827,7 @@ export function validateAndClassifyAiActions(
               noteId: resolved.note.id,
               fileName: displayName,
               section: sectionHeading,
+              content: replacementBody,
               newContent: patched.updated,
             },
             summaryKey: "lunoAi.actionSummaryPatchNote",

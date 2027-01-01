@@ -72,9 +72,129 @@ interface ReleaseVersion {
 
 const RELEASES: ReleaseVersion[] = [
   {
+    version: "1.6.5",
+    releaseDate: "2027",
+    isLatest: true,
+    tagline: {
+      en: "Native KaTeX LaTeX Math & Chemistry, Instant Theme-Matched Startup & Lazy-Loaded Speed, Luno AI Office/PDF/EPUB Reading with Direct Image Paste & Split-View Previews, Template Miniature Previews, Cross-Format Relations & Backlinks 1:1 Parity, and Unified System Motion",
+      th: "รองรับสูตรคณิตศาสตร์และเคมี KaTeX เต็มรูปแบบ, เปิดแอปเร็วไร้การกะพริบตามธีมจริง, Luno AI อ่านไฟล์เอกสารและวางภาพพร้อมดูตัวอย่างใน Split View, พรีวิวเทมเพลตขนาดย่อ, กราฟความสัมพันธ์และ Backlinks ตรงกัน 100% และต่อยอดอนิเมชันมาตรฐานทั่วระบบ",
+    },
+    highlights: [
+      {
+        title: {
+          en: "Native KaTeX LaTeX Math & Chemistry Across Editor, Live Preview & Luno AI",
+          th: "รองรับสูตรคณิตศาสตร์ LaTeX และสมการเคมี mhchem ครบทั้งเอดิเตอร์และ Luno AI",
+        },
+        description: {
+          en: "Write inline ($...$) and display block ($$...$$) LaTeX equations and mhchem chemical formulas with click-to-edit LaTeX inputs, Live Preview inline expansion, currency-safe parsing (so prices like $50-$100 stay untouched), lossless Markdown saving, and crisp rendering inside Luno AI replies.",
+          th: "เขียนสมการคณิตศาสตร์และสูตรเคมีแบบแทรกบรรทัด ($...$) หรือแบบบล็อก ($$...$$) พร้อมคลิกแก้ไขสูตรได้ทันที รองรับการขยายในโหมด Live Preview ป้องกันการแปลงสกุลเงินผิดพลาด บันทึกกลับเป็น Markdown อย่างแม่นยำ และแสดงผลคมชัดในแชต Luno AI",
+        },
+        icon: FileCode,
+        badge: { en: "KaTeX Math", th: "คณิตศาสตร์ & เคมี", variant: "default" },
+      },
+      {
+        title: {
+          en: "Instant Flicker-Free Startup & Lighter On-Demand Performance",
+          th: "เปิดแอปไวขึ้นแบบไร้การกะพริบ พร้อมโหลดคอมโพเนนต์ตามการใช้งานจริง",
+        },
+        description: {
+          en: "Boot directly into your active Dark/Light mode, Visual Style, and cached Theme Color Tone on Frame 0 with synced Electron window backgrounds, single-frame reveal, lazy-loaded editors, floating widgets, and PDF/updater modules, plus preserved per-tab editor and PDF session states across switches.",
+          th: "เปิดโปรแกรมด้วยสีพื้นหลัง โหมดมืด/สว่าง และโทนสีธีมที่เลือกไว้ตั้งแต่เฟรมแรกโดยไม่กะพริบ ซิงก์สีหน้าต่าง Electron อัตโนมัติ แยกโหลดเอดิเตอร์ เครื่องมือลอยตัว และโมดูลขนาดใหญ่เมื่อใช้งานจริง พร้อมคงสถานะการแก้ไขและหน้า PDF ไว้ครบทุกแท็บ",
+        },
+        icon: Zap,
+        badge: { en: "Performance", th: "เร็วและลื่นไหล", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "Luno AI Document Extraction, Clipboard Image Paste, Split-View Previews & Smart Follow-Ups",
+          th: "Luno AI อ่านไฟล์เอกสารหลากหลาย วางภาพจากคลิปบอร์ด ดูตัวอย่างใน Split View และคำถามต่อยอดตรงบริบท",
+        },
+        description: {
+          en: "Attach .pptx, .docx, .xlsx, .ods, .odp, .odt, .pdf, .epub, .rtf, and .canvas files for clean structured AI reading, paste up to 4 images directly via Ctrl+V or right-click, click any attachment chip to preview it side-by-side in Split View, enjoy faster Gemini Auto-model hedging and richer Markdown previews, and click content-aligned follow-up suggestions matched to your reply language.",
+          th: "แนบไฟล์งานนำเสนอ เอกสาร สเปรดชีต PDF และอีบุ๊ก (.pptx, .docx, .xlsx, .pdf, .epub) ให้ Luno AI อ่านโครงสร้างเนื้อหาได้สะอาดชัดเจน วางภาพจากคลิปบอร์ดได้สูงสุด 4 ภาพ คลิกป้ายไฟล์แนบเพื่อเปิดดูคู่กันใน Split View พร้อมระบบเลือกโมเดล Gemini ที่ตอบไวขึ้น และปุ่มคำถามต่อยอดที่ตรงกับเนื้อหาและภาษาที่คุยอยู่",
+        },
+        icon: Sparkles,
+        badge: { en: "Luno AI", th: "อัปเกรด Luno AI", variant: "default" },
+      },
+      {
+        title: {
+          en: "Theme-Aware Template Miniature Previews & Cross-Format Relations Graph Parity",
+          th: "พรีวิวเทมเพลตขนาดย่อตามธีมจริง พร้อมกราฟความสัมพันธ์และ Backlinks ที่ตรงกันทุกจุด",
+        },
+        description: {
+          en: "Preview every template structure at a glance on Home Split-Peek cards and the 6-category Templates gallery with preserved scroll position, while Relations Graph and Right Panel Backlinks now share a unified cross-format link engine across Markdown, Canvas, Plain Text, HTML/CSS/JS, and local media.",
+          th: "เห็นโครงร่างเทมเพลตได้ทันทีจากการ์ดบนหน้าแรกและหน้าเทมเพลตทั้ง 6 หมวดหมู่ พร้อมจำตำแหน่งเลื่อนหน้าเมื่อกลับจากหน้าพรีวิว และปรับเอนจินเชื่อมโยงของกราฟความสัมพันธ์ให้ตรงกับ Backlinks ด้านขวา 100% ครอบคลุมทั้งโน้ต แคนวาส โค้ดเว็บ และไฟล์สื่อ",
+        },
+        icon: Layers,
+        badge: { en: "Workspace", th: "เวิร์กสเปซ & กราฟ", variant: "secondary" },
+      },
+      {
+        title: {
+          en: "System Fix Language Reliability, Live Tone Previews & Unified Motion Continuation",
+          th: "ปรับปรุงความเสถียรระบบแก้พิมพ์ผิด พรีวิวโทนสีธีมสด และต่อยอดอนิเมชันมาตรฐานทั่วระบบ",
+        },
+        description: {
+          en: "Hardened Windows Fix Language with Alt/Win menu suppression, extended navigation key handling, clipboard retry resilience, and contentEditable selection recovery; added live Theme Color Tone card previews in Settings, subtle tab corner styling, and continued Luno's standard system motion across Tags, Trash, Templates, Home Tips, Luno AI strips, Icon Picker, and Editor AI Diff panels.",
+          th: "ยกระดับความแม่นยำของระบบแก้พิมพ์ผิดบน Windows และในช่องแก้ไขข้อความ ปรับพรีวิวโทนสีธีมบนการ์ดในหน้าตั้งค่าให้อัปเดตสดทันที พร้อมต่อยอดอนิเมชันมาตรฐานของระบบให้ครบถ้วนยิ่งขึ้นทั้งหน้าแท็ก ถังขยะ เทมเพลต ทิปหน้าแรก แถบไฟล์แนบและคำถามต่อยอด Luno AI หน้าเลือกไอคอน และแผงตรวจทาน AI Diff",
+        },
+        icon: RefreshCw,
+        badge: { en: "Polish & Motion", th: "ความเสถียร & อนิเมชัน", variant: "outline" },
+      },
+    ],
+    changes: [
+      {
+        category: { en: "KaTeX Math, Editor & Template Previews", th: "สูตรคณิตศาสตร์ KaTeX เอดิเตอร์ และพรีวิวเทมเพลต" },
+        items: [
+          {
+            en: "Added native KaTeX + mhchem rendering for inline ($...$) and block ($$...$$) LaTeX expressions in Markdown Editor, Live Preview, Turndown serialization, and Luno AI chat/action previews, with currency-safe parsing and click-to-edit inputs.",
+            th: "เพิ่มการแสดงผลสูตรคณิตศาสตร์และเคมีด้วย KaTeX และ mhchem ทั้งแบบแทรกบรรทัด ($...$) และแบบบล็อก ($$...$$) ในตัวแก้ไข Markdown โหมด Live Preview การบันทึก Markdown และแชต Luno AI พร้อมตัวกรองป้องกันการแปลงราคาสกุลเงินผิดพลาด",
+          },
+          {
+            en: "Introduced theme-aware TemplateMiniPreview cards on Home (Split-Peek) and Templates (6 localized categories) with preserved catalog scroll position when returning from template preview.",
+            th: "เพิ่มพรีวิวโครงร่างเทมเพลตขนาดย่อตามธีมจริงบนหน้าแรกและหน้าเทมเพลตทั้ง 6 หมวดหมู่ พร้อมจดจำตำแหน่งการเลื่อนหน้าแคตตาล็อกเมื่อกลับจากหน้าดูตัวอย่าง",
+          },
+          {
+            en: "Cleaned up unused legacy references in Editor, improved narrow-pane Breadcrumb responsiveness, and added subtle corner geometry on active tabs.",
+            th: "ทำความสะอาดโค้ดตกค้างในเอดิเตอร์ ปรับ Breadcrumb ให้รองรับหน้าจอแบ่งฝั่งขนาดแคบได้ดีขึ้น และเพิ่มรายละเอียดขอบมนบริเวณฐานแท็บที่เปิดใช้งาน",
+          },
+        ],
+      },
+      {
+        category: { en: "Startup Speed, Architecture & Motion Continuation", th: "ความเร็วการเปิดแอป ประสิทธิภาพ และอนิเมชันระบบ" },
+        items: [
+          {
+            en: "Eliminated startup visual flash with Frame-0 boot theme & Theme Color Tone restoration, synced native Electron window background colors, single-frame window reveal, deferred Google Fonts, split react-vendor chunks, lazy-loaded editors/floating widgets/updater, and preserved per-tab editor & PDF session states.",
+            th: "ลดอาการหน้าจอกะพริบขณะเปิดโปรแกรมด้วยระบบคืนค่าธีมและโทนสีธีมตั้งแต่เฟรมแรก ซิงก์พื้นหลังหน้าต่าง Electron แยกโหลดเอดิเตอร์ เครื่องมือลอยตัว และตัวอัปเดตเมื่อจำเป็น พร้อมรักษาสถานะเซสชันของแต่ละแท็บและเอกสาร PDF",
+          },
+          {
+            en: "Extended Luno's existing GPU-composited motion classes (luno-section-enter, luno-bar-enter) to TagsTabView, TrashView, TemplatesView category switches, HomeView Tip of the Day transitions, LunoAiView composer attachments & follow-up chips, IconPickerDialog grids, and AiAssistantPanel diff views (always respecting the UI Animations setting).",
+            th: "ต่อยอดอนิเมชันมาตรฐานของระบบให้ครอบคลุมหน้าแท็ก ถังขยะ การสลับหมวดหมู่เทมเพลต การเปลี่ยนทิปบนหน้าแรก แถบไฟล์แนบและคำถามต่อยอดใน Luno AI ตารางเลือกไอคอน และแผงตรวจทาน AI Diff โดยเคารพการตั้งค่าเปิด/ปิดอนิเมชันเสมอ",
+          },
+        ],
+      },
+      {
+        category: { en: "Luno AI Intelligence, Attachments & Relations Parity", th: "Luno AI ไฟล์แนบ และความแม่นยำของกราฟความสัมพันธ์" },
+        items: [
+          {
+            en: "Added structured client-side text extraction for .pptx, .odp, .docx, .odt, .xlsx, .ods, .csv, .pdf, .epub, .rtf, and .canvas files, live text reading for the currently open unlocked PDF, direct Ctrl+V / right-click clipboard image paste (up to 4 images), and 1-click Split View preview on attachment chips.",
+            th: "เพิ่มระบบอ่านโครงสร้างเอกสารจากไฟล์แนบ (.pptx, .odp, .docx, .odt, .xlsx, .ods, .csv, .pdf, .epub, .rtf, .canvas) อ่านข้อความจาก PDF ที่เปิดอยู่ วางภาพจากคลิปบอร์ดได้สูงสุด 4 ภาพ และคลิกป้ายไฟล์แนบเพื่อเปิดดูตัวอย่างใน Split View ได้ทันที",
+          },
+          {
+            en: "Upgraded Gemini Auto-model hedging & busy cooldowns, expanded Ollama attached-context budgets, added content-aligned AI Contextual Follow-Up Chips matched to reply language, and enriched Luno AI Markdown rendering with footnotes, #tag badges, and YAML frontmatter stripping.",
+            th: "อัปเกรดระบบเลือกโมเดล Gemini Auto ให้ตอบสนองเร็วขึ้น เพิ่มงบประมาณบริบทไฟล์แนบของ Ollama เพิ่มปุ่มคำถามต่อยอดที่ตรงตามเนื้อหาและภาษาที่สนทนา และเพิ่มการแสดงผลเชิงอรรถ ป้าย #tag และการตัด YAML frontmatter ใน Luno AI",
+          },
+          {
+            en: "Unified Relations Graph and Right Panel Backlinks 1:1 across Markdown, Canvas, Plain Text, HTML/CSS/JS, and local media while excluding code blocks, comments, decorative stickers, external URLs, and locked notes, plus hardened Windows Fix Language helper timing and live Settings Theme Color Tone card previews.",
+            th: "ปรับกราฟความสัมพันธ์และ Backlinks ด้านขวาให้ใช้กฎการเชื่อมโยงเดียวกัน 100% ข้ามไฟล์ Markdown แคนวาส โค้ดเว็บ และไฟล์สื่อ โดยไม่นับโค้ดบล็อกหรือโน้ตที่ล็อก พร้อมเพิ่มความเสถียรให้ระบบแก้พิมพ์ผิดบน Windows และพรีวิวโทนสีธีมสดในหน้าตั้งค่า",
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: "1.6.4",
     releaseDate: "2026",
-    isLatest: true,
+    isLatest: false,
     tagline: {
       en: "100% System-Wide Icon Pack Coverage, AI Video Generation & Pollinations Fallback, Smart AI Intent Routing, Pinned Chats & Version Snapshots, Split View Tab Drag-and-Drop, Responsive Panes & Unified System Motion",
       th: "ชุดไอคอนครบ 100% ทั่วทั้งแอป, สร้างวิดีโอ AI และสลับ Pollinations อัตโนมัติ, จัดเส้นทางคำสั่ง AI อัจฉริยะ, ปักหมุดแชตและเวอร์ชัน, ลากแท็บข้าม Split View และต่อยอดอนิเมชันมาตรฐานทั่วระบบ",

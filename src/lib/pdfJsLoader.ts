@@ -8,6 +8,23 @@ export interface PdfJsRenderTask {
   cancel: () => void;
 }
 
+export interface PdfJsTextItem {
+  str?: string;
+  transform?: number[];
+  width?: number;
+  height?: number;
+  hasEOL?: boolean;
+}
+
+export interface PdfJsTextContent {
+  items: PdfJsTextItem[];
+}
+
+export interface PdfJsOutlineItem {
+  title?: string;
+  items?: PdfJsOutlineItem[];
+}
+
 export interface PdfJsPageProxy {
   pageNumber: number;
   getViewport: (params: { scale: number; rotation?: number }) => PdfJsPageViewport;
@@ -15,11 +32,14 @@ export interface PdfJsPageProxy {
     canvasContext: CanvasRenderingContext2D;
     viewport: PdfJsPageViewport;
   }) => PdfJsRenderTask;
+  getTextContent?: () => Promise<PdfJsTextContent>;
 }
 
 export interface PdfJsDocumentProxy {
   numPages: number;
   getPage: (pageNumber: number) => Promise<PdfJsPageProxy>;
+  getMetadata?: () => Promise<{ info?: Record<string, unknown> } | null>;
+  getOutline?: () => Promise<PdfJsOutlineItem[] | null>;
   destroy?: () => Promise<void>;
 }
 

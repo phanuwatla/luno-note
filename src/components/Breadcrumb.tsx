@@ -302,31 +302,21 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
 
   const fileName = getNoteDisplayName(note, settings.showFileExtensions === true, t("editor.untitled"));
 
-  const isSplitPane = paneId !== "main";
-
   return (
     <div
       data-breadcrumb="true"
       className="@container flex items-center justify-between bg-background px-3.5 h-9 text-[12.5px] leading-tight text-muted-foreground select-none min-w-0 w-full gap-2 border-b border-border/40"
     >
       <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden py-0.5">
-        {isSplitPane ? (
-          <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none flex items-center gap-1.5">
-            <NoteIcon note={note} active={false} />
-            <span className="truncate">{fileName}</span>
-            <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
-          </span>
-        ) : (
-          <>
-            {/* Mobile / Small Screen: Show only file name */}
-            <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none @sm:hidden flex items-center gap-1.5">
-              <NoteIcon note={note} active={false} />
-              <span className="truncate">{fileName}</span>
-              <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
-            </span>
+        {/* Narrow pane: Show only file name */}
+        <span className="font-semibold text-foreground truncate min-w-0 px-0.5 leading-none @sm:hidden flex items-center gap-1.5">
+          <NoteIcon note={note} active={false} />
+          <span className="truncate">{fileName}</span>
+          <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
+        </span>
 
-            {/* Desktop / Large Screen: Show full breadcrumb path */}
-            <div className="hidden @sm:flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+        {/* Wide pane: Show full breadcrumb path */}
+        <div className="hidden @sm:flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
               <DropdownMenu>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -405,8 +395,6 @@ function BreadcrumbComponent({ note, rootFolderName, notes = [], onSelectNote, o
                 <NoteSharedIndicator note={note} sharedState={sharedState} rootFolderName={rootFolderName} tooltipSide="bottom" className="h-3 w-3" />
               </span>
             </div>
-          </>
-        )}
       </div>
 
       <div className="flex items-center gap-1.5 @sm:gap-2 shrink-0 text-xs pl-1">

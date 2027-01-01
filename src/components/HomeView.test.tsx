@@ -46,7 +46,7 @@ describe("HomeView Component", () => {
   ];
 
   it("renders welcome header and template cards", () => {
-    render(
+    const { container } = render(
       <AppSettingsProvider>
         <HomeView
           notes={mockNotes}
@@ -61,6 +61,8 @@ describe("HomeView Component", () => {
     expect(screen.queryByRole("button", { name: /New Canvas|สร้างแคนวาสใหม่/i })).toBeNull();
     expect(screen.getAllByText(/To-Do List|รายการสิ่งที่ต้องทำ/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Meeting Notes|บันทึกการประชุม/i).length).toBeGreaterThanOrEqual(1);
+    // Split-Peek miniature previews render for all 6 Home starter cards (5 templates + blank)
+    expect(container.querySelectorAll('[data-template-mini-preview="true"]').length).toBe(6);
   });
 
   it("renders recent notes and favorite notes separately", () => {

@@ -10,8 +10,23 @@ import {
 } from "@/lib/colorUtils";
 import { getContrastRatio, getRelativeLuminance } from "@/lib/colorContrast";
 import type { AppTheme, AppearanceStyle, AppearanceStyleTone } from "@/hooks/useAppSettings";
+import {
+  THEME_HARMONY_STYLE_ELEMENT_ID,
+  NEUTRAL_THEMES_WITHOUT_TONE,
+  supportsVisualThemeTone,
+  clearVisualThemeAccentHarmony,
+  registerVisualThemeToneHarmony,
+  applyHarmonyCssToDom,
+  buildVisualThemeHarmonyCacheKey,
+  saveCachedVisualThemeHarmony,
+} from "@/lib/visualThemeToneRules";
 
-export const THEME_HARMONY_STYLE_ELEMENT_ID = "luno-theme-accent-harmony";
+export {
+  THEME_HARMONY_STYLE_ELEMENT_ID,
+  NEUTRAL_THEMES_WITHOUT_TONE,
+  supportsVisualThemeTone,
+  clearVisualThemeAccentHarmony,
+};
 
 type PresetAccentTheme = Exclude<AppTheme, "custom">;
 
@@ -1005,56 +1020,13 @@ export function applyVisualThemeAccentHarmony(
   if (typeof document === "undefined") return;
 
   const css = buildVisualThemeHarmonyCss(appearanceStyle, theme, customAccentColor);
-  const head = document.head || document.documentElement;
-  let styleEl = document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID) as HTMLStyleElement | null;
-
   if (!css) {
-    if (styleEl) {
-      styleEl.textContent = "";
-      styleEl.remove();
-    }
-    document.documentElement.removeAttribute("data-theme-harmony");
+    applyHarmonyCssToDom("", "");
     return;
   }
 
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = THEME_HARMONY_STYLE_ELEMENT_ID;
-    styleEl.setAttribute("data-luno-theme-harmony", "true");
-    head.appendChild(styleEl);
-  } else if (head.lastElementChild !== styleEl) {
-    // Keep at the end of <head> so cascade order always supersedes src/index.css
-    head.appendChild(styleEl);
-  }
-
-  if (styleEl.textContent !== css) {
-    styleEl.textContent = css;
-  }
-  document.documentElement.setAttribute(
-    "data-theme-harmony",
-    theme === "custom" ? `custom:${customAccentColor || "#26A295"}` : theme
-  );
-}
-
-/**
- * Neutral / monochrome Visual Themes whose core identity is pure white, pure black OLED,
- * or distraction-free monochrome ink paper. These themes intentionally keep their surface
- * backgrounds unchanged and omit the per-card Theme Color Tone selector.
- */
-export const NEUTRAL_THEMES_WITHOUT_TONE = new Set<AppearanceStyle>([
-  "default",
-  "midnight",
-  "eink",
-]);
-
-export function supportsVisualThemeTone(appearanceStyle: AppearanceStyle): boolean {
-  return !NEUTRAL_THEMES_WITHOUT_TONE.has(appearanceStyle);
-}
-
-export interface ResolvedThemeToneTarget {
-  /** `null` keeps the Visual Theme's original CSS 100% untouched (zero harmony rules emitted). */
-  toneTheme: AppTheme | null;
-  customHex?: string;
+  const harmonyAttr = theme === "custom" ? `custom:${customAccentColor || "#26A295"}` : theme;
+  applyHarmonyCssToDom(css, harmonyAttr);
 }
 
 /**
@@ -1105,6 +1077,80 @@ export function resolveVisualThemeToneTarget(
   return { toneTheme: resolvedToneMode };
 }
 
+export interface ResolvedThemeToneTarget {
+  /** `null` keeps the Visual Theme's original CSS 100% untouched (zero harmony rules emitted). */
+  toneTheme: AppTheme | null;
+  customHex?: string;
+}
+
+const PREVIEW_STYLE_COLOR_PROP_MAP: Record<string, string> = {
+  background: "background",
+  backgroundColor: "background-color",
+  backgroundImage: "background-image",
+  color: "color",
+  border: "border",
+  borderColor: "border-color",
+  borderTop: "border-top",
+  borderRight: "border-right",
+  borderBottom: "border-bottom",
+  borderLeft: "border-left",
+  borderTopColor: "border-top-color",
+  borderRightColor: "border-right-color",
+  borderBottomColor: "border-bottom-color",
+  borderLeftColor: "border-left-color",
+  boxShadow: "box-shadow",
+  outline: "outline",
+  outlineColor: "outline-color",
+};
+
+/**
+ * Harmonizes a CSS color, gradient, border, or shadow value inside a Visual Theme
+ * mini mockup preview using the exact same per-theme profile as `buildVisualThemeToneHarmonyCss`.
+ *
+ * Returns `value` unmodified when `toneTarget.toneTheme === null` (theme default or neutral theme).
+ */
+export function harmonizeVisualThemePreviewValue(
+  appearanceStyle: AppearanceStyle,
+  prop: string,
+  value: string,
+  mode: "light" | "dark",
+  toneTarget: ResolvedThemeToneTarget
+): string {
+  if (!toneTarget.toneTheme || !value) return value;
+  const profile =
+    VISUAL_THEME_HARMONY_PROFILES[appearanceStyle] ?? VISUAL_THEME_HARMONY_PROFILES.default;
+  const targetAccent = resolveAccentHsl(toneTarget.toneTheme, toneTarget.customHex, mode);
+  return transformCssValueColors(prop, value, mode, profile, targetAccent);
+}
+
+/**
+ * Harmonizes every color-bearing CSS property on a Visual Theme mini preview inline style object
+ * while leaving non-color properties (`borderRadius`, `clipPath`, `backdropFilter`, `backgroundSize`, etc.) intact.
+ */
+export function harmonizeVisualThemePreviewStyle<T extends object>(
+  appearanceStyle: AppearanceStyle,
+  styleObj: T,
+  mode: "light" | "dark",
+  toneTarget: ResolvedThemeToneTarget
+): T {
+  if (!toneTarget.toneTheme) return styleObj;
+  const profile =
+    VISUAL_THEME_HARMONY_PROFILES[appearanceStyle] ?? VISUAL_THEME_HARMONY_PROFILES.default;
+  const targetAccent = resolveAccentHsl(toneTarget.toneTheme, toneTarget.customHex, mode);
+  let changed = false;
+  const next: Record<string, unknown> = { ...(styleObj as Record<string, unknown>) };
+  for (const [key, rawVal] of Object.entries(next)) {
+    const cssProp = PREVIEW_STYLE_COLOR_PROP_MAP[key];
+    if (!cssProp || typeof rawVal !== "string" || !rawVal) continue;
+    const transformed = transformCssValueColors(cssProp, rawVal, mode, profile, targetAccent);
+    if (transformed !== rawVal) {
+      next[key] = transformed;
+      changed = true;
+    }
+  }
+  return changed ? (next as T) : styleObj;
+}
+
 /**
  * Generates harmonized CSS for the Visual Theme's chosen sub-tone (`appearanceStyleTone`),
  * returning `""` when `"default"` or when the resolved tone matches the theme's native palette.
@@ -1147,15 +1193,26 @@ export function applyVisualThemeToneHarmony(
     clearVisualThemeAccentHarmony();
     return;
   }
-  applyVisualThemeAccentHarmony(appearanceStyle, resolved.toneTheme, resolved.customHex);
+  const css = buildVisualThemeHarmonyCss(appearanceStyle, resolved.toneTheme, resolved.customHex);
+  if (!css) {
+    clearVisualThemeAccentHarmony();
+    return;
+  }
+  const harmonyAttr =
+    resolved.toneTheme === "custom"
+      ? `custom:${resolved.customHex || "#26A295"}`
+      : resolved.toneTheme;
+  applyHarmonyCssToDom(css, harmonyAttr);
+  saveCachedVisualThemeHarmony({
+    key: buildVisualThemeHarmonyCacheKey(
+      appearanceStyle,
+      appearanceStyleTone,
+      accentTheme,
+      customAccentColor
+    ),
+    harmonyAttr,
+    css,
+  });
 }
 
-export function clearVisualThemeAccentHarmony(): void {
-  if (typeof document === "undefined") return;
-  const styleEl = document.getElementById(THEME_HARMONY_STYLE_ELEMENT_ID);
-  if (styleEl) {
-    styleEl.textContent = "";
-    styleEl.remove();
-  }
-  document.documentElement.removeAttribute("data-theme-harmony");
-}
+registerVisualThemeToneHarmony(applyVisualThemeToneHarmony);

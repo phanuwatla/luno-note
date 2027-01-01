@@ -55,15 +55,17 @@ export function useMarkdownCodeCopyTooltip(options?: {
     async (e: React.MouseEvent<HTMLElement>) => {
       const targetEl = e.target as HTMLElement | null;
 
-      if (options?.onOpenExternalLink) {
-        const anchor = targetEl?.closest("a");
-        if (anchor) {
-          const href = anchor.getAttribute("href");
-          if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
-            e.preventDefault();
-            options.onOpenExternalLink(href);
-            return;
-          }
+      const anchor = targetEl?.closest("a");
+      if (anchor) {
+        const href = anchor.getAttribute("href") || "";
+        if (href.startsWith("wikilink:") || href.startsWith("#fn-") || href.startsWith("#fnref-")) {
+          e.preventDefault();
+          return;
+        }
+        if (options?.onOpenExternalLink && (href.startsWith("http://") || href.startsWith("https://"))) {
+          e.preventDefault();
+          options.onOpenExternalLink(href);
+          return;
         }
       }
 

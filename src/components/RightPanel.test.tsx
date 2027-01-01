@@ -274,4 +274,48 @@ describe("RightPanel Component - File Type Specific Info Display", () => {
     fireEvent.click(screen.getByText(/Copy JSON Canvas|คัดลอก JSON Canvas/i));
     expect(mockCopyJson).toHaveBeenCalledTimes(1);
   });
+
+  it("lists only explicit backlinks in Backlinks tab and ignores unlinked text mentions or code blocks", () => {
+    const apiNote: Note = {
+      id: "note-api",
+      title: "API",
+      fileName: "API.md",
+      content: "# API",
+      createdAt: 1724119800000,
+      updatedAt: 1724120000000,
+      contentFormat: "markdown",
+    };
+    const linkedNote: Note = {
+      id: "note-linked",
+      title: "Backend Guide",
+      fileName: "Backend Guide.md",
+      content: "See [[API]] for endpoints.",
+      createdAt: 1724119800000,
+      updatedAt: 1724120000000,
+      contentFormat: "markdown",
+    };
+    const mentionOnlyNote: Note = {
+      id: "note-mention",
+      title: "Meeting Notes",
+      fileName: "Meeting Notes.md",
+      content: "We talked about API design and `[[API]]` syntax.",
+      createdAt: 1724119800000,
+      updatedAt: 1724120000000,
+      contentFormat: "markdown",
+    };
+
+    renderWithProviders(
+      <RightPanel
+        isOpen={true}
+        onClose={vi.fn()}
+        note={apiNote}
+        notes={[apiNote, linkedNote, mentionOnlyNote]}
+      />
+    );
+
+    fireEvent.click(screen.getByText(/Backlinks|ลิงก์ย้อนกลับ/i));
+
+    expect(screen.getByText("Backend Guide")).toBeInTheDocument();
+    expect(screen.queryByText("Meeting Notes")).toBeNull();
+  });
 });

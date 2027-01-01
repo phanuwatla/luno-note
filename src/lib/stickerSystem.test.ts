@@ -261,7 +261,7 @@ describe("Canvas Sticker Schema, Media Classification & Borderless Export", () =
     expect(regularCard?.width).toBe(MIN_NODE_WIDTH);
   });
 
-  it("classifies #sticker nodes as images and excludes CDN sticker URLs from workspace file links", () => {
+  it("classifies #sticker nodes as images and excludes decorative sticker nodes from workspace graph file links", () => {
     expect(
       resolveFilePreviewMeta(
         "https://api.iconify.design/streamline-stickies-color/sun.svg",
@@ -292,12 +292,22 @@ describe("Canvas Sticker Schema, Media Classification & Borderless Export", () =
           file: "attachments/sticker_abc.png",
           subpath: "#sticker",
         },
+        {
+          id: "img-real",
+          type: "file",
+          x: 400,
+          y: 0,
+          width: 240,
+          height: 180,
+          file: "attachments/diagram.png",
+          subpath: "#image",
+        },
       ],
       edges: [],
     });
 
     const linked = extractCanvasLinkedTargets(raw);
-    expect(linked.files).toEqual(["attachments/sticker_abc.png"]);
+    expect(linked.files).toEqual(["attachments/diagram.png"]);
   });
 
   it("exports Canvas sticker nodes borderlessly with meet aspect ratio and no card label", () => {

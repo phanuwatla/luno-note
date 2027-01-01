@@ -52,6 +52,7 @@ export function sanitizeHtml(rawHtml: string): string {
           "data-wikilink",
           "data-wikilink-embed",
           "data-type",
+          "data-latex",
           "data-checked",
           "data-color",
           "data-font-family",
@@ -87,6 +88,7 @@ export function sanitizeHtml(rawHtml: string): string {
           "data-tooltip-side",
           "aria-label",
           "aria-hidden",
+          "role",
           "title",
         ],
         ALLOWED_URI_REGEXP:

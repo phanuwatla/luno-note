@@ -11,8 +11,8 @@ import {
   type ColorScheme,
 } from "@/hooks/useAppSettings";
 import { ICON_PACK_OPTIONS } from "@/lib/iconPacks";
-import { NOTE_TEMPLATE_METADATA } from "@/lib/templates";
-import { supportsVisualThemeTone } from "@/lib/visualThemeHarmony";
+import { NOTE_TEMPLATE_METADATA } from "@/lib/templateMetadata";
+import { supportsVisualThemeTone } from "@/lib/visualThemeToneRules";
 import { SYSTEM_TAB_IDS } from "@/lib/systemTabs";
 import type { Note } from "@/hooks/useNotes";
 import { formatDate, formatTime } from "@/lib/dateTimeFormatter";
@@ -568,7 +568,7 @@ export function formatLunoAiLiveContextForPrompt(
   if (mode === "essential") {
     const lines = [
       "<luno_live_state>",
-      `User: "${userNameLabel}" (${user.language}) | UI: ${appearance.resolvedColorScheme}/${appearance.appearanceStyle}, tone=${appearance.appearanceStyleTone}, accent=${themeLabel}`,
+      `User: "${userNameLabel}" | UI: uiLang=${user.language}, ${appearance.resolvedColorScheme}/${appearance.appearanceStyle}, tone=${appearance.appearanceStyleTone}, accent=${themeLabel}`,
       `Workspace: "${workspace.name || "(none)"}" (${workspace.stats.totalNotes} files, notes=${workspace.stats.textNotesCount}, locked=${workspace.stats.lockedNotesCount})`,
     ];
     if (workspace.activeNote) {
@@ -589,7 +589,7 @@ export function formatLunoAiLiveContextForPrompt(
   if (mode === "compact") {
     const lines = [
       "<luno_live_state>",
-      `User: displayName="${userNameLabel}", language=${user.language}`,
+      `User: displayName="${userNameLabel}", appUiLanguage=${user.language}`,
       `Appearance: colorScheme=${appearance.colorScheme} (active=${appearance.resolvedColorScheme}), style=${appearance.appearanceStyle}, themeColorTone=${appearance.appearanceStyleTone}${appearance.supportsAppearanceStyleTone ? "" : " (n/a for current style)"}, accentTheme=${themeLabel}, uiFont=${appearance.fontFamily}, editorFont=${appearance.editorFontFamily} (${appearance.editorFontSize}px), scale=${appearance.interfaceScale}%, iconPack=${appearance.iconPack}, layout=${appearance.appLayout}, animations=${appearance.enableAnimations}`,
       `Editor/Files: autoSave=${filesAndWorkflow.autoSave}, spellCheck=${editor.spellCheck}, slashCmd=${editor.enableSlashCommand}, readingPreview=${editor.readingModeLivePreview}, toolbar=${editor.showToolbar}, txtView=(lines:${editor.plainTextLineNumbers},mono:${editor.plainTextMonospace}), defaultExt=.${filesAndWorkflow.defaultExtension}`,
       `AI/Sync: provider=${aiAndSync.aiProvider}, imageFallbackPollinations=${aiAndSync.autoFallbackImageToPollinations}, storage=${aiAndSync.storageMode}, gdriveConnected=${aiAndSync.isGoogleDriveConnected}`,

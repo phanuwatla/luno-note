@@ -397,16 +397,20 @@ public static class LunoWin32Input {
   }
 
   private const uint INPUT_KEYBOARD = 1;
+  private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
   private const uint KEYEVENTF_KEYUP = 0x0002;
   private const ushort VK_SHIFT = 0x10;
   private const ushort VK_CONTROL = 0x11;
   private const ushort VK_MENU = 0x12;
+  private const ushort VK_LWIN = 0x5B;
+  private const ushort VK_RWIN = 0x5C;
   private const ushort VK_LSHIFT = 0xA0;
   private const ushort VK_RSHIFT = 0xA1;
   private const ushort VK_LCONTROL = 0xA2;
   private const ushort VK_RCONTROL = 0xA3;
   private const ushort VK_LMENU = 0xA4;
   private const ushort VK_RMENU = 0xA5;
+  private const ushort VK_MENU_MASK = 0xE8;
   private const ushort VK_L = 0x4C;
   private const ushort VK_C = 0x43;
   private const ushort VK_V = 0x56;
@@ -415,22 +419,65 @@ public static class LunoWin32Input {
     return (GetAsyncKeyState(vk) & 0x8000) != 0;
   }
 
+  private static bool IsExtendedKey(ushort vk) {
+    switch (vk) {
+      case VK_RCONTROL:
+      case VK_RMENU:
+      case VK_LWIN:
+      case VK_RWIN:
+      case 0x21:
+      case 0x22:
+      case 0x23:
+      case 0x24:
+      case 0x25:
+      case 0x26:
+      case 0x27:
+      case 0x28:
+      case 0x2D:
+      case 0x2E:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private static INPUT MakeKey(ushort vk, bool keyUp) {
     INPUT inp = new INPUT();
     inp.type = INPUT_KEYBOARD;
     inp.u.ki.wVk = vk;
-    inp.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
-    inp.u.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : 0;
+    inp.u.ki.wScan = vk == VK_MENU_MASK ? (ushort)0 : (ushort)MapVirtualKey(vk, 0);
+    uint flags = keyUp ? KEYEVENTF_KEYUP : 0;
+    if (IsExtendedKey(vk)) {
+      flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    inp.u.ki.dwFlags = flags;
     inp.u.ki.time = 0;
     inp.u.ki.dwExtraInfo = IntPtr.Zero;
     return inp;
   }
 
+  private static void SendSingleKey(ushort vk, bool keyUp) {
+    INPUT[] single = new INPUT[] { MakeKey(vk, keyUp) };
+    SendInput(1, single, Marshal.SizeOf(typeof(INPUT)));
+  }
+
+  private static void SuppressMenuActivationIfNeeded() {
+    if (IsKeyDown(VK_LMENU) || IsKeyDown(VK_RMENU) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN)) {
+      INPUT[] mask = new INPUT[] {
+        MakeKey(VK_MENU_MASK, false),
+        MakeKey(VK_MENU_MASK, true)
+      };
+      SendInput((uint)mask.Length, mask, Marshal.SizeOf(typeof(INPUT)));
+    }
+  }
+
   private static void WaitForModifiersRelease(int maxWaitMs, ushort triggerVk) {
+    SuppressMenuActivationIfNeeded();
     int[] keys = new int[] {
       VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
       VK_LCONTROL, VK_RCONTROL, VK_CONTROL,
       VK_LMENU, VK_RMENU, VK_MENU,
+      VK_LWIN, VK_RWIN,
       triggerVk != 0 ? (int)triggerVk : (int)VK_L
     };
     int elapsed = 0;
@@ -446,52 +493,87 @@ public static class LunoWin32Input {
       Thread.Sleep(10);
       elapsed += 10;
     }
+    Thread.Sleep(25);
   }
 
   private static void ReleaseConflictingModifiers(ushort triggerVk) {
-    ushort[] toRelease = new ushort[] {
-      VK_LSHIFT, VK_RSHIFT, VK_SHIFT,
-      VK_LMENU, VK_RMENU, VK_MENU,
-      triggerVk != 0 ? triggerVk : VK_L,
-      VK_LCONTROL, VK_RCONTROL, VK_CONTROL
-    };
     List<INPUT> list = new List<INPUT>();
-    for (int i = 0; i < toRelease.Length; i++) {
-      if (IsKeyDown(toRelease[i])) {
-        list.Add(MakeKey(toRelease[i], true));
-      }
+
+    bool lShift = IsKeyDown(VK_LSHIFT);
+    bool rShift = IsKeyDown(VK_RSHIFT);
+    if (lShift) list.Add(MakeKey(VK_LSHIFT, true));
+    if (rShift) list.Add(MakeKey(VK_RSHIFT, true));
+    if (!lShift && !rShift && IsKeyDown(VK_SHIFT)) list.Add(MakeKey(VK_SHIFT, true));
+
+    bool lAlt = IsKeyDown(VK_LMENU);
+    bool rAlt = IsKeyDown(VK_RMENU);
+    if (lAlt) list.Add(MakeKey(VK_LMENU, true));
+    if (rAlt) list.Add(MakeKey(VK_RMENU, true));
+    if (!lAlt && !rAlt && IsKeyDown(VK_MENU)) list.Add(MakeKey(VK_MENU, true));
+
+    if (IsKeyDown(VK_LWIN)) list.Add(MakeKey(VK_LWIN, true));
+    if (IsKeyDown(VK_RWIN)) list.Add(MakeKey(VK_RWIN, true));
+
+    ushort effectiveTrigger = triggerVk != 0 ? triggerVk : VK_L;
+    if (effectiveTrigger != VK_LSHIFT && effectiveTrigger != VK_RSHIFT && effectiveTrigger != VK_SHIFT &&
+        effectiveTrigger != VK_LMENU && effectiveTrigger != VK_RMENU && effectiveTrigger != VK_MENU &&
+        effectiveTrigger != VK_LCONTROL && effectiveTrigger != VK_RCONTROL && effectiveTrigger != VK_CONTROL &&
+        effectiveTrigger != VK_LWIN && effectiveTrigger != VK_RWIN &&
+        IsKeyDown(effectiveTrigger)) {
+      list.Add(MakeKey(effectiveTrigger, true));
     }
+
+    bool lCtrl = IsKeyDown(VK_LCONTROL);
+    bool rCtrl = IsKeyDown(VK_RCONTROL);
+    if (lCtrl) list.Add(MakeKey(VK_LCONTROL, true));
+    if (rCtrl) list.Add(MakeKey(VK_RCONTROL, true));
+    if (!lCtrl && !rCtrl && IsKeyDown(VK_CONTROL)) list.Add(MakeKey(VK_CONTROL, true));
+
     if (list.Count > 0) {
       SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
-      Thread.Sleep(15);
+      Thread.Sleep(25);
     }
   }
 
   private static void SendCtrlKey(ushort vk, ushort triggerVk) {
     ReleaseConflictingModifiers(triggerVk);
-    INPUT[] inputs = new INPUT[] {
-      MakeKey(VK_LCONTROL, false),
-      MakeKey(vk, false),
-      MakeKey(vk, true),
-      MakeKey(VK_LCONTROL, true)
-    };
-    SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+    SendSingleKey(VK_LCONTROL, false);
+    Thread.Sleep(12);
+    SendSingleKey(vk, false);
+    Thread.Sleep(18);
+    SendSingleKey(vk, true);
+    Thread.Sleep(12);
+    SendSingleKey(VK_LCONTROL, true);
   }
 
-  public static string CopySelection(int releaseWaitMs, int clipboardWaitMs, ushort triggerVk) {
-    WaitForModifiersRelease(releaseWaitMs, triggerVk);
-    uint seqBefore = GetClipboardSequenceNumber();
-    SendCtrlKey(VK_C, triggerVk);
+  private static bool WaitForClipboardSequenceChange(uint seqBefore, int waitMs) {
     int elapsed = 0;
-    while (elapsed < clipboardWaitMs) {
+    while (elapsed < waitMs) {
       if (GetClipboardSequenceNumber() != seqBefore) {
-        Thread.Sleep(15);
-        return "COPIED";
+        Thread.Sleep(25);
+        return true;
       }
       Thread.Sleep(10);
       elapsed += 10;
     }
-    return "UNCHANGED";
+    return false;
+  }
+
+  public static string CopySelection(int releaseWaitMs, int clipboardWaitMs, ushort triggerVk) {
+    WaitForModifiersRelease(releaseWaitMs, triggerVk);
+    int firstWaitMs = clipboardWaitMs > 220 ? 220 : clipboardWaitMs;
+    int secondWaitMs = clipboardWaitMs > firstWaitMs ? (clipboardWaitMs - firstWaitMs) : 240;
+
+    uint seqBefore = GetClipboardSequenceNumber();
+    SendCtrlKey(VK_C, triggerVk);
+    if (WaitForClipboardSequenceChange(seqBefore, firstWaitMs)) {
+      return "COPIED";
+    }
+
+    Thread.Sleep(25);
+    seqBefore = GetClipboardSequenceNumber();
+    SendCtrlKey(VK_C, triggerVk);
+    return WaitForClipboardSequenceChange(seqBefore, secondWaitMs) ? "COPIED" : "UNCHANGED";
   }
 
   public static string PasteClipboard(ushort triggerVk) {
@@ -592,7 +674,7 @@ while ($true) {
         $vkArg = $parsedVk
       }
     }
-    $res = [LunoWin32Input]::CopySelection(400, 300, $vkArg)
+    $res = [LunoWin32Input]::CopySelection(650, 500, $vkArg)
     [Console]::Out.WriteLine($res)
     [Console]::Out.Flush()
   }
@@ -820,9 +902,9 @@ function createWin32InputWorker(spawnImpl = spawn) {
       });
     },
     copySelection: (triggerVk = 0x4c) =>
-      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `COPY ${triggerVk}` : "COPY", 2000),
+      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `COPY ${triggerVk}` : "COPY", 3500),
     pasteClipboard: (triggerVk = 0x4c) =>
-      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `PASTE ${triggerVk}` : "PASTE", 1500),
+      sendCommand(typeof triggerVk === "number" && triggerVk > 0 ? `PASTE ${triggerVk}` : "PASTE", 2500),
     switchKeyboardLayout: (targetLang, hwndStr = "") => {
       if (targetLang !== "th" && targetLang !== "en") return Promise.resolve("UNSUPPORTED");
       const cmd = hwndStr ? `SWITCH_LANG ${targetLang} ${hwndStr}` : `SWITCH_LANG ${targetLang}`;
@@ -1134,7 +1216,7 @@ function createSystemFixLanguageManager({
   lunoPid = process.pid,
   inputDriver = null,
   helperController = null,
-  restoreDelayMs = 240,
+  restoreDelayMs = 450,
 } = {}) {
   let enabled = false;
   let shortcut = GLOBAL_FIX_LANGUAGE_SHORTCUT;
@@ -1474,7 +1556,18 @@ function createSystemFixLanguageManager({
         return { status: "empty-selection" };
       }
 
-      const selectedText = typeof clipboard.readText === "function" ? clipboard.readText() : "";
+      let selectedText = typeof clipboard.readText === "function" ? clipboard.readText() : "";
+      if ((!selectedText || !selectedText.trim()) && typeof clipboard.readText === "function") {
+        // Retry briefly when target apps use two-phase EmptyClipboard -> SetClipboardData writes
+        for (let attempt = 0; attempt < 8; attempt++) {
+          await delay(25);
+          const retryText = clipboard.readText();
+          if (retryText && retryText.trim()) {
+            selectedText = retryText;
+            break;
+          }
+        }
+      }
       if (!selectedText || !selectedText.trim()) {
         restoreClipboard(snapshot);
         showSelectTextNotification();
@@ -1488,13 +1581,13 @@ function createSystemFixLanguageManager({
       }
 
       clipboard.writeText(convertedText);
-      await delay(20);
+      await delay(30);
       await driver.pasteClipboard();
 
       if (switchKeyboardOnFix) {
         const targetLang = detectSwappedTargetLanguage(selectedText, convertedText);
         if (targetLang) {
-          await delay(25);
+          await delay(45);
           const switched = await switchKeyboardLayout(targetLang, null);
           if (switched) {
             emitWindowKeyboardLanguage(targetLang, null, { force: true });
@@ -1768,6 +1861,7 @@ function createSystemFixLanguageManager({
       if (!matchesBeforeInputShortcut(input, parsedShortcut)) return;
 
       event.preventDefault();
+      if (input.isAutoRepeat) return;
       const hostWin =
         BrowserWindow && typeof BrowserWindow.getFocusedWindow === "function"
           ? BrowserWindow.getFocusedWindow()

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import React from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent } from "@testing-library/react";
+import { act, render, fireEvent } from "@testing-library/react";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import tailwindConfig from "../../tailwind.config";
@@ -15,7 +16,17 @@ import TrashView from "@/components/TrashView";
 import SettingsTabView from "@/components/SettingsTabView";
 import HelpTabView from "@/components/HelpTabView";
 import WhatsNewView from "@/components/WhatsNewView";
+import Breadcrumb from "@/components/Breadcrumb";
+import Editor from "@/components/Editor";
 import { CanvasMinimap } from "@/components/canvas/CanvasMinimap";
+import type { Note } from "@/hooks/useNotes";
+
+vi.mock("@/components/PdfEditorView", () => ({
+  PdfEditorView: React.forwardRef(() => <div data-testid="mock-pdf-editor" />),
+  clearPdfEditorDraft: vi.fn(),
+  pdfDraftBookmarksMap: new Map(),
+  pdfSessionCleanBase64Map: new Map(),
+}));
 
 describe("Split-pane container-query responsiveness", () => {
   it("compiles @container utility and @xs/@sm/@md/@lg container queries in strictly ascending width order", async () => {
@@ -68,13 +79,13 @@ describe("Split-pane container-query responsiveness", () => {
     const root = container.querySelector('[data-templates-view="true"]');
     expect(root?.className).toContain("@container");
 
-    const grids = Array.from(container.querySelectorAll("div.grid"));
+    const grids = Array.from(container.querySelectorAll('[data-templates-grid="true"]'));
     expect(grids.length).toBeGreaterThanOrEqual(4);
     for (const grid of grids) {
       expect(grid.className).toContain("@xs:grid-cols-2");
       expect(grid.className).toContain("@sm:grid-cols-3");
       expect(grid.className).toContain("@md:grid-cols-4");
-      expect(grid.className).toContain("@lg:grid-cols-6");
+      expect(grid.className).toContain("@lg:grid-cols-5");
       expect(grid.className).not.toMatch(/(?<![@A-Za-z0-9_-])(?:sm|md|lg):grid-cols-/);
     }
 
@@ -258,5 +269,298 @@ describe("Split-pane container-query responsiveness", () => {
     const editorSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/Editor.tsx"), "utf8");
     const editorPaneLine = editorSrc.split(/\r?\n/).find((l) => l.includes("data-editor-pane={paneId}")) || "";
     expect(editorPaneLine).not.toContain("@container");
+  });
+
+  it("attaches ResizeObserver after Editor transitions from null note to an active note and matches right split pane toolbar overflow identically", () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    const observedMap = new Map<Element, ResizeObserverCallback>();
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        observedMap.set(target, this.cb);
+      }
+      unobserve(target: Element) {
+        observedMap.delete(target);
+      }
+      disconnect() {
+        for (const [el, cb] of Array.from(observedMap.entries())) {
+          if (cb === this.cb) observedMap.delete(el);
+        }
+      }
+    } as unknown as typeof ResizeObserver;
+
+    const triggerResize = (el: Element, width: number) => {
+      Object.defineProperty(el, "clientWidth", { value: width, configurable: true });
+      const cb = observedMap.get(el);
+      expect(cb, "Expected ResizeObserver to be observing toolbar container").toBeDefined();
+      act(() => {
+        cb?.([{ target: el, contentRect: { width } as DOMRectReadOnly } as ResizeObserverEntry], {} as ResizeObserver);
+      });
+    };
+
+    try {
+      const leftNote: Note = {
+        id: "left-md-note",
+        title: "Left Split Note",
+        fileName: "left-split.md",
+        folderPath: "Docs",
+        content: "# Left Split Note\n\nBody text",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        contentFormat: "markdown",
+      };
+      const rightNote: Note = {
+        id: "right-md-note",
+        title: "Right Split Note",
+        fileName: "right-split.md",
+        folderPath: "Docs",
+        content: "# Right Split Note\n\nBody text",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        contentFormat: "markdown",
+      };
+
+      // 1. Mount main (left) pane initially with note={null} (matching app startup on Home/System tab)
+      const leftPane = render(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <div id="breadcrumb-save-status-main" />
+            <div id="breadcrumb-editor-actions-main" />
+            <Editor
+              note={null}
+              notes={[leftNote, rightNote]}
+              paneId="main"
+              isVisible={false}
+              onUpdate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenSidebar={vi.fn()}
+              onOpenSettings={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      // 2. Open a note in the left pane (same Editor instance updates from null -> note)
+      leftPane.rerender(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <div id="breadcrumb-save-status-main" />
+            <div id="breadcrumb-editor-actions-main" />
+            <Editor
+              note={leftNote}
+              notes={[leftNote, rightNote]}
+              paneId="main"
+              isVisible={true}
+              onUpdate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenSidebar={vi.fn()}
+              onOpenSettings={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      // 3. Mount right split pane fresh with note already present
+      const rightPane = render(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <div id="breadcrumb-save-status-right" />
+            <div id="breadcrumb-editor-actions-right" />
+            <Editor
+              note={rightNote}
+              notes={[leftNote, rightNote]}
+              paneId="right"
+              isVisible={true}
+              onUpdate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenSidebar={vi.fn()}
+              onOpenSettings={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      const leftArea = leftPane.container.querySelector('[data-editor-toolbar-area="true"]') as HTMLElement;
+      const rightArea = rightPane.container.querySelector('[data-editor-toolbar-area="true"]') as HTMLElement;
+      expect(leftArea).not.toBeNull();
+      expect(rightArea).not.toBeNull();
+
+      // Both panes receive the exact same split-pane width (560px)
+      triggerResize(leftArea, 560);
+      triggerResize(rightArea, 560);
+
+      const leftToolbar = leftPane.container.querySelector('[data-editor-toolbar="true"]') as HTMLElement;
+      const rightToolbar = rightPane.container.querySelector('[data-editor-toolbar="true"]') as HTMLElement;
+      expect(leftToolbar).not.toBeNull();
+      expect(rightToolbar).not.toBeNull();
+
+      // Buttons must never be squished by flex-shrink
+      expect(leftToolbar.className).toContain("[&>button]:shrink-0");
+      expect(rightToolbar.className).toContain("[&>button]:shrink-0");
+
+      // Both panes must collapse into the overflow "..." menu with identical visible button count
+      const leftButtons = leftToolbar.querySelectorAll("button");
+      const rightButtons = rightToolbar.querySelectorAll("button");
+      expect(leftButtons.length).toBe(rightButtons.length);
+      expect(leftButtons.length).toBeLessThan(20);
+      expect(leftToolbar.textContent).toContain("More");
+      expect(rightToolbar.textContent).toContain("More");
+
+      // Both panes must render identical @container-responsive save status markup (no paneId !== "main" hardcoding)
+      const leftStatus = document.getElementById("breadcrumb-save-status-main");
+      const rightStatus = document.getElementById("breadcrumb-save-status-right");
+      expect(leftStatus?.innerHTML).toContain("@sm:inline");
+      expect(rightStatus?.innerHTML).toContain("@sm:inline");
+      expect(leftStatus?.innerHTML).toContain("@md:inline");
+      expect(rightStatus?.innerHTML).toContain("@md:inline");
+
+      // 4. Close all notes in left pane (note -> null) and reopen: observer must re-attach cleanly
+      leftPane.rerender(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <div id="breadcrumb-save-status-main" />
+            <div id="breadcrumb-editor-actions-main" />
+            <Editor
+              note={null}
+              notes={[leftNote, rightNote]}
+              paneId="main"
+              isVisible={false}
+              onUpdate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenSidebar={vi.fn()}
+              onOpenSettings={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+      leftPane.rerender(
+        <AppSettingsProvider>
+          <TooltipProvider>
+            <div id="breadcrumb-save-status-main" />
+            <div id="breadcrumb-editor-actions-main" />
+            <Editor
+              note={leftNote}
+              notes={[leftNote, rightNote]}
+              paneId="main"
+              isVisible={true}
+              onUpdate={vi.fn()}
+              onDelete={vi.fn()}
+              onOpenSidebar={vi.fn()}
+              onOpenSettings={vi.fn()}
+            />
+          </TooltipProvider>
+        </AppSettingsProvider>
+      );
+
+      const reattachedLeftArea = leftPane.container.querySelector('[data-editor-toolbar-area="true"]') as HTMLElement;
+      expect(reattachedLeftArea).not.toBeNull();
+      triggerResize(reattachedLeftArea, 440);
+      const narrowerButtons = leftPane.container.querySelectorAll('[data-editor-toolbar="true"] button');
+      expect(narrowerButtons.length).toBeLessThan(rightButtons.length);
+
+      leftPane.unmount();
+      rightPane.unmount();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
+  });
+
+  it("renders symmetric @container-responsive Breadcrumb layout for both main and right split panes", () => {
+    const sampleNote: Note = {
+      id: "bc-note-1",
+      title: "Split Guide",
+      fileName: "split-guide.md",
+      folderPath: "Projects/Luno",
+      content: "# Split Guide",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      contentFormat: "markdown",
+    };
+
+    const mainBreadcrumb = render(
+      <AppSettingsProvider>
+        <TooltipProvider>
+          <Breadcrumb
+            note={sampleNote}
+            rootFolderName="Workspace"
+            notes={[sampleNote]}
+            paneId="main"
+          />
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+
+    const rightBreadcrumb = render(
+      <AppSettingsProvider>
+        <TooltipProvider>
+          <Breadcrumb
+            note={sampleNote}
+            rootFolderName="Workspace"
+            notes={[sampleNote]}
+            paneId="right"
+          />
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+
+    for (const rendered of [mainBreadcrumb, rightBreadcrumb]) {
+      const root = rendered.container.querySelector('[data-breadcrumb="true"]');
+      expect(root?.className).toContain("@container");
+      // Both panes must expose both the compact (@sm:hidden) and full path (hidden @sm:flex) responsive layers
+      expect(rendered.container.innerHTML).toContain("@sm:hidden");
+      expect(rendered.container.innerHTML).toContain("hidden @sm:flex");
+      expect(rendered.container.textContent).toContain("Workspace");
+      expect(rendered.container.textContent).toContain("Projects");
+    }
+
+    mainBreadcrumb.unmount();
+    rightBreadcrumb.unmount();
+  });
+
+  it("keeps SettingsTabView dropdown triggers identically sized and non-shrinking on narrow containers", () => {
+    const { container, unmount } = render(
+      <AppSettingsProvider>
+        <TooltipProvider>
+          <SettingsTabView initialCategory="appearance" />
+        </TooltipProvider>
+      </AppSettingsProvider>
+    );
+
+    const settingIds = [
+      "appearance-interface-font",
+      "appearance-editor-font",
+      "appearance-editor-font-size",
+      "appearance-interface-scale",
+      "appearance-editor-width",
+      "appearance-line-height",
+      "appearance-sidebar-density",
+      "appearance-app-layout",
+    ];
+
+    const triggerClasses = settingIds.map((id) => {
+      const row = container.querySelector(`[data-setting-id="${id}"]`);
+      expect(row, `Missing setting row ${id}`).not.toBeNull();
+      const labelCol = row?.firstElementChild;
+      expect(labelCol?.className).toContain("min-w-0");
+      expect(labelCol?.className).toContain("flex-1");
+      const trigger = row?.querySelector('button[role="combobox"]');
+      expect(trigger, `Missing SelectTrigger in ${id}`).not.toBeNull();
+      expect(trigger?.className).toContain("shrink-0");
+      expect(trigger?.className).toContain("w-36");
+      expect(trigger?.className).toContain("@xs:w-44");
+      expect(trigger?.className).toContain("@sm:w-52");
+      return trigger?.className;
+    });
+
+    expect(new Set(triggerClasses).size).toBe(1);
+
+    const settingsSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/SettingsTabView.tsx"), "utf8");
+    expect(settingsSrc).not.toMatch(/<SelectTrigger[^>]*\bw-52\b/);
+
+    unmount();
   });
 });

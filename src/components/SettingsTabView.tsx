@@ -102,6 +102,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { APP_THEMES, APPEARANCE_STYLE_OPTIONS, DEFAULT_HIDDEN_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ORDER, TOOLBAR_PRESETS, FONT_OPTIONS, applyCustomAccentCssVars, applyCustomTextColorCssVars, useAppSettings, useCustomFonts, useEditorBackground, type AppSettings, type AppTheme, type AppearanceStyle, type AppearanceStyleTone } from "@/hooks/useAppSettings";
 import {
   TRICOLOR_THEME_PRESETS,
+  harmonizeVisualThemePreviewStyle,
+  harmonizeVisualThemePreviewValue,
   isTriColorTheme,
   resolveTriColorSet,
   resolveVisualThemeToneTarget,
@@ -253,6 +255,8 @@ import type { Note } from "@/hooks/useNotes";
 
 const VISUAL_THEMES_PER_PAGE = 8;
 const ICON_PACKS_PER_PAGE = 3;
+const SETTINGS_SELECT_TRIGGER_CLASS =
+  "w-36 @xs:w-44 @sm:w-52 shrink-0 h-9 text-[13px] font-medium";
 
 interface SettingsPaginationBarProps {
   testId: string;
@@ -1907,12 +1911,12 @@ export default function SettingsTabView({
                       data-setting-id="general-on-startup"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-on-startup")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.onStartup")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.onStartupDesc")}</p>
                       </div>
                       <Select value={settings.onStartup || "home"} onValueChange={(v) => updateSetting("onStartup", v)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1962,12 +1966,12 @@ export default function SettingsTabView({
                       data-setting-id="general-app-language"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-app-language")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.appLanguage")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.appLanguageDesc")}</p>
                       </div>
                       <Select value={settings.language || "en"} onValueChange={(v) => updateSetting("language", v as "en" | "th")}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1986,12 +1990,12 @@ export default function SettingsTabView({
                       data-setting-id="general-date-format"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("general-date-format")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.dateFormat")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.dateFormatDesc")}</p>
                       </div>
                       <Select value={settings.dateFormat || "YYYY-MM-DD"} onValueChange={(v) => updateSetting("dateFormat", v)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2006,12 +2010,12 @@ export default function SettingsTabView({
                       data-setting-id="general-time-format"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-time-format")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.timeFormat")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.timeFormatDesc")}</p>
                       </div>
                       <Select value={settings.timeFormat || "24h"} onValueChange={(v) => updateSetting("timeFormat", v)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2029,12 +2033,12 @@ export default function SettingsTabView({
                       data-setting-id="general-start-week-on"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("general-start-week-on")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.startWeekOn")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.startWeekOnDesc")}</p>
                       </div>
                       <Select value={settings.startWeekOn || "monday"} onValueChange={(v) => updateSetting("startWeekOn", v)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -2176,8 +2180,7 @@ export default function SettingsTabView({
                               typeof window !== "undefined" &&
                               Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
                           const isDark = style.recommendedColorScheme === "dark" || (style.id === "default" && settings.colorScheme === "dark");
-                          const bgPreview = isDark ? style.darkBg : style.lightBg;
-                          const sbPreview = isDark ? style.darkSidebar : style.lightSidebar;
+                          const previewMode: "light" | "dark" = isDark ? "dark" : "light";
                           const resolvedCardTone = isSelected
                             ? resolveVisualThemeToneTarget(
                                 style.id,
@@ -2186,6 +2189,23 @@ export default function SettingsTabView({
                                 settings.customAccentColor
                               )
                             : { toneTheme: null };
+                          const hVal = (prop: string, value: string): string =>
+                            harmonizeVisualThemePreviewValue(
+                              style.id,
+                              prop,
+                              value,
+                              previewMode,
+                              resolvedCardTone
+                            );
+                          const hStyle = (styles: React.CSSProperties): React.CSSProperties =>
+                            harmonizeVisualThemePreviewStyle(
+                              style.id,
+                              styles,
+                              previewMode,
+                              resolvedCardTone
+                            );
+                          const bgPreview = hVal("background", isDark ? style.darkBg : style.lightBg);
+                          const sbPreview = hVal("background", isDark ? style.darkSidebar : style.lightSidebar);
                           const accentColor =
                             isSelected && resolvedCardTone.toneTheme
                               ? resolvedCardTone.toneTheme === "custom"
@@ -2198,9 +2218,9 @@ export default function SettingsTabView({
                                   style.id,
                                   resolvedCardTone.toneTheme,
                                   resolvedCardTone.customHex,
-                                  isDark ? "dark" : "light"
+                                  previewMode
                                 )
-                              : TRICOLOR_THEME_PRESETS[style.id][style.recommendedTheme][isDark ? "dark" : "light"]
+                              : TRICOLOR_THEME_PRESETS[style.id][style.recommendedTheme][previewMode]
                             : null;
                           const themeLabel = t(style.nameKey as any);
                           const hasToneControl = supportsVisualThemeTone(style.id);
@@ -2285,6 +2305,7 @@ export default function SettingsTabView({
                               >
                               {/* Mini UI Mockup Preview - Uniform crisp border with signature inner roundness */}
                               <div
+                                data-theme-preview="true"
                                 className="w-full h-14 overflow-hidden flex mb-2 relative rounded-lg border border-border/40"
                                 style={{
                                   background: bgPreview,
@@ -2302,12 +2323,22 @@ export default function SettingsTabView({
                                 {/* Mini Sidebar */}
                                 <div
                                   className="w-1/3 h-full border-r border-border/20 p-1.5 flex flex-col gap-1"
-                                  style={{
-                                    background: sbPreview,
-                                    ...(style.id === "glass" ? { backdropFilter: "blur(12px)", backgroundColor: isDark ? "rgba(15,23,42,0.6)" : "rgba(255,255,255,0.6)" } : {}),
-                                    ...(style.id === "honeyglass" ? { backdropFilter: "blur(12px)", backgroundColor: isDark ? "rgba(34,22,10,0.62)" : "rgba(255,250,235,0.68)" } : {}),
-                                    ...(style.id === "cyberpunk" ? { borderRight: `1px solid ${accentColor}` } : {}),
-                                  }}
+                                  style={
+                                    style.id === "glass"
+                                      ? hStyle({
+                                          backdropFilter: "blur(12px)",
+                                          backgroundColor: isDark ? "rgba(15,23,42,0.6)" : "rgba(255,255,255,0.6)",
+                                        })
+                                      : style.id === "honeyglass"
+                                      ? hStyle({
+                                          backdropFilter: "blur(12px)",
+                                          backgroundColor: isDark ? "rgba(34,22,10,0.62)" : "rgba(255,250,235,0.68)",
+                                        })
+                                      : {
+                                          background: sbPreview,
+                                          ...(style.id === "cyberpunk" ? { borderRight: `1px solid ${accentColor}` } : {}),
+                                        }
+                                  }
                                 >
                                   <div className={`h-1.5 w-full ${innerRadiusClass} ${isDark ? "bg-white/35" : "bg-black/25"}`} />
                                   <div className={`h-1 w-3/4 ${innerRadiusClass} ${isDark ? "bg-white/20" : "bg-black/15"}`} />
@@ -2318,13 +2349,13 @@ export default function SettingsTabView({
                                   {style.id === "glass" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark
                                           ? "linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(148,163,184,0.06) 100%)"
                                           : "linear-gradient(135deg, rgba(255,255,255,0.80) 0%, rgba(255,255,255,0.34) 100%)",
                                         border: isDark ? "1px solid rgba(255,255,255,0.32)" : "1px solid rgba(255,255,255,0.90)",
                                         boxShadow: "inset 0 1.5px 1px rgba(255,255,255,0.70)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/35" : "bg-black/20"}`} />
@@ -2335,7 +2366,7 @@ export default function SettingsTabView({
                                       style={{
                                         border: `1px solid ${accentColor}`,
                                         boxShadow: `inset 0 0 3px ${accentColor}`,
-                                        background: "rgba(11, 5, 20, 0.8)",
+                                        background: hVal("background", "rgba(11, 5, 20, 0.8)"),
                                       }}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor, boxShadow: `0 0 3px ${accentColor}` }} />
@@ -2344,7 +2375,7 @@ export default function SettingsTabView({
                                   ) : style.id === "catppuccin" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1 border border-white/10"
-                                      style={{ background: isDark ? "#181825" : "#e6e9ef" }}
+                                      style={hStyle({ background: isDark ? "#181825" : "#e6e9ef" })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
@@ -2352,12 +2383,12 @@ export default function SettingsTabView({
                                   ) : style.id === "neumorphism" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#242831" : "#e5e9ef",
                                         boxShadow: isDark
                                           ? "2px 2px 5px rgba(0,0,0,0.5), -2px -2px 5px rgba(255,255,255,0.05)"
                                           : "2px 2px 5px rgba(163,170,181,0.5), -2px -2px 5px rgba(255,255,255,0.9)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
@@ -2372,16 +2403,22 @@ export default function SettingsTabView({
                                     </div>
                                   ) : style.id === "paper" ? (
                                     <div
-                                      className="p-1 rounded-sm flex flex-col gap-1 border border-amber-900/15"
-                                      style={{ background: isDark ? "#161311" : "#f4ede0" }}
+                                      className="p-1 rounded-sm flex flex-col gap-1 border"
+                                      style={hStyle({
+                                        background: isDark ? "#161311" : "#f4ede0",
+                                        borderColor: "rgba(120, 53, 15, 0.15)",
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-black/20"}`} />
                                     </div>
                                   ) : style.id === "nord" ? (
                                     <div
-                                      className="p-1 rounded-sm flex flex-col gap-1 border border-slate-700/40"
-                                      style={{ background: isDark ? "#1e222a" : "#e5e9f0" }}
+                                      className="p-1 rounded-sm flex flex-col gap-1 border"
+                                      style={hStyle({
+                                        background: isDark ? "#1e222a" : "#e5e9f0",
+                                        borderColor: "rgba(51, 65, 85, 0.4)",
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-black/20"}`} />
@@ -2389,10 +2426,10 @@ export default function SettingsTabView({
                                   ) : style.id === "matcha" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1 border"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#1b241d" : "#fcfdf9",
                                         borderColor: isDark ? "#2a382d" : "#d6e0cf",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
@@ -2400,24 +2437,40 @@ export default function SettingsTabView({
                                   ) : style.id === "blueprint" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1 border"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#10233d" : "#ffffff",
                                         borderColor: isDark ? "#1f4168" : "#c5d5eb",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-sky-200/30" : "bg-sky-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(186, 230, 253, 0.3)" : "rgba(12, 74, 110, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "sakura" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1 border"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#281c25" : "#ffffff",
                                         borderColor: isDark ? "#432e3e" : "#f1d2dc",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-pink-200/30" : "bg-rose-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(251, 207, 232, 0.3)" : "rgba(136, 19, 55, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "eink" ? (
                                     <div
@@ -2433,68 +2486,112 @@ export default function SettingsTabView({
                                   ) : style.id === "solarized" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1 border"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#073642" : "#fdf9ee",
                                         borderColor: isDark ? "#154e5d" : "#d8d0ba",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-teal-100/30" : "bg-slate-700/25"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(204, 251, 241, 0.3)" : "rgba(51, 65, 85, 0.25)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "terminal" ? (
                                     <div
                                       className="p-1 rounded-none flex flex-col gap-1 border"
                                       style={{
-                                        background: isDark ? "#08140c" : "#f4f3ed",
+                                        background: hVal("background", isDark ? "#08140c" : "#f4f3ed"),
                                         borderColor: accentColor,
                                         boxShadow: isDark ? `0 0 3px ${accentColor}` : "none",
                                       }}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-lime-300/30" : "bg-black/25"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-none ${isDark ? "" : "bg-black/25"}`}
+                                        style={
+                                          isDark
+                                            ? { backgroundColor: hVal("background-color", "rgba(190, 242, 100, 0.3)") }
+                                            : undefined
+                                        }
+                                      />
                                     </div>
                                   ) : style.id === "brutalism" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
                                       style={{
-                                        background: isDark ? "#1f1f1d" : "#ffffff",
-                                        border: isDark ? "1.5px solid #fef3c7" : "1.5px solid #111111",
+                                        ...hStyle({
+                                          background: isDark ? "#1f1f1d" : "#ffffff",
+                                          border: isDark ? "1.5px solid #fef3c7" : "1.5px solid #111111",
+                                        }),
                                         boxShadow: isDark ? `2px 2px 0px ${accentColor}` : "2px 2px 0px #111111",
                                       }}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-amber-100/40" : "bg-black/35"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-none ${isDark ? "" : "bg-black/35"}`}
+                                        style={
+                                          isDark
+                                            ? { backgroundColor: hVal("background-color", "rgba(254, 243, 199, 0.4)") }
+                                            : undefined
+                                        }
+                                      />
                                     </div>
                                   ) : style.id === "clay" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#272c43" : "#f4f6ff",
                                         boxShadow: isDark
                                           ? "3px 4px 8px rgba(0,0,0,0.45), inset 0 2px 3px rgba(255,255,255,0.12)"
                                           : "3px 4px 8px rgba(99,102,241,0.18), inset 0 2px 3px rgba(255,255,255,0.95)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-indigo-200/30" : "bg-indigo-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(199, 210, 254, 0.3)" : "rgba(30, 27, 75, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "journal" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#22211d" : "#fdfcf8",
                                         border: isDark ? "1.5px dashed #57534e" : "1.5px dashed #a8a29e",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-stone-300/30" : "bg-stone-800/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(214, 211, 209, 0.3)" : "rgba(41, 37, 36, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "editorial" ? (
                                     <div
-                                      className="p-1 rounded-none flex flex-col gap-1 border"
+                                      className="p-1 rounded-none flex flex-col gap-1"
                                       style={{
-                                        background: isDark ? "#1c1c1a" : "#fbfaf6",
-                                        borderColor: isDark ? "#32322f" : "#d2cec2",
+                                        ...hStyle({
+                                          background: isDark ? "#1c1c1a" : "#fbfaf6",
+                                          borderTop: isDark ? "1px solid #32322f" : "1px solid #d2cec2",
+                                          borderRight: isDark ? "1px solid #32322f" : "1px solid #d2cec2",
+                                          borderBottom: isDark ? "1px solid #32322f" : "1px solid #d2cec2",
+                                        }),
                                         borderLeft: `2.5px solid ${accentColor}`,
                                       }}
                                     >
@@ -2504,14 +2601,14 @@ export default function SettingsTabView({
                                   ) : style.id === "holo" ? (
                                     <div
                                       className="p-1 rounded-md flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         border: "1.5px solid transparent",
                                         backgroundImage: isDark
                                           ? "linear-gradient(#14171f, #14171f), linear-gradient(125deg, #22d3ee, #a855f7, #f472b6)"
                                           : "linear-gradient(#ffffff, #ffffff), linear-gradient(125deg, #06b6d4, #8b5cf6, #ec4899)",
                                         backgroundOrigin: "border-box",
                                         backgroundClip: "padding-box, border-box",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/30" : "bg-black/20"}`} />
@@ -2519,359 +2616,550 @@ export default function SettingsTabView({
                                   ) : style.id === "pixel" ? (
                                     <div
                                       className="p-1 rounded-none flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#221e3e" : "#f4f4f5",
                                         border: isDark ? "1.5px solid #0b0918" : "1.5px solid #27272a",
                                         boxShadow: isDark
                                           ? "inset 1.5px 1.5px 0px #4f4884, inset -1.5px -1.5px 0px #120f24"
                                           : "inset 1.5px 1.5px 0px #ffffff, inset -1.5px -1.5px 0px #a1a1aa",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-indigo-200/35" : "bg-black/30"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-none ${isDark ? "" : "bg-black/30"}`}
+                                        style={
+                                          isDark
+                                            ? { backgroundColor: hVal("background-color", "rgba(199, 210, 254, 0.35)") }
+                                            : undefined
+                                        }
+                                      />
                                     </div>
-                                  ) : style.id === "mecha" ? (
+                                  ) : style.id === "mecha" ? (() => {
+                                    const mechaFill = hVal("background", isDark ? "#171d2c" : "#ffffff");
+                                    const mechaBorder = hVal("border", isDark ? "1px solid #2b354b" : "1px solid #cbd5e1");
+                                    const mechaTri = activeTriPreview ?? (isDark ? ["#3b82f6", "#ef4444", "#facc15"] : ["#2563eb", "#dc2626", "#eab308"]);
+                                    return (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
                                       style={{
-                                        border: isDark ? "1px solid #2b354b" : "1px solid #cbd5e1",
+                                        borderRight: mechaBorder,
+                                        borderBottom: mechaBorder,
+                                        borderLeft: mechaBorder,
                                         borderTop: "2.5px solid transparent",
-                                        backgroundImage: activeTriPreview
-                                          ? `linear-gradient(${isDark ? "#171d2c, #171d2c" : "#ffffff, #ffffff"}), linear-gradient(90deg, ${activeTriPreview[0]} 0%, ${activeTriPreview[0]} 45%, ${activeTriPreview[1]} 45%, ${activeTriPreview[1]} 75%, ${activeTriPreview[2]} 75%, ${activeTriPreview[2]} 100%)`
-                                          : isDark
-                                          ? "linear-gradient(#171d2c, #171d2c), linear-gradient(90deg, #3b82f6 0%, #3b82f6 45%, #ef4444 45%, #ef4444 75%, #facc15 75%, #facc15 100%)"
-                                          : "linear-gradient(#ffffff, #ffffff), linear-gradient(90deg, #2563eb 0%, #2563eb 45%, #dc2626 45%, #dc2626 75%, #eab308 75%, #eab308 100%)",
+                                        backgroundImage: `linear-gradient(${mechaFill}, ${mechaFill}), linear-gradient(90deg, ${mechaTri[0]} 0%, ${mechaTri[0]} 45%, ${mechaTri[1]} 45%, ${mechaTri[1]} 75%, ${mechaTri[2]} 75%, ${mechaTri[2]} 100%)`,
                                         backgroundOrigin: "border-box",
                                         backgroundClip: "padding-box, border-box",
                                       }}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: activeTriPreview?.[0] || "#2563eb" }} />
-                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: activeTriPreview?.[1] || "#dc2626" }} />
-                                        <div className="h-1.5 w-1.5 rounded-sm" style={{ backgroundColor: activeTriPreview?.[2] || "#eab308" }} />
+                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: mechaTri[0] }} />
+                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: mechaTri[1] }} />
+                                        <div className="h-1.5 w-1.5 rounded-sm" style={{ backgroundColor: mechaTri[2] }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : "bg-slate-800/20"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-sm ${isDark ? "bg-white/30" : ""}`}
+                                        style={
+                                          isDark
+                                            ? undefined
+                                            : { backgroundColor: hVal("background-color", "rgba(30, 41, 59, 0.2)") }
+                                        }
+                                      />
                                     </div>
-                                  ) : style.id === "sunset" ? (
+                                    );
+                                  })() : style.id === "sunset" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         border: "1.5px solid transparent",
                                         backgroundImage: isDark
                                           ? "linear-gradient(#211424, #211424), linear-gradient(125deg, #fb923c, #f43f5e, #a855f7)"
                                           : "linear-gradient(#ffffff, #ffffff), linear-gradient(125deg, #f59e0b, #f97316, #ec4899)",
                                         backgroundOrigin: "border-box",
                                         backgroundClip: "padding-box, border-box",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#f97316" }} />
-                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#ec4899" }} />
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: hVal("background-color", "#f97316") }} />
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: hVal("background-color", "#ec4899") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/35" : "bg-rose-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(253, 230, 138, 0.35)" : "rgba(136, 19, 55, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "watercolor" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "rgba(27, 24, 40, 0.90)" : "rgba(255, 255, 255, 0.90)",
                                         border: isDark ? "1px solid rgba(167, 139, 250, 0.28)" : "1px solid rgba(139, 92, 246, 0.20)",
                                         boxShadow: isDark
                                           ? "0 2px 8px rgba(0, 0, 0, 0.30)"
                                           : "0 2px 8px rgba(56, 189, 248, 0.12)",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#38bdf8" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#34d399" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#fb923c" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#a78bfa" }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#38bdf8") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#34d399") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#fb923c") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#a78bfa") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-white/25" : "bg-slate-700/[0.18]"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-full ${isDark ? "bg-white/25" : ""}`}
+                                        style={
+                                          isDark
+                                            ? undefined
+                                            : { backgroundColor: hVal("background-color", "rgba(51, 65, 85, 0.18)") }
+                                        }
+                                      />
                                     </div>
                                   ) : style.id === "aurora" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#0b1920" : "#ffffff",
                                         border: isDark ? "1px solid rgba(45, 212, 191, 0.35)" : "1px solid rgba(16, 185, 129, 0.35)",
                                         boxShadow: "0 2px 6px rgba(16, 185, 129, 0.16)",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#10b981" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#06b6d4" }} />
-                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: "#8b5cf6" }} />
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: hVal("background-color", "#10b981") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#06b6d4") }} />
+                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: hVal("background-color", "#8b5cf6") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-200/30" : "bg-emerald-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(167, 243, 208, 0.3)" : "rgba(6, 78, 59, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "artdeco" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#161411" : "#fbf8f1",
                                         border: isDark ? "1px solid rgba(212, 168, 83, 0.72)" : "1px solid rgba(180, 125, 25, 0.65)",
                                         boxShadow: isDark
                                           ? "inset 0 0 0 1.5px #161411, inset 0 0 0 2.5px rgba(212, 168, 83, 0.35)"
                                           : "inset 0 0 0 1.5px #fbf8f1, inset 0 0 0 2.5px rgba(180, 125, 25, 0.30)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-200/30" : "bg-amber-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(253, 230, 138, 0.3)" : "rgba(120, 53, 15, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "chalkboard" ? (
                                     <div
                                       className="p-1 rounded-md flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#1c2c24" : "#f7f9f7",
                                         border: isDark ? "1.5px dashed rgba(226, 232, 224, 0.35)" : "1.5px dashed rgba(52, 92, 72, 0.42)",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#e2e8e0" }} />
-                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: "#fde047" }} />
-                                        <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#f9a8d4" }} />
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: hVal("background-color", "#e2e8e0") }} />
+                                        <div className="h-1.5 w-2 rounded-full" style={{ backgroundColor: hVal("background-color", "#fde047") }} />
+                                        <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#f9a8d4") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-100/25" : "bg-emerald-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(209, 250, 229, 0.25)" : "rgba(2, 44, 34, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "terracotta" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#251a15" : "#fbf7f2",
                                         border: isDark ? "1px solid #4a3228" : "1px solid #dfc6b0",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: "#d97757" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#657a55" }} />
+                                        <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: hVal("background-color", "#d97757") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#657a55") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-orange-200/25" : "bg-orange-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(254, 215, 170, 0.25)" : "rgba(67, 20, 7, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
-                                  ) : style.id === "tape" ? (
+                                  ) : style.id === "tape" ? (() => {
+                                    const tapeFill = hVal("background", isDark ? "#1e2026" : "#f4efe6");
+                                    const tapeBorder = hVal("border", isDark ? "1px solid #323642" : "1px solid #a8a092");
+                                    const tapeTri = activeTriPreview ?? (isDark ? ["#fb923c", "#2dd4bf", "#facc15"] : ["#f97316", "#14b8a6", "#eab308"]);
+                                    return (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
                                       style={{
-                                        border: isDark ? "1px solid #323642" : "1px solid #a8a092",
+                                        borderRight: tapeBorder,
+                                        borderBottom: tapeBorder,
+                                        borderLeft: tapeBorder,
                                         borderTop: "2.5px solid transparent",
-                                        backgroundImage: activeTriPreview
-                                          ? `linear-gradient(${isDark ? "#1e2026, #1e2026" : "#f4efe6, #f4efe6"}), linear-gradient(90deg, ${activeTriPreview[0]} 0%, ${activeTriPreview[0]} 40%, ${activeTriPreview[1]} 40%, ${activeTriPreview[1]} 74%, ${activeTriPreview[2]} 74%, ${activeTriPreview[2]} 100%)`
-                                          : isDark
-                                          ? "linear-gradient(#1e2026, #1e2026), linear-gradient(90deg, #fb923c 0%, #fb923c 40%, #2dd4bf 40%, #2dd4bf 74%, #facc15 74%, #facc15 100%)"
-                                          : "linear-gradient(#f4efe6, #f4efe6), linear-gradient(90deg, #f97316 0%, #f97316 40%, #14b8a6 40%, #14b8a6 74%, #eab308 74%, #eab308 100%)",
+                                        backgroundImage: `linear-gradient(${tapeFill}, ${tapeFill}), linear-gradient(90deg, ${tapeTri[0]} 0%, ${tapeTri[0]} 40%, ${tapeTri[1]} 40%, ${tapeTri[1]} 74%, ${tapeTri[2]} 74%, ${tapeTri[2]} 100%)`,
                                         backgroundOrigin: "border-box",
                                         backgroundClip: "padding-box, border-box",
                                       }}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-stone-200/30" : "bg-stone-800/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(231, 229, 228, 0.3)" : "rgba(41, 37, 36, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
-                                  ) : style.id === "stained" ? (
+                                    );
+                                  })() : style.id === "stained" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#181523" : "#ffffff",
                                         border: isDark ? "2px solid #2e2940" : "2px solid #474159",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#2563eb" }} />
-                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#e11d48" }} />
-                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#059669" }} />
-                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: "#d97706" }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: hVal("background-color", "#2563eb") }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: hVal("background-color", "#e11d48") }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: hVal("background-color", "#059669") }} />
+                                        <div className="h-1.5 w-2 rounded-sm" style={{ backgroundColor: hVal("background-color", "#d97706") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-white/25" : "bg-slate-800/20"}`} />
+                                      <div
+                                        className={`h-1 w-full rounded-sm ${isDark ? "bg-white/25" : ""}`}
+                                        style={
+                                          isDark
+                                            ? undefined
+                                            : { backgroundColor: hVal("background-color", "rgba(30, 41, 59, 0.2)") }
+                                        }
+                                      />
                                     </div>
                                   ) : style.id === "velvet" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#201418" : "#fffdfb",
                                         border: isDark ? "1px solid rgba(225, 29, 72, 0.28)" : "1px solid #e2cfc4",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-100/25" : "bg-rose-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(254, 243, 199, 0.25)" : "rgba(76, 5, 25, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "lavalamp" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "rgba(24, 18, 42, 0.85)" : "rgba(255, 255, 255, 0.85)",
                                         border: isDark ? "1px solid rgba(236, 72, 153, 0.30)" : "1px solid rgba(168, 85, 247, 0.28)",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#f97316" }} />
-                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: "#ec4899" }} />
-                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: "#3b82f6" }} />
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: hVal("background-color", "#f97316") }} />
+                                        <div className="h-1.5 w-3 rounded-full" style={{ backgroundColor: hVal("background-color", "#ec4899") }} />
+                                        <div className="h-1.5 w-2.5 rounded-full" style={{ backgroundColor: hVal("background-color", "#3b82f6") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-purple-200/30" : "bg-purple-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(233, 213, 255, 0.3)" : "rgba(59, 7, 100, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "monoprint" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#1b202e" : "#fcfaf4",
                                         border: isDark ? "1.5px solid #60a5fa" : "1.5px solid #1d4ed8",
                                         boxShadow: isDark ? "2px 2px 0px rgba(251, 146, 60, 0.78)" : "2px 2px 0px rgba(234, 88, 12, 0.72)",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: "#1d4ed8" }} />
-                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: "#ea580c" }} />
+                                        <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: hVal("background-color", "#1d4ed8") }} />
+                                        <div className="h-1.5 w-2.5 rounded-sm" style={{ backgroundColor: hVal("background-color", "#ea580c") }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-blue-200/30" : "bg-blue-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(191, 219, 254, 0.3)" : "rgba(23, 37, 84, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "manga" ? (
                                     <div
                                       className="p-1 rounded-none flex flex-col gap-1"
-                                      style={{
-                                        background: isDark ? "#14161e" : "#ffffff",
+                                      style={hStyle({
+                                        backgroundColor: isDark ? "#14161e" : "#ffffff",
                                         backgroundImage: "linear-gradient(135deg, transparent 78%, rgba(244, 63, 94, 0.14) 78%)",
                                         border: isDark ? "1.5px solid #e2e8f0" : "1.5px solid #111827",
                                         boxShadow: isDark ? "2px 2px 0px #e11d48" : "2px 2px 0px #111827",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-slate-200/35" : "bg-slate-900/25"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-none"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(226, 232, 240, 0.35)" : "rgba(15, 23, 42, 0.25)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "tactical" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#0f1722" : "#f8fafc",
                                         clipPath: "polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px)",
                                         backgroundImage:
                                           "linear-gradient(135deg, rgba(245, 158, 11, 0.72) 4px, transparent 4.5px), linear-gradient(-45deg, rgba(245, 158, 11, 0.72) 4px, transparent 4.5px)",
                                         boxShadow: "inset 0 0 0 1px rgba(245, 158, 11, 0.45)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-none" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-none ${isDark ? "bg-sky-300/30" : "bg-slate-800/25"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-none"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(125, 211, 252, 0.3)" : "rgba(30, 41, 59, 0.25)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "washi" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#1c221a" : "#fcfaf4",
-                                        border: isDark ? "1px solid #2e382b" : "1px solid #d5ccb8",
+                                        borderTop: isDark ? "1px solid #2e382b" : "1px solid #d5ccb8",
+                                        borderRight: isDark ? "1px solid #2e382b" : "1px solid #d5ccb8",
+                                        borderBottom: isDark ? "1px solid #2e382b" : "1px solid #d5ccb8",
                                         borderLeft: isDark ? "2.5px solid #6b8760" : "2.5px solid #7c9070",
                                         borderRadius: "8px 2px 8px 2px",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-100/25" : "bg-stone-800/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(254, 243, 199, 0.25)" : "rgba(41, 37, 36, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "engraved" ? (
                                     <div
                                       className="p-1 rounded-md flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark ? "#11161f" : "#eaeff6",
                                         border: isDark ? "1px solid rgba(148,163,184,0.16)" : "1px solid rgba(148,163,184,0.36)",
                                         boxShadow: isDark
                                           ? "inset 1.5px 2px 4px rgba(3,7,18,0.65), inset -1px -1px 0px rgba(148,163,184,0.16)"
                                           : "inset 1.5px 1.5px 4px rgba(100,116,139,0.18), inset -1.5px -1.5px 3px rgba(255,255,255,0.95)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-slate-100/35" : "bg-slate-900/25"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(241, 245, 249, 0.35)" : "rgba(15, 23, 42, 0.25)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "ruled" ? (
                                     <div
                                       className="p-1 rounded-sm flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#171d2b" : "#ffffff",
                                         backgroundImage:
                                           "repeating-linear-gradient(180deg, transparent, transparent 5px, rgba(59, 130, 246, 0.16) 5px, rgba(59, 130, 246, 0.16) 6px)",
-                                        border: isDark ? "1px solid #2b364d" : "1px solid #cbd8ee",
+                                        borderTop: isDark ? "1px solid #2b364d" : "1px solid #cbd8ee",
+                                        borderRight: isDark ? "1px solid #2b364d" : "1px solid #cbd8ee",
+                                        borderBottom: isDark ? "1px solid #2b364d" : "1px solid #cbd8ee",
                                         borderLeft: "2px solid rgba(244, 63, 94, 0.72)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-blue-200/25" : "bg-blue-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(191, 219, 254, 0.25)" : "rgba(23, 37, 84, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "vellum" ? (
                                     <div
                                       className="p-1 rounded-md flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "rgba(26, 21, 19, 0.76)" : "rgba(255, 252, 246, 0.76)",
                                         backdropFilter: "blur(4px)",
                                         border: isDark ? "1px solid rgba(217, 138, 92, 0.36)" : "1px solid rgba(180, 105, 65, 0.38)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-amber-200/25" : "bg-amber-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(253, 230, 138, 0.25)" : "rgba(69, 26, 3, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "kinetic" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#0c1522" : "#ffffff",
                                         backgroundImage:
                                           "linear-gradient(115deg, transparent 28%, rgba(45, 212, 191, 0.22) 50%, transparent 72%)",
                                         border: isDark ? "1px solid rgba(45, 212, 191, 0.38)" : "1px solid rgba(6, 182, 212, 0.38)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-cyan-200/30" : "bg-cyan-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(165, 243, 252, 0.3)" : "rgba(8, 51, 68, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "honeybee" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1 relative"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#291e12" : "#ffffff",
                                         borderRadius: "10px",
                                         border: isDark ? "1.5px solid #d97706" : "1.5px solid #fcd34d",
                                         boxShadow: isDark ? "0 3px 0 #78350f" : "0 3px 0 #fde68a",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#f59e0b" }} />
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: hVal("background-color", "#f59e0b") }} />
                                         <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/30" : "bg-amber-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(253, 230, 138, 0.3)" : "rgba(69, 26, 3, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "milkshake" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#2a1820" : "#ffffff",
                                         borderRadius: "10px",
-                                        border: isDark ? "1.5px solid rgba(244, 114, 182, 0.5)" : "1.5px solid #fbcfe8",
+                                        borderLeft: isDark ? "1.5px solid rgba(244, 114, 182, 0.5)" : "1.5px solid #fbcfe8",
+                                        borderRight: isDark ? "1.5px solid rgba(244, 114, 182, 0.5)" : "1.5px solid #fbcfe8",
                                         borderTop: "2.5px solid #f472b6",
                                         borderBottom: "2.5px solid #5eead4",
-                                      }}
+                                      })}
                                     >
                                       <div className="flex items-center gap-1">
-                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#f472b6" }} />
-                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: "#5eead4" }} />
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: hVal("background-color", "#f472b6") }} />
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: hVal("background-color", "#5eead4") }} />
                                         <div className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: accentColor }} />
                                       </div>
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-pink-200/30" : "bg-rose-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(251, 207, 232, 0.3)" : "rgba(76, 5, 25, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "citrus" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark
                                           ? "linear-gradient(#192112, #192112) padding-box, linear-gradient(135deg, #a3e635, #a855f7) border-box"
                                           : "linear-gradient(#ffffff, #ffffff) padding-box, linear-gradient(135deg, #84cc16, #7c3aed) border-box",
                                         border: "1.5px solid transparent",
                                         borderRadius: "3px 10px 3px 10px",
-                                      }}
+                                      })}
                                     >
-                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: "#84cc16" }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-lime-200/30" : "bg-violet-950/20"}`} />
+                                      <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: hVal("background-color", "#84cc16") }} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(217, 249, 157, 0.3)" : "rgba(46, 16, 101, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "filetabs" ? (
                                     <div
                                       className="p-1 pt-1.5 rounded flex flex-col gap-1 relative overflow-hidden"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#1d232e" : "#fdfbf7",
                                         border: isDark ? "1px solid #334155" : "1px solid #cbd5e1",
                                         boxShadow: isDark ? "2px 2px 0 #0b0e14" : "2px 2px 0 #d6d3cb",
-                                      }}
+                                      })}
                                     >
                                       <div
                                         className="absolute top-0 inset-x-0 h-1"
@@ -2882,63 +3170,99 @@ export default function SettingsTabView({
                                         }}
                                       />
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-slate-200/25" : "bg-slate-900/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(226, 232, 240, 0.25)" : "rgba(15, 23, 42, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "reef" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#0c233d" : "#ffffff",
-                                        border: isDark ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid rgba(14, 165, 233, 0.35)",
+                                        borderTop: isDark ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid rgba(14, 165, 233, 0.35)",
+                                        borderRight: isDark ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid rgba(14, 165, 233, 0.35)",
+                                        borderBottom: isDark ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid rgba(14, 165, 233, 0.35)",
                                         borderLeft: "2.5px solid #fb7185",
-                                      }}
+                                      })}
                                     >
-                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: "#fb7185" }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-sky-200/30" : "bg-cyan-950/20"}`} />
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: hVal("background-color", "#fb7185") }} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(186, 230, 253, 0.3)" : "rgba(8, 51, 68, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "arcade" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#191036" : "#ffffff",
                                         border: isDark ? "1.5px solid #38bdf8" : "1.5px solid #a855f7",
                                         boxShadow: isDark ? "inset 0 0 0 1px rgba(232, 121, 249, 0.5)" : "inset 0 0 0 1px rgba(56, 189, 248, 0.4)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-sm" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-sm ${isDark ? "bg-fuchsia-200/30" : "bg-purple-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-sm"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(245, 208, 254, 0.3)" : "rgba(59, 7, 100, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "twotone" ? (
                                     <div
                                       className="p-1 rounded-lg flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#1d1930" : "#ffffff",
                                         borderTop: "2px solid #8b5cf6",
                                         borderLeft: "2px solid #8b5cf6",
                                         borderRight: "2px solid #34d399",
                                         borderBottom: "2px solid #34d399",
-                                      }}
+                                      })}
                                     >
-                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: "#8b5cf6" }} />
-                                      <div className="h-1 w-full rounded-full" style={{ backgroundColor: "#34d399", opacity: 0.65 }} />
+                                      <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: hVal("background-color", "#8b5cf6") }} />
+                                      <div className="h-1 w-full rounded-full" style={{ backgroundColor: hVal("background-color", "#34d399"), opacity: 0.65 }} />
                                     </div>
                                   ) : style.id === "jungle" ? (
                                     <div
                                       className="p-1 flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         backgroundColor: isDark ? "#0c281e" : "#ffffff",
-                                        border: isDark ? "1px solid #34d399" : "1px solid #10b981",
+                                        borderRight: isDark ? "1px solid #34d399" : "1px solid #10b981",
+                                        borderBottom: isDark ? "1px solid #34d399" : "1px solid #10b981",
+                                        borderLeft: isDark ? "1px solid #34d399" : "1px solid #10b981",
                                         borderTop: "2.5px solid #fb7185",
                                         borderRadius: "10px 3px 10px 3px",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-emerald-200/30" : "bg-emerald-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(167, 243, 208, 0.3)" : "rgba(2, 44, 34, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : style.id === "honeyglass" ? (
                                     <div
                                       className="p-1 rounded-xl flex flex-col gap-1"
-                                      style={{
+                                      style={hStyle({
                                         background: isDark
                                           ? "linear-gradient(135deg, rgba(253,224,138,0.16) 0%, rgba(217,119,6,0.06) 100%)"
                                           : "linear-gradient(135deg, rgba(255,255,255,0.82) 0%, rgba(254,243,199,0.42) 100%)",
@@ -2946,10 +3270,18 @@ export default function SettingsTabView({
                                         boxShadow: isDark
                                           ? "inset 0 1.5px 1px rgba(254,240,138,0.45)"
                                           : "inset 0 1.5px 1px rgba(255,255,255,0.95)",
-                                      }}
+                                      })}
                                     >
                                       <div className="h-1.5 w-2/3 rounded-full" style={{ backgroundColor: accentColor }} />
-                                      <div className={`h-1 w-full rounded-full ${isDark ? "bg-amber-200/35" : "bg-amber-950/20"}`} />
+                                      <div
+                                        className="h-1 w-full rounded-full"
+                                        style={{
+                                          backgroundColor: hVal(
+                                            "background-color",
+                                            isDark ? "rgba(253, 230, 138, 0.35)" : "rgba(69, 26, 3, 0.2)"
+                                          ),
+                                        }}
+                                      />
                                     </div>
                                   ) : (
                                     <div
@@ -3307,14 +3639,14 @@ export default function SettingsTabView({
 
                     <div
                       data-setting-id="appearance-tag-color-style"
-                      className={`pt-2 border-t border-border/30 flex items-center justify-between ${getSettingHighlightClass("appearance-tag-color-style")}`}
+                      className={`pt-2 border-t border-border/30 flex items-center justify-between gap-4 ${getSettingHighlightClass("appearance-tag-color-style")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.tagColorStyle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.tagStyleDesc")}</p>
                       </div>
                       <Select value={settings.tagColorStyle} onValueChange={(v) => updateSetting("tagColorStyle", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -3519,7 +3851,7 @@ export default function SettingsTabView({
 
                         {/* Fit */}
                         <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <label className="text-xs font-semibold text-foreground">
                               {t("settings.editorBgFit")}
                             </label>
@@ -3533,7 +3865,7 @@ export default function SettingsTabView({
                               updateSetting("editorBackgroundFit", v as "cover" | "contain" | "tile")
                             }
                           >
-                            <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                            <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -3546,7 +3878,7 @@ export default function SettingsTabView({
 
                         {/* Position */}
                         <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/30">
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <label className="text-xs font-semibold text-foreground">
                               {t("settings.editorBgPosition")}
                             </label>
@@ -3560,7 +3892,7 @@ export default function SettingsTabView({
                               updateSetting("editorBackgroundPosition", v as "center" | "top" | "bottom")
                             }
                           >
-                            <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                            <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -3739,12 +4071,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-interface-font"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("appearance-interface-font")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.interfaceFontFamily")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfaceFontFamilyDesc")}</p>
                       </div>
                       <Select value={settings.fontFamily} onValueChange={(v) => updateSetting("fontFamily", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-64">
@@ -3777,12 +4109,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-editor-font"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-font")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorFontFamily")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.editorFontFamilyDesc")}</p>
                       </div>
                       <Select value={settings.editorFontFamily || settings.fontFamily} onValueChange={(v) => updateSetting("editorFontFamily", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-64">
@@ -3814,12 +4146,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-editor-font-size"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-font-size")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorFontSize")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.fontSizeDesc")} ({settings.editorFontSize}px)</p>
                       </div>
                       <Select value={String(settings.editorFontSize)} onValueChange={(v) => updateSetting("editorFontSize", Number(v))}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-60">
@@ -3915,12 +4247,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-interface-scale"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-interface-scale")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.interfaceScale")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfaceScaleDesc")}</p>
                       </div>
                       <Select value={String(settings.interfaceScale || 100)} onValueChange={(v) => updateSetting("interfaceScale", Number(v))}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -3938,12 +4270,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-editor-width"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-editor-width")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.editorWidth")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.editorWidthDesc")}</p>
                       </div>
                       <Select value={settings.editorWidth} onValueChange={(v) => updateSetting("editorWidth", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -3958,12 +4290,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-line-height"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-line-height")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.lineHeight")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.lineHeightDesc")}</p>
                       </div>
                       <Select value={settings.lineHeight} onValueChange={(v) => updateSetting("lineHeight", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -3978,12 +4310,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-sidebar-density"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-sidebar-density")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.sidebarDensity")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.sidebarDensityDesc")}</p>
                       </div>
                       <Select value={settings.sidebarDensity} onValueChange={(v) => updateSetting("sidebarDensity", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4013,12 +4345,12 @@ export default function SettingsTabView({
                       data-setting-id="appearance-app-layout"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("appearance-app-layout")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.appLayout")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.appLayoutDesc")}</p>
                       </div>
                       <Select value={settings.appLayout || "default"} onValueChange={(v) => updateSetting("appLayout", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4538,12 +4870,12 @@ export default function SettingsTabView({
                       data-setting-id="files-default-extension"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("files-default-extension")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.defaultExtension")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.defaultExtensionDesc")}</p>
                       </div>
                       <Select value={settings.defaultExtension} onValueChange={(v) => updateSetting("defaultExtension", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4559,12 +4891,12 @@ export default function SettingsTabView({
                       data-setting-id="files-new-file-pattern"
                       className={`flex items-center justify-between gap-4 pt-2 border-t border-border/30 ${getSettingHighlightClass("files-new-file-pattern")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.newFilePattern")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.newFilePatternDesc")}</p>
                       </div>
                       <Select value={settings.newFilePattern} onValueChange={(v) => updateSetting("newFilePattern", v as any)}>
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4639,7 +4971,7 @@ export default function SettingsTabView({
                       data-setting-id="files-trash-retention"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("files-trash-retention")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("trash.trashRetention")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("trash.trashRetentionDesc")}</p>
                       </div>
@@ -4647,7 +4979,7 @@ export default function SettingsTabView({
                         value={String(settings.trashRetentionDays ?? 30)}
                         onValueChange={(v) => updateSetting("trashRetentionDays", Number(v))}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4741,7 +5073,7 @@ export default function SettingsTabView({
                       data-setting-id="templates-md"
                       className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-md")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateMdTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateMdDesc")}</p>
                       </div>
@@ -4752,7 +5084,7 @@ export default function SettingsTabView({
                           updateSetting("defaultNoteTemplate", val as any);
                         }}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4780,7 +5112,7 @@ export default function SettingsTabView({
                       data-setting-id="templates-txt"
                       className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-txt")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateTxtTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateTxtDesc")}</p>
                       </div>
@@ -4788,7 +5120,7 @@ export default function SettingsTabView({
                         value={settings.defaultTemplateTxt || "blank"}
                         onValueChange={(val) => updateSetting("defaultTemplateTxt", val as any)}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4814,7 +5146,7 @@ export default function SettingsTabView({
                       data-setting-id="templates-html"
                       className={`flex items-center justify-between gap-4 py-2 border-b border-border/40 ${getSettingHighlightClass("templates-html")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateHtmlTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateHtmlDesc")}</p>
                       </div>
@@ -4822,7 +5154,7 @@ export default function SettingsTabView({
                         value={settings.defaultTemplateHtml || "blank"}
                         onValueChange={(val) => updateSetting("defaultTemplateHtml", val as any)}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4848,7 +5180,7 @@ export default function SettingsTabView({
                       data-setting-id="templates-canvas"
                       className={`flex items-center justify-between gap-4 py-2 ${getSettingHighlightClass("templates-canvas")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.templateCanvasTitle")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.templateCanvasDesc")}</p>
                       </div>
@@ -4856,7 +5188,7 @@ export default function SettingsTabView({
                         value={settings.defaultTemplateCanvas || "blank"}
                         onValueChange={(val) => updateSetting("defaultTemplateCanvas", val as any)}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -4892,7 +5224,7 @@ export default function SettingsTabView({
                       data-setting-id="ai-provider"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-provider")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.aiProviderLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiProviderDesc")}</p>
                       </div>
@@ -4900,7 +5232,7 @@ export default function SettingsTabView({
                         value={settings.aiProvider || "gemini"}
                         onValueChange={(val) => updateSetting("aiProvider", val as "gemini" | "ollama")}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium gap-1.5">
+                        <SelectTrigger className={`${SETTINGS_SELECT_TRIGGER_CLASS} gap-1.5`}>
                           <div className="min-w-0 flex-1 [&>span]:flex [&>span]:items-center [&>span]:min-w-0 [&>span]:overflow-hidden">
                             <SelectValue />
                           </div>
@@ -5417,7 +5749,7 @@ export default function SettingsTabView({
                       data-setting-id="ai-gemini-model"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-gemini-model")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.aiModelLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.aiModelDesc")}</p>
                       </div>
@@ -5425,7 +5757,7 @@ export default function SettingsTabView({
                         value={settings.aiModel || "auto"}
                         onValueChange={(val) => updateSetting("aiModel", val)}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-72 w-auto min-w-[var(--radix-select-trigger-width)]">
@@ -5488,7 +5820,7 @@ export default function SettingsTabView({
                       data-setting-id="ai-ollama-model"
                       className={`flex items-center justify-between gap-4 ${getSettingHighlightClass("ai-ollama-model")}`}
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <label className="text-xs font-semibold text-foreground">{t("settings.ollamaModelLabel")}</label>
                         <p className="text-xs text-muted-foreground mt-0.5">{t("settings.ollamaModelDesc")}</p>
                       </div>
@@ -5502,7 +5834,7 @@ export default function SettingsTabView({
                         }
                         onValueChange={(val) => updateSetting("ollamaModel", val)}
                       >
-                        <SelectTrigger className="w-52 h-9 text-[13px] font-medium">
+                        <SelectTrigger className={SETTINGS_SELECT_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="max-h-72 w-auto min-w-[var(--radix-select-trigger-width)]">

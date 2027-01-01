@@ -27,6 +27,7 @@ import { NoteIcon } from "@/components/shared/NoteIcon";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
 import { useTranslation } from "@/hooks/useTranslation";
 import { formatDisplayFileName, getFileFormatLabel } from "@/lib/fileIconUtils";
+import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import type { LunoAiActionKind, ValidatedAiAction } from "@/lib/lunoAiActions";
 import { renderLunoAiMarkdown } from "@/lib/lunoAiMarkdown";
 
@@ -56,6 +57,7 @@ const FULL_MARKDOWN_PAYLOAD_KINDS = new Set<LunoAiActionKind>([
   "create_daily_note",
   "create_note_from_template",
   "append_to_note",
+  "patch_note_section",
   "add_wikilinks_to_note",
 ]);
 
@@ -153,9 +155,17 @@ export function LunoAiActionCard({
   const folderPath = getTargetFolderPath(action);
 
   const hasDiffPreview = Boolean(action.diffPreview && action.diffPreview.length > 0);
-  const previewSourceText = isDocumentArtifactPending && !hasDiffPreview
+  const rawPreviewSourceText = isDocumentArtifactPending && !hasDiffPreview
     ? getPreviewSourceText(action)
     : "";
+  const previewSourceText = useMemo(() => {
+    if (!rawPreviewSourceText) return "";
+    const parsedFrontmatter = parseFrontmatterAndTags(rawPreviewSourceText);
+    if (parsedFrontmatter.hasFrontmatter && parsedFrontmatter.bodyContent.trim().length > 0) {
+      return parsedFrontmatter.bodyContent.trim();
+    }
+    return rawPreviewSourceText;
+  }, [rawPreviewSourceText]);
   const previewLineCount = useMemo(() => {
     if (!previewSourceText) return 0;
     return previewSourceText.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
@@ -171,8 +181,19 @@ export function LunoAiActionCard({
       accentHeadings: settings?.accentHeadings,
       copyButtonText: t("lunoAi.copyCode"),
       skipCache: true,
+      stripFrontmatter: true,
+      renderHashtags: true,
+      theme: settings?.theme,
+      tagColorStyle: settings?.tagColorStyle,
     });
-  }, [previewSourceText, settings?.showCodeLineNumbers, settings?.accentHeadings, t]);
+  }, [
+    previewSourceText,
+    settings?.showCodeLineNumbers,
+    settings?.accentHeadings,
+    settings?.theme,
+    settings?.tagColorStyle,
+    t,
+  ]);
 
   const statusTitle =
     action.status === "executed"

@@ -46,6 +46,11 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("Uncaught error caught by AppErrorBoundary:", error, errorInfo);
+    try {
+      window.electronAPI?.notifyAppReady?.();
+    } catch {
+      /* ignore */
+    }
   }
 
   handleReload = () => {

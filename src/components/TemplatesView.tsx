@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { getScrollBehavior } from "@/lib/motion";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -24,6 +24,7 @@ import { parseFrontmatterAndTags } from "@/lib/frontmatter";
 import { renderMarkdownToEditorHtml, EDITOR_CLASSES } from "@/components/Editor";
 import NoteEditorPreview from "@/components/NoteEditorPreview";
 import { CanvasEditorPreview } from "@/components/canvas/CanvasEditorPreview";
+import { TemplateMiniPreview } from "@/components/shared/TemplateMiniPreview";
 
 export {
   type TemplateItemDef,
@@ -80,8 +81,71 @@ export default function TemplatesView({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const catalogScrollTopRef = useRef<number>(0);
+  const previewScrollTopRef = useRef<number>(0);
+  const pendingCatalogRestoreRef = useRef<number | null>(null);
+  const previewItemRef = useRef<TemplateItemDef | null>(previewItem);
+  previewItemRef.current = previewItem;
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [containerHeight, setContainerHeight] = useState<number>(0);
+
+  // Restore saved catalog scroll position immediately after exiting preview (before paint)
+  useLayoutEffect(() => {
+    if (previewItem || pendingCatalogRestoreRef.current === null) return;
+    const targetTop = pendingCatalogRestoreRef.current;
+    pendingCatalogRestoreRef.current = null;
+    const el = mainScrollRef.current;
+    if (!el) return;
+    el.scrollTop = targetTop;
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: targetTop, behavior: "instant" as ScrollBehavior });
+    }
+    const rafId = requestAnimationFrame(() => {
+      if (mainScrollRef.current && !previewItemRef.current && mainScrollRef.current.scrollTop !== targetTop) {
+        mainScrollRef.current.scrollTop = targetTop;
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [previewItem]);
+
+  // Preserve scroll position when the Templates tab is hidden via display:none and shown again
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let wasHidden = el.clientHeight <= 0;
+    const observer = new ResizeObserver(() => {
+      const isHidden = el.clientHeight <= 0;
+      if (wasHidden && !isHidden) {
+        const savedTop = previewItemRef.current
+          ? previewScrollTopRef.current
+          : catalogScrollTopRef.current;
+        if (savedTop > 0 && el.scrollTop === 0) {
+          el.scrollTop = savedTop;
+        }
+      }
+      wasHidden = isHidden;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const handleMainScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    // Ignore transient scroll events while restoring catalog scroll or while hidden (display: none)
+    if (pendingCatalogRestoreRef.current !== null) return;
+    if (el.clientHeight <= 0 && el.scrollTop === 0) return;
+    if (previewItemRef.current) {
+      previewScrollTopRef.current = el.scrollTop;
+    } else {
+      catalogScrollTopRef.current = el.scrollTop;
+    }
+  }, []);
+
+  const handleExitPreview = useCallback(() => {
+    pendingCatalogRestoreRef.current = catalogScrollTopRef.current;
+    previewScrollTopRef.current = 0;
+    setPreviewItem(null);
+  }, []);
 
   // Monitor preview viewport container size for responsive iframe scaling
   useEffect(() => {
@@ -200,6 +264,11 @@ export default function TemplatesView({
         TEMPLATE_DEFINITIONS.find((item) => item.type === type && (!formatExt || item.formatExt === formatExt)) ||
         TEMPLATE_DEFINITIONS.find((item) => item.type === type);
       if (found) {
+        if (!previewItemRef.current && mainScrollRef.current) {
+          catalogScrollTopRef.current = mainScrollRef.current.scrollTop;
+        }
+        previewItemRef.current = found;
+        previewScrollTopRef.current = 0;
         setPreviewItem(found);
         setSelectedCategory("all");
         setSearchQuery("");
@@ -412,12 +481,12 @@ export default function TemplatesView({
     if (!previewItem || settings.appLayout === "compact") return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setPreviewItem(null);
+        handleExitPreview();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [previewItem, settings.appLayout]);
+  }, [previewItem, settings.appLayout, handleExitPreview]);
 
   const relatedTemplates = useMemo(() => {
     if (!previewItem) return [];
@@ -462,30 +531,59 @@ export default function TemplatesView({
   }, [previewItem]);
 
   const handleSelectTemplate = (tmpl: TemplateItemDef) => {
+    // Save catalog scroll position only when entering preview from the catalog view
+    const wasInCatalog = !previewItemRef.current;
+    if (wasInCatalog && mainScrollRef.current) {
+      catalogScrollTopRef.current = mainScrollRef.current.scrollTop;
+    }
+    previewItemRef.current = tmpl;
+    previewScrollTopRef.current = 0;
     setPreviewItem(tmpl);
     setPreviewTab("rendered");
     setDeviceMode("desktop");
+    const behavior: ScrollBehavior = wasInCatalog ? "instant" : getScrollBehavior();
     if (typeof mainScrollRef.current?.scrollTo === "function") {
-      mainScrollRef.current.scrollTo({ top: 0, behavior: getScrollBehavior() });
+      mainScrollRef.current.scrollTo({ top: 0, behavior });
     } else if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
   };
 
-  const renderTemplateCard = (tmpl: TemplateItemDef, compact = false, extraClassName = "") => {
+  const getCategoryShortLabel = (category: TemplateItemDef["category"]) => {
+    switch (category) {
+      case "work":
+        return t("templates.catWork");
+      case "daily":
+        return t("templates.catDaily");
+      case "study":
+        return t("templates.catStudy");
+      case "dev":
+        return t("templates.catDev");
+      case "web":
+        return t("templates.catWeb");
+      default:
+        return t("templates.catGeneral");
+    }
+  };
+
+  const renderTemplateCard = (
+    tmpl: TemplateItemDef,
+    showFormatBadge = false,
+    extraClassName = ""
+  ) => {
     const meta = NOTE_TEMPLATE_METADATA[tmpl.type];
     const iconStr = getTemplateIcon(tmpl.type, pack) || meta?.icon || tmpl.icon;
     const colorStr = meta?.iconColor || tmpl.color;
     const title = isTh ? tmpl.titleTh : tmpl.titleEn;
     const desc = isTh ? tmpl.descTh : tmpl.descEn;
-    const isCurrentPreview = previewItem?.type === tmpl.type && previewItem?.formatExt === tmpl.formatExt;
+    const isCurrentPreview =
+      previewItem?.type === tmpl.type && previewItem?.formatExt === tmpl.formatExt;
 
     return (
       <motion.div
         key={`${tmpl.type}-${tmpl.formatExt}`}
         role="button"
-        whileHover={{ y: -2 }}
-        whileTap={{ scale: 0.98 }}
+        whileTap={{ scale: 0.985 }}
         onClick={() => handleSelectTemplate(tmpl)}
         tabIndex={0}
         onKeyDown={(e) => {
@@ -495,30 +593,58 @@ export default function TemplatesView({
           }
         }}
         data-template-card="true"
-        className={`flex flex-col text-left p-3.5 rounded-xl bg-card border-[1.5px] transition-all group shadow-sm cursor-pointer focus-visible:border-primary focus:outline-none relative ${
+        data-active={isCurrentPreview ? "true" : undefined}
+        className={`flex flex-col text-left rounded-xl bg-card border overflow-hidden transition-all group cursor-pointer focus-visible:border-primary focus:outline-none relative ${
           isCurrentPreview
             ? "border-primary bg-primary/10"
-            : "border-border/70 hover:border-primary/60 hover:bg-muted/50"
-        } ${compact ? "w-48 @sm:w-56 shrink-0" : ""} ${extraClassName}`}
+            : "border-border/60 hover:border-foreground/30 hover:bg-foreground/[0.02]"
+        } ${extraClassName}`}
       >
-        <div className="flex items-center justify-between w-full">
-          {renderCustomIcon(
-            iconStr,
-            "h-5 w-5 mb-2 group-hover:scale-110 transition-transform shrink-0",
-            { color: colorStr }
-          )}
-
-          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md border border-border/40 bg-sidebar-accent/60 text-muted-foreground uppercase group-hover:border-primary/40 group-hover:text-primary transition-colors">
-            .{tmpl.formatExt}
-          </span>
+        {/* Compact Top Miniature Preview Stage (Theme-harmonized via CSS tokens) */}
+        <div
+          data-template-preview-stage="true"
+          className="relative h-[74px] w-full border-b overflow-hidden shrink-0"
+        >
+          <TemplateMiniPreview
+            type={tmpl.type}
+            format={tmpl.format}
+            color={colorStr}
+            variant="gallery"
+          />
         </div>
 
-        <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
-          {title}
-        </span>
-        <span className="text-[10.5px] text-muted-foreground leading-relaxed mt-0.5 line-clamp-2">
-          {desc}
-        </span>
+        {/* Compact Bare-Icon Metadata Body */}
+        <div className="px-2.5 py-2.5 flex flex-col flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {renderCustomIcon(
+                iconStr,
+                "h-3.5 w-3.5 shrink-0 transition-transform group-hover:scale-105",
+                { color: colorStr }
+              )}
+              <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                {title}
+              </span>
+            </div>
+
+            {showFormatBadge ? (
+              <span
+                data-template-format-badge="true"
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded border border-border/50 bg-sidebar-accent/60 text-muted-foreground uppercase group-hover:border-primary/40 group-hover:text-primary transition-colors shrink-0"
+              >
+                .{tmpl.formatExt}
+              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground/80 truncate shrink-0">
+                {getCategoryShortLabel(tmpl.category)}
+              </span>
+            )}
+          </div>
+
+          <span className="text-[10.5px] text-muted-foreground leading-snug mt-1 line-clamp-2">
+            {desc}
+          </span>
+        </div>
       </motion.div>
     );
   };
@@ -526,6 +652,7 @@ export default function TemplatesView({
   return (
       <div
         ref={mainScrollRef}
+        onScroll={handleMainScroll}
         data-templates-view="true"
         className="@container flex-1 h-full min-h-0 overflow-y-auto bg-background text-foreground select-none flex flex-col"
       >
@@ -546,14 +673,7 @@ export default function TemplatesView({
                       <button
                         type="button"
                         aria-label={t("templates.backToAllTemplates")}
-                        onClick={() => {
-                          setPreviewItem(null);
-                          if (typeof mainScrollRef.current?.scrollTo === "function") {
-                            mainScrollRef.current.scrollTo({ top: 0, behavior: "instant" });
-                          } else if (mainScrollRef.current) {
-                            mainScrollRef.current.scrollTop = 0;
-                          }
-                        }}
+                        onClick={handleExitPreview}
                         className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 text-muted-foreground/90"
                       >
                         {(() => {
@@ -918,9 +1038,9 @@ export default function TemplatesView({
                   </span>
                 </div>
 
-                {/* Grid matching main catalog layout, max 12 items (at most 2 rows on desktop) */}
-                <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                  {relatedTemplates.map((item) => renderTemplateCard(item))}
+                {/* Grid matching main catalog layout, max 12 items */}
+                <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                  {relatedTemplates.map((item) => renderTemplateCard(item, true))}
                 </div>
               </div>
             )}
@@ -1004,7 +1124,7 @@ export default function TemplatesView({
             </div>
 
             {/* 3. Main Templates Showcase */}
-            <div className={allFiltered.length === 0 ? "flex-1 flex flex-col items-center justify-center min-h-[240px]" : "space-y-5"}>
+            <div key={selectedCategory} className={allFiltered.length === 0 ? "flex-1 flex flex-col items-center justify-center min-h-[240px] luno-section-enter" : "space-y-5 luno-section-enter"}>
               {allFiltered.length === 0 ? (
                 <EmptyState
                   className="min-h-full"
@@ -1027,13 +1147,13 @@ export default function TemplatesView({
                         {mdGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                      {mdGroup.map((item) => renderTemplateCard(item))}
+                    <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                      {mdGroup.map((item) => renderTemplateCard(item, false))}
                     </div>
                   </div>
 
                   {/* HTML (.html) Section */}
-                  <div className="space-y-3 pt-1">
+                  <div className="space-y-2.5 pt-1">
                     <div className="flex items-center justify-between">
                       <h2 className="text-xs font-semibold text-foreground">
                         <span>{t("templates.webPageTemplatesHtml")}</span>
@@ -1042,13 +1162,13 @@ export default function TemplatesView({
                         {htmlGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                      {htmlGroup.map((item) => renderTemplateCard(item))}
+                    <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                      {htmlGroup.map((item) => renderTemplateCard(item, false))}
                     </div>
                   </div>
 
                   {/* Plain Text (.txt) Section */}
-                  <div className="space-y-3 pt-1">
+                  <div className="space-y-2.5 pt-1">
                     <div className="flex items-center justify-between">
                       <h2 className="text-xs font-semibold text-foreground">
                         <span>{t("templates.plainTextDocumentsTxt")}</span>
@@ -1057,13 +1177,13 @@ export default function TemplatesView({
                         {txtGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                      {txtGroup.map((item) => renderTemplateCard(item))}
+                    <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                      {txtGroup.map((item) => renderTemplateCard(item, false))}
                     </div>
                   </div>
 
                   {/* Canvas (.canvas) Section */}
-                  <div className="space-y-3 pt-1">
+                  <div className="space-y-2.5 pt-1">
                     <div className="flex items-center justify-between">
                       <h2 className="text-xs font-semibold text-foreground">
                         <span>{t("canvas.templatesSection")}</span>
@@ -1072,14 +1192,14 @@ export default function TemplatesView({
                         {canvasGroup.length} {t("templates.templates")}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                      {canvasGroup.map((item) => renderTemplateCard(item))}
+                    <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                      {canvasGroup.map((item) => renderTemplateCard(item, false))}
                     </div>
                   </div>
                 </>
               ) : (
                 // Filtered unified grid
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs font-semibold text-foreground">
                       <span>
@@ -1089,8 +1209,14 @@ export default function TemplatesView({
                       </span>
                     </h2>
                   </div>
-                  <div className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-6 gap-3">
-                    {allFiltered.map((item) => renderTemplateCard(item))}
+                  <div data-templates-grid="true" className="grid grid-cols-1 @xs:grid-cols-2 @sm:grid-cols-3 @md:grid-cols-4 @lg:grid-cols-5 gap-2.5">
+                    {allFiltered.map((item) =>
+                      renderTemplateCard(
+                        item,
+                        Boolean(searchQuery.trim()) ||
+                          !["md", "html", "txt", "canvas"].includes(selectedCategory)
+                      )
+                    )}
                   </div>
                 </div>
               )}

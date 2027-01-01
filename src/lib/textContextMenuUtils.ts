@@ -1,9 +1,18 @@
-import { copyToClipboard, readTextFromClipboard } from "@/lib/clipboardUtils";
+import {
+  copyToClipboard,
+  isStandaloneLocalImagePath,
+  readImageFromClipboard,
+  readTextFromClipboard,
+  type ClipboardImagePayload,
+} from "@/lib/clipboardUtils";
 import { applyKeyboardSwitchAfterFix } from "@/lib/fixLanguageSystem";
 import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
 
 export const TEXT_CONTEXT_MENU_IFRAME_OPEN_EVENT = "luno:open-text-context-menu";
 export const TEXT_CONTEXT_MENU_DISMISS_EVENT = "luno:dismiss-text-context-menu";
+export const TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT = "luno:text-context-paste-image";
+
+export type TextContextPasteImageEventDetail = ClipboardImagePayload;
 
 export interface IframeTextContextMenuEventDetail {
   target: EventTarget | null;
@@ -510,7 +519,27 @@ export async function executeTextCut(snapshot: TextContextSnapshot): Promise<boo
 
 export async function executeTextPaste(snapshot: TextContextSnapshot): Promise<boolean> {
   if (snapshot.readOnly || !snapshot.element.isConnected) return false;
+  const acceptsImagePaste = snapshot.element.getAttribute("data-luno-accept-image-paste") === "true";
   const text = await readTextFromClipboard();
+
+  if (acceptsImagePaste && (!text.trim() || isStandaloneLocalImagePath(text))) {
+    const clipImage = await readImageFromClipboard();
+    if (clipImage?.dataUrl && snapshot.element.isConnected) {
+      const pasteImgEvent = new snapshot.win.CustomEvent<TextContextPasteImageEventDetail>(
+        TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT,
+        {
+          bubbles: true,
+          cancelable: true,
+          detail: clipImage,
+        },
+      );
+      snapshot.element.dispatchEvent(pasteImgEvent);
+      if (pasteImgEvent.defaultPrevented) {
+        return true;
+      }
+    }
+  }
+
   if (!text || !snapshot.element.isConnected) return false;
 
   if (snapshot.kind === "input" || snapshot.kind === "textarea") {

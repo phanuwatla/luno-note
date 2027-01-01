@@ -11,6 +11,7 @@ import {
 } from "@tiptap/pm/history";
 import { AttrStep, DocAttrStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { lowlight } from "@/lib/syntaxHighlighter";
+import { findNextInlineMathIndex, matchInlineMathAt } from "@/lib/katexMath";
 import { isAudioMedia, isVideoMedia } from "@/lib/webmClassifier";
 import {
   extractHighlightColorFromAttrsString,
@@ -606,10 +607,11 @@ export function findTargetTextblock(
         return null;
       }
 
-      // Skip blocks that contain non-text inline atom nodes (e.g. hardBreak or inline widgets)
+      // Skip blocks that contain non-text inline atom nodes (e.g. hardBreak or inline widgets),
+      // while allowing mathInline nodes so Obsidian-style inline expansion works seamlessly.
       let hasNonTextChild = false;
       node.forEach((child) => {
-        if (!child.isText) {
+        if (!child.isText && child.type.name !== "mathInline") {
           hasNonTextChild = true;
         }
       });
@@ -711,6 +713,19 @@ export function findInlineFormattedRuns(blockNode: PMNode): InlineFormattedRun[]
   let current: InlineFormattedRun | null = null;
 
   blockNode.forEach((child, offset) => {
+    if (child.type.name === "mathInline") {
+      if (current) {
+        runs.push(current);
+        current = null;
+      }
+      runs.push({
+        fromOffset: offset,
+        toOffset: offset + child.nodeSize,
+        nodes: [child],
+      });
+      return;
+    }
+
     if (!child.isText || !child.marks || child.marks.length === 0) {
       if (current) {
         runs.push(current);
@@ -798,6 +813,21 @@ export function serializeInlineNodesToRawMarkdown(
 
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
+    if (child.type.name === "mathInline") {
+      const latex = String(child.attrs?.latex || "");
+      const renderedStart = renderedCursor;
+      const renderedEnd = renderedCursor + child.nodeSize;
+      renderedCursor = renderedEnd;
+      const rawStart = raw.length;
+      raw += `$${latex}$`;
+      segments.push({
+        renderedStart,
+        renderedEnd,
+        rawStart,
+        rawEnd: raw.length,
+      });
+      continue;
+    }
     const text = child.text || "";
     const childLen = text.length;
     const renderedStart = renderedCursor;
@@ -1066,7 +1096,7 @@ export function serializeBlockToRawMarkdown(
   const blockPrefix = includeBlockPrefix ? computeBlockPrefix(doc, blockPos, blockNode) : "";
   const children: PMNode[] = [];
   blockNode.forEach((c) => {
-    if (c.isText) children.push(c);
+    if (c.isText || c.type.name === "mathInline") children.push(c);
   });
 
   return serializeInlineNodesToRawMarkdown(children, blockPrefix);
@@ -1180,6 +1210,21 @@ function findNextInlineTokenMatch(
         schema.text(codeMatch[2], addMark(activeMarks, schema.marks.code.create())),
       ],
     });
+  }
+
+  // 1b. Inline KaTeX Math: $...$
+  if (schema.nodes.mathInline) {
+    const mathStart = findNextInlineMathIndex(remaining, false);
+    if (mathStart !== undefined) {
+      const mathMatch = matchInlineMathAt(remaining, mathStart, false);
+      if (mathMatch && !mathMatch.displayMode) {
+        candidates.push({
+          index: mathStart,
+          length: mathMatch.raw.length,
+          buildNodes: () => [schema.nodes.mathInline.create({ latex: mathMatch.latex })],
+        });
+      }
+    }
   }
 
   // 2. Footnote definition prefix at start: [^id]:
@@ -2397,6 +2442,26 @@ function decorateUnmarkedSegment(
   addDelimitedDecos(/(?<![*_A-Za-z0-9])(\*|_)(?=\S)(.+?)(?<=\S)\1(?![*_A-Za-z0-9])/g, 1, "italic");
   addDelimitedDecos(/~~(?=\S)(.+?)(?<=\S)~~/g, 2, "line-through opacity-80");
   addDelimitedDecos(/==(?=\S)(.+?)(?<=\S)==/g, 2, "luno-highlight");
+
+  // 10. Inline KaTeX Math ($...$) -> muted $ delimiters
+  let mathScanIdx = 0;
+  while (mathScanIdx < text.length) {
+    const nextIdx = findNextInlineMathIndex(text.slice(mathScanIdx), false);
+    if (nextIdx === undefined) break;
+    const absStart = mathScanIdx + nextIdx;
+    const matched = matchInlineMathAt(text, absStart, false);
+    if (!matched || matched.displayMode) {
+      mathScanIdx = absStart + 1;
+      continue;
+    }
+    const absEnd = absStart + matched.raw.length;
+    if (!isInProtectedSyntax(absStart, absEnd)) {
+      syntaxProtectedRanges.push({ start: absStart, end: absEnd });
+      addDeco(absStart, absStart + 1, "luno-live-syntax-marker");
+      addDeco(absEnd - 1, absEnd, "luno-live-syntax-marker");
+    }
+    mathScanIdx = absEnd;
+  }
 }
 
 /**

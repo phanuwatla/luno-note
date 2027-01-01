@@ -31,7 +31,7 @@ import { css } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
 import { uniformIndentGuides } from "./codemirror/indentGuides";
 import { documentWidthExtension } from "./codemirror/horizontalScroll";
-import { getNoteScrollPosition, setNoteScrollPosition, closedNoteIds } from "@/components/Editor";
+import { getNoteScrollPosition, setNoteScrollPosition, closedNoteIds } from "@/lib/editorSessionState";
 import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { parseColorToHex } from "@/lib/colorUtils";
 import { ANNOTATION_STROKE_COLORS } from "@/lib/annotationPresets";
@@ -903,13 +903,53 @@ const HtmlCodeEditor = forwardRef<HtmlCodeEditorHandle, HtmlCodeEditorProps>(fun
       const customEvent = event as CustomEvent<FixLanguageEventDetail>;
       if (customEvent.detail?.handled) return;
       const view = viewRef.current;
-      if (!view || !view.hasFocus) return;
+      if (!view) return;
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isSeparateInputFocused = Boolean(
+        activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            (activeEl.isContentEditable && !view.dom.contains(activeEl)))
+      );
+      if (isSeparateInputFocused) return;
+
+      let shouldHandle = Boolean(view.hasFocus);
+      let { from, to, empty } = view.state.selection.main;
+
+      if (!shouldHandle) {
+        const domSel = window.getSelection();
+        if (
+          domSel &&
+          domSel.rangeCount > 0 &&
+          !domSel.isCollapsed &&
+          domSel.anchorNode &&
+          domSel.focusNode &&
+          view.dom.contains(domSel.anchorNode) &&
+          view.dom.contains(domSel.focusNode)
+        ) {
+          shouldHandle = true;
+          if (empty) {
+            try {
+              const range = domSel.getRangeAt(0);
+              const startPos = view.posAtDOM(range.startContainer, range.startOffset);
+              const endPos = view.posAtDOM(range.endContainer, range.endOffset);
+              from = Math.min(startPos, endPos);
+              to = Math.max(startPos, endPos);
+              empty = from === to;
+            } catch {
+              // Fall through to current selection
+            }
+          }
+        }
+      }
+
+      if (!shouldHandle) return;
 
       if (customEvent.detail) {
         customEvent.detail.handled = true;
       }
 
-      const { from, to, empty } = view.state.selection.main;
       if (empty) {
         showSelectTextToFixToast();
         return;

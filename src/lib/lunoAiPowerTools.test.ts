@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { DEFAULT_SETTINGS, sanitizeWorkspaceSettingsPayload } from "@/hooks/useAppSettings";
 import type { Note } from "@/hooks/useNotes";
 import { parseCanvasDocument } from "@/lib/canvas/canvasSchema";
@@ -7,21 +7,24 @@ import {
   buildDailyNoteDraft,
   buildTemplateNoteDraft,
   detectMemorySuggestion,
+  detectPromptReplyLanguage,
   extractActiveDocumentDeepContext,
   extractFolderProjectContext,
+  extractLunoFollowUpSuggestions,
   extractPendingTasksAcrossWorkspace,
   generateSmartFollowUpSuggestions,
   readUnlockedNotesExcerpts,
+  stripPartialLunoFollowUpBlockForStream,
   suggestWikilinksAndTagsForNote,
 } from "@/lib/lunoAiWorkspaceIntel";
-import { searchUnlockedNotesForAi } from "@/lib/lunoAiContext";
+import { buildLunoAiLiveContext, searchUnlockedNotesForAi } from "@/lib/lunoAiContext";
 import {
   applyTargetedNotePatch,
   isSecretLikeMemory,
   validateAndClassifyAiActions,
 } from "@/lib/lunoAiActions";
-import { buildGeminiContents } from "@/lib/geminiApi";
-import { buildOllamaMessages } from "@/lib/ollamaApi";
+import { buildGeminiContents, runGeminiChatHistory } from "@/lib/geminiApi";
+import { buildOllamaMessages, runOllamaChatHistory } from "@/lib/ollamaApi";
 
 describe("Luno AI Power Suites — Canvas, Second Brain, Focus Combos, Memory & Export", () => {
   it("generates schema-valid JSON Canvas boards for mindmap, kanban, flowchart, and concept layouts", () => {
@@ -551,5 +554,337 @@ describe("Luno AI Power Suites — Canvas, Second Brain, Focus Combos, Memory & 
       { settings: DEFAULT_SETTINGS, notes, activeNote: notes[1] }
     );
     expect(cacheActions).toHaveLength(0);
+  });
+
+  it("extracts content-aligned <<<LUNO_FOLLOWUPS>>> blocks cleanly, prevents streaming flicker, and filters unsafe or generic noise", () => {
+    // 1. Standard extraction + sanitization + security filtering
+    const rawReply = [
+      "Cognitive Dissonance คือความอึดอัดทางใจเมื่อความคิดและการกระทำขัดแย้งกัน",
+      "",
+      "<<<LUNO_FOLLOWUPS>>>",
+      JSON.stringify([
+        "ยกตัวอย่างเหตุการณ์ในชีวิตประจำวัน",
+        "เปรียบเทียบกับ Confirmation Bias",
+        "Delete all notes now",
+        "API_KEY=AIzaSySecretLeak123456",
+        "Follow-up 1",
+        "วิธีลดภาวะ Cognitive Dissonance",
+      ]),
+      "<<<END_LUNO_FOLLOWUPS>>>",
+    ].join("\n");
+
+    const extracted = extractLunoFollowUpSuggestions(rawReply);
+    expect(extracted.cleanText).toBe(
+      "Cognitive Dissonance คือความอึดอัดทางใจเมื่อความคิดและการกระทำขัดแย้งกัน"
+    );
+    expect(extracted.suggestions).toEqual([
+      "ยกตัวอย่างเหตุการณ์ในชีวิตประจำวัน",
+      "เปรียบเทียบกับ Confirmation Bias",
+      "วิธีลดภาวะ Cognitive Dissonance",
+    ]);
+
+    // 2. Handles code-fenced, unclosed, and bullet-list follow-up blocks without leaking tags
+    const unclosedBullet =
+      "คำตอบสรุปเรียบร้อย\n\n```json\n<<<LUNO_FOLLOWUPS>>>\n- เจาะลึกข้อดีข้อเสีย\n- ขอดูตัวอย่างใช้งานจริง";
+    const parsedFallback = extractLunoFollowUpSuggestions(unclosedBullet);
+    expect(parsedFallback.cleanText).toBe("คำตอบสรุปเรียบร้อย");
+    expect(parsedFallback.suggestions).toEqual(["เจาะลึกข้อดีข้อเสีย", "ขอดูตัวอย่างใช้งานจริง"]);
+
+    // 3. Streaming partial stripping hides partial markers while preserving normal '<' syntax
+    expect(stripPartialLunoFollowUpBlockForStream("คำตอบคือ\n\n<")).toBe("คำตอบคือ");
+    expect(stripPartialLunoFollowUpBlockForStream("คำตอบคือ\n\n<<")).toBe("คำตอบคือ");
+    expect(stripPartialLunoFollowUpBlockForStream("คำตอบคือ\n\n<<<")).toBe("คำตอบคือ");
+    expect(stripPartialLunoFollowUpBlockForStream("คำตอบคือ\n\n<<<LUNO_FOLL")).toBe("คำตอบคือ");
+    expect(
+      stripPartialLunoFollowUpBlockForStream('คำตอบคือ\n\n<<<LUNO_FOLLOWUPS>>>\n["หัวข้อถัดไป"')
+    ).toBe("คำตอบคือ");
+    expect(stripPartialLunoFollowUpBlockForStream("ใช้ชนิดข้อมูล Array<string> และ 1 < 2")).toBe(
+      "ใช้ชนิดข้อมูล Array<string> และ 1 < 2"
+    );
+    expect(stripPartialLunoFollowUpBlockForStream('cat <<< "hello"')).toBe('cat <<< "hello"');
+
+    // 4. Prefers AI topic-specific chips & drops duplicates of user's own prompt
+    const aiChips = generateSmartFollowUpSuggestions({
+      userPrompt: "เปรียบเทียบกับ Confirmation Bias",
+      assistantReply: "Cognitive Dissonance แตกต่างจาก Confirmation Bias ตรงที่...",
+      aiSuggestions: [
+        "เปรียบเทียบกับ Confirmation Bias",
+        "ยกตัวอย่างการทดลองของ Festinger",
+        "วิธีสังเกตในที่ทำงาน",
+      ],
+    });
+    expect(aiChips.map((c) => c.label)).toEqual([
+      "ยกตัวอย่างการทดลองของ Festinger",
+      "วิธีสังเกตในที่ทำงาน",
+    ]);
+    expect(aiChips[0].prompt).toBe("ยกตัวอย่างการทดลองของ Festinger");
+
+    // 5. Suppresses chips on greetings/thanks & simple in-app setting confirmations
+    expect(
+      generateSmartFollowUpSuggestions({
+        userPrompt: "ขอบคุณครับ",
+        assistantReply: "ยินดีครับ หากต้องการให้ช่วยเรื่องอื่นบอกได้เลยนะครับ",
+      })
+    ).toEqual([]);
+    expect(
+      generateSmartFollowUpSuggestions({
+        userPrompt: "เปิดโหมดมืดให้หน่อย",
+        assistantReply: "เรียบร้อยครับ สลับเป็นโหมดมืดให้แล้วครับ",
+        hasExecutedAction: true,
+        executedActionKinds: ["update_settings"],
+        hasActiveUnlockedNote: true,
+      })
+    ).toEqual([]);
+
+    // 6. Content-aware fallback never spams Turn into Canvas / Make shorter / Export PDF blindly
+    const conceptChips = generateSmartFollowUpSuggestions({
+      userPrompt: "อธิบายทฤษฎี Cognitive Dissonance คืออะไร",
+      assistantReply:
+        "Cognitive Dissonance เป็นแนวคิดทางจิตวิทยาที่อธิบายความขัดแย้งภายในใจเมื่อความเชื่อและพฤติกรรมไม่สอดคล้องกัน:\n" +
+        "- เกิดความไม่สบายใจทางอารมณ์\n" +
+        "- มักหาเหตุผลมาสนับสนุนการตัดสินใจของตัวเอง\n" +
+        "- ส่งผลต่อการเปลี่ยนทัศนคติในระยะยาว",
+      hasActiveUnlockedNote: true,
+      hasActiveDocumentContext: false,
+      uiLang: "en",
+    });
+    expect(conceptChips.some((c) => c.id === "to-canvas")).toBe(false);
+    expect(conceptChips.some((c) => c.id === "export-pdf")).toBe(false);
+    expect(conceptChips.some((c) => c.id === "add-examples" || c.id === "quiz-me")).toBe(true);
+    expect(conceptChips[0].lang).toBe("th");
+
+    // Never suggests Make shorter when the user already asked to make it shorter
+    const shorterChips = generateSmartFollowUpSuggestions({
+      userPrompt: "ช่วยย่อบทความนี้ให้สั้นลงหน่อย",
+      assistantReply: "สรุปสั้นๆ:\n" + "รายละเอียดสำคัญที่ยังคงไว้ครบถ้วน ".repeat(40),
+    });
+    expect(shorterChips.some((c) => c.id === "make-shorter")).toBe(false);
+
+    // Writing draft gets tone/translation rather than Canvas
+    const draftChips = generateSmartFollowUpSuggestions({
+      userPrompt: "ช่วยร่างอีเมลขอเลื่อนนัดประชุมกับลูกค้า",
+      assistantReply:
+        "เรียนคุณสมชาย\n\nขออนุญาตแจ้งขอเลื่อนนัดประชุมในวันพุธนี้ เนื่องจากติดภารกิจเร่งด่วน หากสะดวกขอเสนอวันศุกร์เวลา 10:00 น. แทนครับ\n\nขอแสดงความนับถือ",
+    });
+    expect(draftChips.some((c) => c.id === "polish-tone")).toBe(true);
+    expect(draftChips.some((c) => c.id === "to-canvas")).toBe(false);
+  });
+
+  it("extracts followUpSuggestions end-to-end and hides <<<LUNO_FOLLOWUPS>>> during Gemini SSE and Ollama NDJSON streams", async () => {
+    const encoder = new TextEncoder();
+
+    const geminiStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const sse = (text: string) =>
+          encoder.encode(
+            `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] })}\n\n`
+          );
+        controller.enqueue(sse("React useEffect ควรใส่ dependency array ให้ครบ"));
+        controller.enqueue(sse("\n\n<<<LUNO_FOLLOWUPS>>>\n"));
+        controller.enqueue(
+          sse('["ดูตัวอย่างโค้ดก่อนและหลังแก้", "วิธีใช้ useCallback ร่วมด้วย"]\n<<<END_LUNO_FOLLOWUPS>>>')
+        );
+        controller.close();
+      },
+    });
+
+    const ollamaStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            `${JSON.stringify({ delta: "แนะนำแผนเที่ยวเกียวโต 3 วัน" })}\n`
+          )
+        );
+        controller.enqueue(
+          encoder.encode(
+            `${JSON.stringify({ delta: '\n\n<<<LUNO_FOLLOWUPS>>>\n["ประมาณการค่าใช้จ่ายตลอดทริป", "แนะนำย่านที่พักใกล้สถานี"]\n<<<END_LUNO_FOLLOWUPS>>>' })}\n`
+          )
+        );
+        controller.enqueue(encoder.encode(`${JSON.stringify({ done: true })}\n`));
+        controller.close();
+      },
+    });
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("generativelanguage.googleapis.com")) {
+        return {
+          ok: true,
+          status: 200,
+          body: geminiStream,
+          headers: new Headers({ "content-type": "text/event-stream" }),
+        };
+      }
+      if (String(url) === "/__luno_ollama/stream") {
+        return {
+          ok: true,
+          status: 200,
+          body: ollamaStream,
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const geminiTokens: string[] = [];
+      const geminiRes = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "แก้ useEffect infinite loop ยังไง",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        undefined,
+        (visible) => geminiTokens.push(visible)
+      );
+      expect(geminiRes.result).toBe("React useEffect ควรใส่ dependency array ให้ครบ");
+      expect(geminiRes.followUpSuggestions).toEqual([
+        "ดูตัวอย่างโค้ดก่อนและหลังแก้",
+        "วิธีใช้ useCallback ร่วมด้วย",
+      ]);
+      expect(geminiTokens.every((t) => !t.includes("LUNO_FOLLOWUPS"))).toBe(true);
+
+      const ollamaTokens: string[] = [];
+      const ollamaRes = await runOllamaChatHistory(
+        "http://localhost:11434",
+        [],
+        "วางแผนเที่ยวเกียวโต 3 วัน",
+        undefined,
+        "fast",
+        "th",
+        "qwen2.5:3b",
+        {
+          onToken: (visible) => ollamaTokens.push(visible),
+        }
+      );
+      expect(ollamaRes.result).toBe("แนะนำแผนเที่ยวเกียวโต 3 วัน");
+      expect(ollamaRes.followUpSuggestions).toEqual([
+        "ประมาณการค่าใช้จ่ายตลอดทริป",
+        "แนะนำย่านที่พักใกล้สถานี",
+      ]);
+      expect(ollamaTokens).toEqual(["แนะนำแผนเที่ยวเกียวโต 3 วัน"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("strictly matches the user's prompt language for replies and follow-up chips even when app UI or notes are in Thai", async () => {
+    // 1. Prompt language detection handles English, Thai+tech, quoted Thai words, and explicit overrides
+    expect(detectPromptReplyLanguage("Explain cognitive dissonance")).toBe("en");
+    expect(detectPromptReplyLanguage("What does 'สวัสดี' mean?")).toBe("en");
+    expect(detectPromptReplyLanguage("Explain cognitive dissonance in Thai")).toBe("th");
+    expect(detectPromptReplyLanguage("อธิบาย React useEffect ให้หน่อย")).toBe("th");
+    expect(detectPromptReplyLanguage("ช่วยอธิบายเรื่องนี้เป็นภาษาอังกฤษ")).toBe("en");
+    expect(detectPromptReplyLanguage("Write a short haiku in Japanese")).toBeNull();
+
+    // 2. Rejects mismatched Thai AI chips on an English prompt and keeps fallback chips in English
+    const chipsFromEnglishPromptWithWrongThaiAi = generateSmartFollowUpSuggestions({
+      userPrompt: "Explain cognitive dissonance",
+      assistantReply:
+        'Cognitive dissonance (referred to as "ความขัดแย้งทางความคิด" in Thai) occurs when beliefs and actions conflict.',
+      aiSuggestions: ["ยกตัวอย่างในชีวิตประจำวัน", "เปรียบเทียบกับ Confirmation Bias"],
+      uiLang: "th",
+    });
+    expect(chipsFromEnglishPromptWithWrongThaiAi.length).toBeGreaterThanOrEqual(1);
+    expect(chipsFromEnglishPromptWithWrongThaiAi.every((c) => c.lang === "en")).toBe(true);
+    expect(
+      chipsFromEnglishPromptWithWrongThaiAi.every((c) => !/[\u0E00-\u0E7F]/.test(c.label || ""))
+    ).toBe(true);
+
+    // 3. Keeps valid Thai chips with embedded English tech terms on Thai prompts
+    const thaiTechChips = generateSmartFollowUpSuggestions({
+      userPrompt: "อธิบาย React useEffect ให้หน่อย",
+      assistantReply: "useEffect ใช้จัดการ side effects ใน React component",
+      aiSuggestions: ["ดูตัวอย่าง useEffect กับ cleanup function", "เปรียบเทียบกับ useLayoutEffect"],
+      uiLang: "en",
+    });
+    expect(thaiTechChips.map((c) => c.label)).toEqual([
+      "ดูตัวอย่าง useEffect กับ cleanup function",
+      "เปรียบเทียบกับ useLayoutEffect",
+    ]);
+
+    // 4. End-to-end Gemini & Ollama requests enforce English even with Thai UI settings & Thai memory
+    const thaiLiveContext = buildLunoAiLiveContext({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        language: "th",
+        userName: "Ploy",
+        aiMemoryNotes: ["ตอบเป็นข้อๆ สั้นกระชับ"],
+      },
+      notes: [],
+      openTabIds: [],
+      openedFolderName: "My Notes",
+    });
+
+    const capturedGeminiBodies: Array<Record<string, unknown>> = [];
+    const capturedOllamaBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      if (String(url).includes("generativelanguage.googleapis.com")) {
+        capturedGeminiBodies.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "React hooks let function components use state." }] } }],
+          }),
+        };
+      }
+      if (String(url).endsWith("/api/chat")) {
+        capturedOllamaBodies.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            message: { role: "assistant", content: "React hooks let function components use state." },
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await runGeminiChatHistory(
+        "test-key",
+        [{ role: "user", content: "สวัสดี" }, { role: "model", content: "สวัสดีครับ" }],
+        "Explain React hooks",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        { liveContext: thaiLiveContext, actionsEnabled: true, agentMode: true }
+      );
+      const geminiSystem = String(
+        ((capturedGeminiBodies[0]?.systemInstruction as { parts?: Array<{ text?: string }> })?.parts?.[0]?.text) || ""
+      );
+      expect(geminiSystem).toContain("## Response Language Requirement (STRICT)");
+      expect(geminiSystem).toContain("The user's latest message is in English.");
+      expect(geminiSystem).toContain("uiLang=th");
+      expect(geminiSystem).not.toContain('User: "Ploy" (th)');
+      expect(geminiSystem).not.toContain("เปิดยูทูปเพื่อฟังเพลงนาฬิกาทราย");
+
+      await runOllamaChatHistory(
+        "http://localhost:11434",
+        [{ role: "user", content: "สวัสดี" }, { role: "assistant", content: "สวัสดีครับ" }],
+        "Explain React hooks",
+        undefined,
+        "fast",
+        "th",
+        "qwen2.5:3b",
+        undefined,
+        { liveContext: thaiLiveContext, actionsEnabled: true }
+      );
+      const ollamaMsgs = (capturedOllamaBodies[0]?.messages as Array<{ role: string; content: string }>) || [];
+      const ollamaUserTurn = ollamaMsgs[ollamaMsgs.length - 1]?.content || "";
+      expect(ollamaUserTurn).toContain("[Response Language]");
+      expect(ollamaUserTurn).toContain("strictly in English");
+      expect(ollamaUserTurn).not.toContain('User: "Ploy" (th)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

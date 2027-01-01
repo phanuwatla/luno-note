@@ -1,6 +1,7 @@
-import React, { useCallback } from "react";
+import React, { lazy, Suspense, useCallback } from "react";
 import { useActivePipVideo, videoPipStore } from "@/lib/videoPipStore";
-import VideoPlayer from "./VideoPlayer";
+
+const VideoPlayer = lazy(() => import("./VideoPlayer"));
 
 interface GlobalVideoPipProps {
   onNavigateToNote?: (noteId: string) => void;
@@ -32,28 +33,30 @@ export const GlobalVideoPip: React.FC<GlobalVideoPipProps> = ({ onNavigateToNote
   if (!activePip) return null;
 
   return (
-    <VideoPlayer
-      isFloatingPip
-      src={activePip.src}
-      title={activePip.title}
-      noteId={activePip.noteId}
-      initialTime={activePip.currentTime}
-      autoPlay={activePip.isPlaying}
-      initialVolume={activePip.volume}
-      initialMuted={activePip.isMuted}
-      initialPlaybackRate={activePip.playbackRate}
-      initialLoop={activePip.isLooping}
-      initialPos={activePip.pos}
-      onPipPosChange={handlePosChange}
-      onPipReturn={handleReturn}
-      onPipClose={handleClose}
-      onPipTimeUpdate={(time, playing) => {
-        if (activePip) {
-          activePip.currentTime = time;
-          activePip.isPlaying = playing;
-        }
-      }}
-    />
+    <Suspense fallback={null}>
+      <VideoPlayer
+        isFloatingPip
+        src={activePip.src}
+        title={activePip.title}
+        noteId={activePip.noteId}
+        initialTime={activePip.currentTime}
+        autoPlay={activePip.isPlaying}
+        initialVolume={activePip.volume}
+        initialMuted={activePip.isMuted}
+        initialPlaybackRate={activePip.playbackRate}
+        initialLoop={activePip.isLooping}
+        initialPos={activePip.pos}
+        onPipPosChange={handlePosChange}
+        onPipReturn={handleReturn}
+        onPipClose={handleClose}
+        onPipTimeUpdate={(time, playing) => {
+          if (activePip) {
+            activePip.currentTime = time;
+            activePip.isPlaying = playing;
+          }
+        }}
+      />
+    </Suspense>
   );
 };
 

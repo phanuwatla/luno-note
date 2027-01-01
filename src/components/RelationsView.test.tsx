@@ -488,4 +488,54 @@ describe("RelationsView", () => {
     expect(canvasContainer?.className).toContain("bg-transparent");
     expect(canvasContainer?.className).not.toContain("bg-background");
   });
+
+  it("recomputes visible link counts and effective orphan status when media is hidden", () => {
+    const notesWithMediaOnlyLink: Note[] = [
+      {
+        id: "note-a",
+        title: "Alpha",
+        fileName: "Alpha.md",
+        content: "Links to [[Beta]]",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      {
+        id: "note-b",
+        title: "Beta",
+        fileName: "Beta.md",
+        content: "Target note",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      {
+        id: "note-media-only",
+        title: "Gallery Only",
+        fileName: "Gallery Only.md",
+        content: "Only embeds ![Pic](attachments/pic.png)",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ];
+
+    render(
+      <AppSettingsProvider>
+        <RelationsView notes={notesWithMediaOnlyLink} />
+      </AppSettingsProvider>
+    );
+
+    // Initially: 3 notes, 1 image, 2 links (Alpha<->Beta + Gallery Only<->pic.png)
+    expect(screen.getByText(/3 โน้ต|3 notes/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 รูปภาพ|1 images/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 ความสัมพันธ์|2 links/i)).toBeInTheDocument();
+
+    // Hide media: link count drops to 1 (Alpha<->Beta only)
+    const toggleMediaButton = screen.getByRole("button", { name: /ซ่อนไฟล์มีเดีย|ซ่อนรูปภาพ|hide media|hide images/i });
+    fireEvent.click(toggleMediaButton);
+    expect(screen.getByText(/1 ความสัมพันธ์|1 links/i)).toBeInTheDocument();
+
+    // Hide unlinked notes: Gallery Only now has effective degree 0 and is hidden, leaving 2 notes
+    const toggleOrphansButton = screen.getByRole("button", { name: /ซ่อนโน้ตที่ไม่มีลิงก์|hide unlinked notes/i });
+    fireEvent.click(toggleOrphansButton);
+    expect(screen.getByText(/2 โน้ต|2 notes/i)).toBeInTheDocument();
+  });
 });

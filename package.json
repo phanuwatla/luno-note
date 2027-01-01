@@ -1,7 +1,7 @@
 {
   "name": "luno-note",
   "private": true,
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "Luno Note - Modern and intuitive note-taking application",
   "main": "electron/main.js",
   "author": {
@@ -129,6 +129,7 @@
     "framer-motion": "^12.38.0",
     "iconoir-react": "^7.12.2",
     "jszip": "^3.10.1",
+    "katex": "^0.19.6",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.31.0",
     "marked": "^17.0.4",

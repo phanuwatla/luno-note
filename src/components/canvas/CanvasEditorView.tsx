@@ -4553,25 +4553,19 @@ export const CanvasEditorView = forwardRef<CanvasEditorViewHandle, CanvasEditorV
       return t("saveStatus.editedAt", { time: t("saveStatus.hoursAgo", { count: diffHr }) });
     };
 
-    const isIconOnly = paneId !== "main";
-
     return (
       <div className="flex items-center gap-1.5 select-none text-[11.5px] shrink-0 transition-opacity duration-300">
         <Tooltip>
           <TooltipTrigger asChild>
             <div className={`flex items-center gap-1 cursor-default transition-colors duration-200 ${textClass}`}>
               {icon}
-              {!isIconOnly && <span className="hidden @sm:inline">{text}</span>}
+              <span className="hidden @sm:inline">{text}</span>
             </div>
           </TooltipTrigger>
           <TooltipContent>{text}</TooltipContent>
         </Tooltip>
-        {!isIconOnly && (
-          <>
-            <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
-            <span className="hidden @md:inline text-muted-foreground/70">{getLastEditedLabel()}</span>
-          </>
-        )}
+        <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
+        <span className="hidden @md:inline text-muted-foreground/70">{getLastEditedLabel()}</span>
       </div>
     );
   };

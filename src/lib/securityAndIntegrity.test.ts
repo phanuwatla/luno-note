@@ -273,8 +273,14 @@ describe("Security & Data Integrity Regression Guards", () => {
     }
 
     // Verify Editor history cleanup wipes Canvas session undo/redo cache on lock/relock
+    const editorSessionSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/lib/editorSessionState.ts"),
+      "utf8"
+    );
+    expect(editorSessionSrc).toContain("clearCanvasHistorySession(noteId)");
     const editorSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/Editor.tsx"), "utf8");
-    expect(editorSrc).toContain("clearCanvasHistorySession(noteId)");
+    expect(editorSrc).toContain('from "@/lib/editorSessionState"');
+    expect(editorSrc).toContain("clearNoteEditorHistory");
   });
 
   it("LN-SEC-02: Luno AI live context and action engine strictly isolate secrets and PIN-locked notes", () => {

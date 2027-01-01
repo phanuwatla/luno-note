@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAppSettingsSafe } from "@/hooks/useAppSettings";
-import { finalizeAllOpenPdfSessions, getUnsavedPdfNoteIds } from "@/components/PdfEditorView";
+import { finalizeAllOpenPdfSessions, getUnsavedPdfNoteIds } from "@/lib/pdfSessionState";
 
 function WindowControls() {
   const { t } = useTranslation();

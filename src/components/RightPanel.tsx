@@ -40,7 +40,8 @@ import {
 import { updateFrontmatterTags, removeTagFromMarkdown, parseFrontmatterAndTags, dedupeTags, normalizeTag, escapeRegExp, isTiptapJson, isMarkdownNote } from "@/lib/frontmatter";
 import { getTagColorClass } from "@/lib/tagColors";
 import { countWords, countCharacters, calculateReadingTime } from "@/lib/wordCount";
-import { extractCanvasLinkedTargets, parseCanvasDocument, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
+import { parseCanvasDocument, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
+import { getBacklinksForNote } from "@/lib/graphUtils";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
 import { getFileCategory, formatFileSize, getFileFormatLabel, getNoteDisplayName } from "@/lib/fileIconUtils";
 
@@ -257,65 +258,9 @@ function RightPanelComponent({
     return items;
   }, [editor, note, editorDocVersion, isNonTextMedia, fileCategory, t]);
 
-  // Backlinks (notes that link to or mention the current note title via Wikilinks or Markdown links)
+  // Backlinks: explicit references/embeds pointing to the current file (synced 1:1 with Relations Graph)
   const backlinks = useMemo(() => {
-    if (!note || !notes.length) return [];
-    const baseName = (note.fileName || note.title || "").replace(/\.[^/.]+$/, "").trim();
-    const fullName = (note.fileName || note.title || "").trim();
-    if (!baseName && !fullName) return [];
-
-    const baseLower = baseName.toLowerCase();
-    const fullLower = fullName.toLowerCase();
-
-    const noteRelPath = (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName || "")
-      .replace(/\\/g, "/")
-      .trim()
-      .toLowerCase();
-
-    return notes.filter((other) => {
-      if (other.id === note.id) return false;
-      if (other.contentFormat === "canvas" || other.fileName?.toLowerCase().endsWith(".canvas")) {
-        if (other.isLocked && !other.isDecrypted) return false;
-        const { files, wikilinks } = extractCanvasLinkedTargets(other.content);
-        return [...files, ...wikilinks].some((raw) => {
-          const clean = raw.replace(/\\/g, "/").trim().toLowerCase();
-          const cleanBase = clean.split("/").pop()?.replace(/\.[^/.]+$/, "") || "";
-          return (
-            clean === baseLower ||
-            clean === fullLower ||
-            (noteRelPath && clean === noteRelPath) ||
-            cleanBase === baseLower
-          );
-        });
-      }
-      const content = other.content || "";
-      const contentLower = content.toLowerCase();
-
-      // Check standard wikilink [[note]] or [[note|alias]] or encoded/data attributes
-      const hasWikilink =
-        contentLower.includes(`[[${baseLower}]]`) ||
-        contentLower.includes(`[[${baseLower}|`) ||
-        contentLower.includes(`[[${fullLower}]]`) ||
-        contentLower.includes(`[[${fullLower}|`) ||
-        contentLower.includes(`data-wikilink="${baseLower}"`) ||
-        contentLower.includes(`data-wikilink="${fullLower}"`) ||
-        contentLower.includes(`wikilink:${encodeURIComponent(baseLower)}`) ||
-        contentLower.includes(`wikilink:${encodeURIComponent(fullLower)}`);
-
-      if (hasWikilink) return true;
-
-      // Check markdown link targets [text](name) or [text](name.md)
-      if (contentLower.includes(`](${baseLower})`) || contentLower.includes(`](${fullLower})`)) {
-        return true;
-      }
-
-      // Check full mention if title is unique and at least 3 characters
-      if (baseLower.length >= 3 && contentLower.includes(baseLower)) {
-        return true;
-      }
-
-      return false;
-    });
+    return getBacklinksForNote(note, notes);
   }, [note, notes]);
 
   // Compute Word, Line & Character Stats accurately

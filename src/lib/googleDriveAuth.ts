@@ -53,42 +53,60 @@ export function resolveClientSecret(clientId?: string): string {
 
 let cachedProfile: GoogleUserProfile | null = null;
 let cachedTokenInfo: GoogleTokenInfo | null = null;
+let hydrationInFlight: Promise<void> | null = null;
+let hasHydratedFromElectron = false;
 
-export async function hydrateGoogleDriveAuthFromElectron(): Promise<void> {
+export async function hydrateGoogleDriveAuthFromElectron(force = false): Promise<void> {
   if (typeof window === "undefined") return;
-  const electronAPI = (window as any)?.electronAPI;
+  const electronAPI = window.electronAPI;
   if (!electronAPI?.getGdriveAuth) return;
+  if (hasHydratedFromElectron && !force) return;
+  if (hydrationInFlight && !force) return hydrationInFlight;
 
-  try {
-    const auth = await electronAPI.getGdriveAuth();
-    if (auth) {
-      if (auth.tokenInfo) {
-        cachedTokenInfo = auth.tokenInfo;
-        try {
-          safeSetLocalStorageItem(TOKEN_KEY, JSON.stringify(auth.tokenInfo), { critical: true });
-          safeSetLocalStorageItem(CONNECTED_KEY, "true", { critical: true });
-        } catch { /* ignore */ }
+  hydrationInFlight = (async () => {
+    try {
+      const auth = await electronAPI.getGdriveAuth!();
+      hasHydratedFromElectron = true;
+      if (auth) {
+        if (auth.tokenInfo && auth.tokenInfo.access_token) {
+          const normalizedTokenInfo: GoogleTokenInfo = {
+            access_token: auth.tokenInfo.access_token,
+            expires_at: typeof auth.tokenInfo.expires_at === "number" ? auth.tokenInfo.expires_at : 0,
+            refresh_token: auth.tokenInfo.refresh_token,
+            scope: auth.tokenInfo.scope,
+          };
+          cachedTokenInfo = normalizedTokenInfo;
+          try {
+            safeSetLocalStorageItem(TOKEN_KEY, JSON.stringify(normalizedTokenInfo), { critical: true });
+            safeSetLocalStorageItem(CONNECTED_KEY, "true", { critical: true });
+          } catch { /* ignore */ }
+        }
+        if (auth.profile) {
+          const normalizedProfile: GoogleUserProfile = {
+            email: auth.profile.email || "",
+            name: auth.profile.name,
+            picture: auth.profile.picture,
+          };
+          cachedProfile = normalizedProfile;
+          try {
+            safeSetLocalStorageItem(PROFILE_KEY, JSON.stringify(normalizedProfile), { critical: true });
+          } catch { /* ignore */ }
+          notifyAuthProfileChanged(normalizedProfile);
+        }
+        if (auth.clientId) {
+          try {
+            safeSetLocalStorageItem(CLIENT_ID_KEY, auth.clientId, { critical: true });
+          } catch { /* ignore */ }
+        }
       }
-      if (auth.profile) {
-        cachedProfile = auth.profile;
-        try {
-          safeSetLocalStorageItem(PROFILE_KEY, JSON.stringify(auth.profile), { critical: true });
-        } catch { /* ignore */ }
-        notifyAuthProfileChanged(auth.profile);
-      }
-      if (auth.clientId) {
-        try {
-          safeSetLocalStorageItem(CLIENT_ID_KEY, auth.clientId, { critical: true });
-        } catch { /* ignore */ }
-      }
+    } catch (err) {
+      console.warn("Failed hydrating Google Drive auth from Electron:", err);
+    } finally {
+      hydrationInFlight = null;
     }
-  } catch (err) {
-    console.warn("Failed hydrating Google Drive auth from Electron:", err);
-  }
-}
+  })();
 
-if (typeof window !== "undefined") {
-  void hydrateGoogleDriveAuthFromElectron();
+  return hydrationInFlight;
 }
 
 export function notifyAuthProfileChanged(profile: GoogleUserProfile | null): void {

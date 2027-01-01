@@ -277,6 +277,12 @@ const TabItem = React.memo(function TabItem({
           )}
           <NoteIcon note={note} isActive={isActive} pack={pack} settings={settings} />
           <span className="min-w-0 flex-1 truncate">{label}</span>
+          {isActive && (
+            <>
+              <span data-tab-corner="left" aria-hidden="true" />
+              <span data-tab-corner="right" aria-hidden="true" />
+            </>
+          )}
 
           {/* Action buttons (Split + Close right next to each other) */}
           <div className="ml-auto flex items-center gap-0.5 shrink-0">
@@ -634,14 +640,15 @@ function TabBarComponent({
         onDragOver={handleBarDragOver}
         onDragLeave={handleBarDragLeave}
         onDrop={handleBarDrop}
-        className={`relative flex items-center justify-between h-10 select-none shrink-0 border-b border-border/30 transition-colors ${
+        className={`relative flex items-center justify-between h-10 select-none shrink-0 transition-colors ${
           crossDropIndex !== null ? "bg-primary/[0.08]" : "bg-sidebar-accent/50"
         }`}
         style={{ WebkitAppRegion: isAnyTabDragging ? "no-drag" : "drag" } as React.CSSProperties}
       >
         <div
           ref={scrollRef}
-          className="no-scrollbar relative z-10 -mb-px flex items-end gap-0.5 overflow-x-auto px-3 pt-1 self-stretch flex-1 min-w-0"
+          data-tabbar-scroll="true"
+          className="no-scrollbar relative flex items-end gap-0.5 overflow-x-auto px-3.5 pt-1 self-stretch flex-1 min-w-0"
         >
           {tabs.length === 0 ? (
             <div
@@ -652,6 +659,8 @@ function TabBarComponent({
             >
               <FileText className="h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0 flex-1 truncate">{t("editor.newTab")}</span>
+              <span data-tab-corner="left" aria-hidden="true" />
+              <span data-tab-corner="right" aria-hidden="true" />
             </div>
           ) : (
             tabs.map((note, index) => {
@@ -738,7 +747,7 @@ function TabBarComponent({
                   onClick={onNewTab}
                   aria-label={t("editor.newTab")}
                   style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/80 hover:bg-background/60 hover:text-foreground transition-colors mb-1 ml-2.5"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/80 hover:bg-background/60 hover:text-foreground transition-colors mb-1 ml-3"
                 >
                   <Plus className="h-4 w-4" />
                 </button>

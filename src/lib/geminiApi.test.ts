@@ -1570,4 +1570,556 @@ describe("geminiApi quota tracking and model selection", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("diversifies Auto candidates across flagship Flash, Flash-Lite, and distinct major versions instead of stacking 4 same-tier siblings", async () => {
+    const { getAutoModelCandidates, saveStoredSupportedModels, clearTransientBusyModels } =
+      await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels([
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-pro",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-2.0-flash",
+    ]);
+
+    const candidates = getAutoModelCandidates("smart");
+    expect(candidates.slice(0, 4)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+    ]);
+    clearTransientBusyModels();
+  });
+
+  it("races fast Flash-Lite backup at 2.2s in Auto mode when primary flagship gets 400 and stalls, then pins the fast winner", async () => {
+    vi.useFakeTimers();
+    const {
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+      isModelTemporarilyBusy,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels([
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+
+    const calledUrls: string[] = [];
+    let primaryCalls = 0;
+    let primaryAborted = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const u = String(url);
+        calledUrls.push(u);
+        if (u.includes("gemini-3.8-flash")) {
+          primaryCalls += 1;
+          if (primaryCalls === 1) {
+            return Promise.resolve({
+              ok: false,
+              status: 400,
+              statusText: "Bad Request",
+              json: async () => [{ error: { code: 400, message: "thinkingLevel minimal not supported" } }],
+            });
+          }
+          // Retry with thinkingLevel: low stalls silently
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              primaryAborted = true;
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          });
+        }
+        if (u.includes("gemini-3.5-flash-lite")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({
+              candidates: [{ content: { parts: [{ text: "สวัสดีครับ ตอบไวทันที!" }] } }],
+            }),
+          });
+        }
+        return Promise.reject(new Error(`Unexpected model called: ${u}`));
+      })
+    );
+
+    try {
+      const pending = runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "auto",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+
+      // Advance just past the 2.2s Auto hedge delay (well under old 11-16s hang!)
+      await vi.advanceTimersByTimeAsync(2_300);
+      const res = await pending;
+
+      expect(res.result).toBe("สวัสดีครับ ตอบไวทันที!");
+      expect(res.modelUsed).toBe("gemini-3.5-flash-lite");
+      expect(primaryAborted).toBe(true);
+      expect(isModelTemporarilyBusy("gemini-3.8-flash")).toBe(true);
+
+      // Next turn skips straight to pinned gemini-3.5-flash-lite in a single fetch call
+      calledUrls.length = 0;
+      const res2 = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "คำถามที่สอง",
+        undefined,
+        "smart",
+        "th",
+        "auto",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+      expect(res2.modelUsed).toBe("gemini-3.5-flash-lite");
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).toContain("gemini-3.5-flash-lite");
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not fire a backup hedge request when Auto primary responds quickly within 2.2s", async () => {
+    vi.useFakeTimers();
+    const { runGeminiChatHistory, saveStoredSupportedModels, clearTransientBusyModels } =
+      await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        calledUrls.push(String(url));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Primary was fast!" }] } }],
+          }),
+        });
+      })
+    );
+
+    try {
+      const res = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hi",
+        undefined,
+        "smart",
+        "en",
+        "auto",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(res.result).toBe("Primary was fast!");
+      expect(res.modelUsed).toBe("gemini-3.8-flash");
+      expect(calledUrls).toHaveLength(1);
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-retries once on a fresh socket when a cold pinned Gemini request stalls waiting for HTTP headers", async () => {
+    vi.useFakeTimers();
+    const {
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+      isModelTemporarilyBusy,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
+    const calledUrls: string[] = [];
+    let attempt = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        attempt += 1;
+        calledUrls.push(String(url));
+        if (attempt === 1) {
+          // Simulate a hung cold TCP/TLS/HTTP2 socket that never sends response headers until aborted
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Recovered cleanly on fresh socket!" }] } }],
+          }),
+        });
+      })
+    );
+
+    try {
+      const pending = runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+
+      // Advance past the 4.5s cold header probe timeout
+      await vi.advanceTimersByTimeAsync(4_600);
+      const res = await pending;
+
+      expect(res.result).toBe("Recovered cleanly on fresh socket!");
+      // Must retry on the SAME primary model without prematurely banning it
+      expect(res.modelUsed).toBe("gemini-2.5-flash");
+      expect(calledUrls).toHaveLength(2);
+      expect(calledUrls[0]).toContain("gemini-2.5-flash");
+      expect(calledUrls[1]).toContain("gemini-2.5-flash");
+      expect(isModelTemporarilyBusy("gemini-2.5-flash")).toBe(false);
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not let leading whitespace SSE chunks disarm the first-output timeout and fails over cleanly", async () => {
+    vi.useFakeTimers();
+    const {
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
+    const encoder = new TextEncoder();
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const u = String(url);
+        calledUrls.push(u);
+        if (u.includes("gemini-2.5-flash:")) {
+          // Emit only whitespace, then hang indefinitely until aborted
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"candidates":[{"content":{"parts":[{"text":"   \\n"}]}}]}\n\n'
+                )
+              );
+              init?.signal?.addEventListener("abort", () => {
+                try {
+                  controller.error(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+                } catch {
+                  /* ignore */
+                }
+              });
+            },
+          });
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "text/event-stream" }),
+            body: stream,
+          });
+        }
+
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Fast lite fallback!" }] } }],
+          }),
+        });
+      })
+    );
+
+    try {
+      const pending = runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+
+      await vi.advanceTimersByTimeAsync(8_600);
+      const res = await pending;
+
+      expect(res.result).toBe("Fast lite fallback!");
+      expect(res.modelUsed).toBe("gemini-2.5-flash-lite");
+      expect(calledUrls).toHaveLength(2);
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("terminates a mid-stream stalled SSE response via the inactivity watchdog instead of hanging forever", async () => {
+    vi.useFakeTimers();
+    const {
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-2.5-flash"]);
+
+    const encoder = new TextEncoder();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"candidates":[{"content":{"parts":[{"text":"Partial answer received"}]}}]}\n\n'
+              )
+            );
+            // Stream never closes on its own (simulates broken half-open HTTP/2 connection)
+            init?.signal?.addEventListener("abort", () => {
+              try {
+                controller.error(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+              } catch {
+                /* ignore */
+              }
+            });
+          },
+        });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "text/event-stream" }),
+          body: stream,
+        });
+      })
+    );
+
+    try {
+      const streamed: string[] = [];
+      const pending = runGeminiChatHistory(
+        "test-key",
+        [],
+        "Hello",
+        undefined,
+        "smart",
+        "en",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: false },
+        (visible) => streamed.push(visible)
+      );
+
+      await vi.advanceTimersByTimeAsync(15_200);
+      const res = await pending;
+
+      expect(streamed[streamed.length - 1]).toBe("Partial answer received");
+      expect(res.result).toBe("Partial answer received");
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("warmUpGeminiConnection retries once on a cold stall, refreshes supported models, and throttles repeat calls", async () => {
+    vi.useFakeTimers();
+    const {
+      warmUpGeminiConnection,
+      clearTransientBusyModels,
+      getStoredSupportedModels,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+
+    let callCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            models: [
+              { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+            ],
+          }),
+        });
+      })
+    );
+
+    try {
+      const warmupPromise = warmUpGeminiConnection("warm-key", { timeoutMs: 2_000 });
+      await vi.advanceTimersByTimeAsync(2_100);
+      const ok = await warmupPromise;
+
+      expect(ok).toBe(true);
+      expect(callCount).toBe(2);
+      expect(getStoredSupportedModels()).toEqual(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
+      // Second call immediately after must be throttled (0 extra fetches)
+      const okAgain = await warmUpGeminiConnection("warm-key");
+      expect(okAgain).toBe(true);
+      expect(callCount).toBe(2);
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("demotes a sluggish primary model when the user presses Stop after 5s+ with zero output so immediate resend skips it", async () => {
+    vi.useFakeTimers();
+    const {
+      runGeminiChatHistory,
+      saveStoredSupportedModels,
+      clearTransientBusyModels,
+      isModelTemporarilyBusy,
+    } = await import("@/lib/geminiApi");
+    clearTransientBusyModels();
+    saveStoredSupportedModels(["gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const u = String(url);
+        calledUrls.push(u);
+        if (u.includes("gemini-2.5-flash:")) {
+          // Headers return quickly, then stream hangs silently until user hits Stop
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener("abort", () => {
+                try {
+                  controller.error(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+                } catch {
+                  /* ignore */
+                }
+              });
+            },
+          });
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "text/event-stream" }),
+            body: stream,
+          });
+        }
+
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Instant resend reply!" }] } }],
+          }),
+        });
+      })
+    );
+
+    try {
+      const userAbort = new AbortController();
+      const firstAttempt = runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        userAbort.signal,
+        { actionsEnabled: false },
+        () => {}
+      );
+      // Attach catch immediately so Vitest doesn't flag unhandled rejection during timer advance
+      const firstResultPromise = firstAttempt.catch((err) => err);
+
+      await vi.advanceTimersByTimeAsync(5_500);
+      userAbort.abort();
+
+      const err = await firstResultPromise;
+      expect(err).toBeInstanceOf(Error);
+      expect(isModelTemporarilyBusy("gemini-2.5-flash")).toBe(true);
+
+      // Immediate resend must skip gemini-2.5-flash and hit gemini-2.5-flash-lite directly
+      calledUrls.length = 0;
+      const resendRes = await runGeminiChatHistory(
+        "test-key",
+        [],
+        "สวัสดี",
+        undefined,
+        "smart",
+        "th",
+        "gemini-2.5-flash",
+        undefined,
+        { actionsEnabled: false },
+        () => {}
+      );
+      expect(resendRes.modelUsed).toBe("gemini-2.5-flash-lite");
+      expect(resendRes.result).toBe("Instant resend reply!");
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).toContain("gemini-2.5-flash-lite");
+    } finally {
+      clearTransientBusyModels();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });

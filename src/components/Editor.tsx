@@ -1,5 +1,16 @@
-import HtmlCodeEditor, { HtmlCodeEditorHandle } from "@/components/HtmlCodeEditor";
-import { PdfEditorView, PdfEditorViewHandle, clearPdfEditorDraft, pdfDraftBookmarksMap, pdfSessionCleanBase64Map } from "@/components/PdfEditorView";
+import type { HtmlCodeEditorHandle } from "@/components/HtmlCodeEditor";
+import type { PdfEditorViewHandle } from "@/components/PdfEditorView";
+import { clearPdfEditorDraft, pdfDraftBookmarksMap, pdfSessionCleanBase64Map } from "@/lib/pdfSessionState";
+import {
+  clearNoteEditorHistory,
+  clearNoteEditorState,
+  closedNoteIds,
+  codeEditorContentMap,
+  getNoteScrollPosition,
+  noteEditorStateMap,
+  noteScrollPositionMap,
+  setNoteScrollPosition,
+} from "@/lib/editorSessionState";
 import { loadPersistedCanvasMinimapOpen, summarizeCanvasDocument } from "@/lib/canvas/canvasSchema";
 import { clearCanvasHistorySession } from "@/lib/canvas/canvasHistory";
 import type { CanvasEditorViewHandle, CanvasViewerLiveState } from "@/components/canvas/CanvasEditorView";
@@ -13,9 +24,9 @@ import {
 import RightPanel from "@/components/RightPanel";
 import { AppTabs } from "@/components/shared/AppTabs";
 import VersionHistoryPanel from "@/components/VersionHistoryPanel";
-import VersionHistorySplitDiffView from "@/components/VersionHistorySplitDiffView";
 import { saveVersionSnapshot, type NoteVersionSnapshot } from "@/lib/versionHistoryStorage";
 import { clearNoteRecoveryBackup, saveNoteRecoveryBackup } from "@/lib/storageUtils";
+import { isAttachmentPreviewTabId } from "@/lib/systemTabs";
 import { AnimatePresence } from "framer-motion";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import { getContrastTextClass } from "@/lib/colorContrast";
@@ -156,13 +167,9 @@ import { Grid3x3OffIcon } from "@/components/icons/Grid3x3OffIcon";
 import { TextColorIcon } from "@/components/icons/TextColorIcon";
 export { TextColorIcon };
 import AiAssistantPanel, { type AiDiffState } from "@/components/AiAssistantPanel";
-import QrCodeDialog from "@/components/QrCodeDialog";
 import AudioExtension from "@/components/editor/AudioExtension";
-import AudioPlayer from "@/components/editor/AudioPlayer";
 import { audioLocalCache } from "@/components/editor/AudioNodeView";
 import VideoExtension from "@/components/editor/VideoExtension";
-import VideoPlayer from "@/components/editor/VideoPlayer";
-import EditorEmojiPicker from "@/components/editor/EditorEmojiPicker";
 import { EditorStickerLayer } from "@/components/editor/EditorStickerLayer";
 import { StickerSidePanel } from "@/components/shared/StickerSidePanel";
 import {
@@ -204,9 +211,28 @@ import { DriveShareDialog } from "@/components/shared/DriveShareDialog";
 import { ColorPickerPanel } from "@/components/shared/ColorPickerPanel";
 import { isAudioMedia, isVideoMedia, probeWebmMediaKind } from "@/lib/webmClassifier";
 import { createPortal } from "react-dom";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const CanvasEditorView = lazy(() => import("@/components/canvas/CanvasEditorView"));
+const HtmlCodeEditor = lazy(() => import("@/components/HtmlCodeEditor"));
+const PdfEditorView = lazy(() =>
+  import("@/components/PdfEditorView").then((m) => ({ default: m.PdfEditorView }))
+);
+const VersionHistorySplitDiffView = lazy(() => import("@/components/VersionHistorySplitDiffView"));
+const QrCodeDialog = lazy(() => import("@/components/QrCodeDialog"));
+const AudioPlayer = lazy(() => import("@/components/editor/AudioPlayer"));
+const VideoPlayer = lazy(() => import("@/components/editor/VideoPlayer"));
+const EditorEmojiPicker = lazy(() => import("@/components/editor/EditorEmojiPicker"));
+const WorkspaceImagePickerDialog = lazy(() =>
+  import("@/components/editor/WorkspaceImagePickerDialog").then((m) => ({
+    default: m.WorkspaceImagePickerDialog,
+  }))
+);
+const WorkspaceVideoPickerDialog = lazy(() =>
+  import("@/components/editor/WorkspaceVideoPickerDialog").then((m) => ({
+    default: m.WorkspaceVideoPickerDialog,
+  }))
+);
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
@@ -247,14 +273,11 @@ import { formatDisplayFileName, getNoteDefaultIconKey, getNoteDisplayName, forma
 import { copyToClipboard, readTextFromClipboard, readHtmlFromClipboard } from "@/lib/clipboardUtils";
 import { escapeHtml } from "@/lib/htmlUtils";
 export { escapeHtml };
-import { docxToHtml } from "@/lib/docxUtils";
 import { parseFrontmatterAndTags, updateFrontmatterTags, updateFrontmatterIcon, updateFrontmatterFavorite, isMarkdownNote } from "@/lib/frontmatter";
 import { uploadDriveAttachmentFile, getDriveFileShareLink, revokeDriveFileShare } from "@/lib/googleDriveApi";
 import { getStoredTokenInfo, isGoogleDriveConnected, requestGoogleDriveAuth, getValidAccessToken } from "@/lib/googleDriveAuth";
 import { syncEngine } from "@/lib/googleDriveSync";
 import { getTagColorClass } from "@/lib/tagColors";
-import { generatePdfHtml, inlineImagesForPdf } from "@/lib/pdfExportGenerator";
-import { generateDocHtml } from "@/lib/docExportGenerator";
 import { swapKeyboardLayout } from "@/lib/thaiKeyboardMapper";
 import {
   FIX_LANGUAGE_EVENT,
@@ -359,6 +382,8 @@ import {
   subscribeToggleFocusChange,
   Toggle,
   CustomTaskItem,
+  MathInline,
+  MathBlock,
   isAttributeOnlyTransaction,
   CustomParagraph,
   LivePreview,
@@ -406,8 +431,7 @@ import {
   tryConvertGfmTableOnEnter,
 } from "@/components/editor/tableUtils";
 import { createTurndownService } from "@/components/editor/turndownService";
-import { WorkspaceImagePickerDialog } from "@/components/editor/WorkspaceImagePickerDialog";
-import { WorkspaceVideoPickerDialog } from "@/components/editor/WorkspaceVideoPickerDialog";
+import { createMarkedKatexExtensions } from "@/lib/katexMath";
 import { videoLocalCache } from "@/components/editor/VideoNodeView";
 import { LockedNoteViewer } from "@/components/LockedNoteViewer";
 import { StatusZoomControl } from "@/components/shared/StatusZoomControl";
@@ -520,6 +544,8 @@ export {
   subscribeToggleFocusChange,
   Toggle,
   CustomTaskItem,
+  MathInline,
+  MathBlock,
   isAttributeOnlyTransaction,
   CustomParagraph,
   LivePreview,
@@ -541,6 +567,7 @@ export type {
 
 marked.use({
   extensions: [
+    ...createMarkedKatexExtensions({ enableLatexBrackets: false }),
     {
       name: "highlight",
       level: "inline",
@@ -565,11 +592,16 @@ marked.use({
   ],
 });
 
-/** Preserves full ProseMirror undo/redo history and document state per note across tab switching */
-export const noteEditorStateMap = new Map<string, EditorState>();
-
-/** Preserves in-memory content for HTML & CSS code editors across tab switching and preview modes */
-export const codeEditorContentMap = new Map<string, string>();
+export {
+  noteEditorStateMap,
+  codeEditorContentMap,
+  closedNoteIds,
+  noteScrollPositionMap,
+  getNoteScrollPosition,
+  setNoteScrollPosition,
+  clearNoteEditorHistory,
+  clearNoteEditorState,
+};
 
 /** Preserves free-placement page stickers per note ID across tab switches, saves, and flushes */
 export const pageStickersByNoteIdMap = new Map<string, PageStickerItem[]>();
@@ -577,65 +609,7 @@ export const pageStickersByNoteIdMap = new Map<string, PageStickerItem[]>();
 /** Preserves per-note page sticker Undo/Redo stacks interleaved with ProseMirror undoDepth */
 export const pageStickerHistoryByNoteIdMap = new Map<string, PageStickerHistoryState>();
 
-/** Set of note IDs that have been explicitly closed and should not be resurrected by transition saves */
-export const closedNoteIds = new Set<string>();
-
-/** Preserves scroll position (scrollTop) per note across tab switching while tab is open */
-export const noteScrollPositionMap = new Map<string, number>();
-
-export function getNoteScrollPosition(noteId: string): number {
-  if (!noteId || closedNoteIds.has(noteId)) return 0;
-  if (noteScrollPositionMap.has(noteId)) {
-    return noteScrollPositionMap.get(noteId) ?? 0;
-  }
-  try {
-    const saved = sessionStorage.getItem(`luno_scroll_${noteId}`);
-    if (saved) {
-      const parsed = parseFloat(saved);
-      if (!isNaN(parsed) && parsed >= 0) {
-        noteScrollPositionMap.set(noteId, parsed);
-        return parsed;
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return 0;
-}
-
-export function setNoteScrollPosition(noteId: string, top: number) {
-  if (!noteId || closedNoteIds.has(noteId)) return;
-  const cleanTop = Math.max(0, Math.round(top || 0));
-  noteScrollPositionMap.set(noteId, cleanTop);
-  try {
-    sessionStorage.setItem(`luno_scroll_${noteId}`, String(cleanTop));
-  } catch {
-    /* ignore */
-  }
-}
-
-export function clearNoteEditorHistory(noteId: string) {
-  if (!noteId) return;
-  closedNoteIds.add(noteId);
-  noteEditorStateMap.delete(noteId);
-  codeEditorContentMap.delete(noteId);
-  noteScrollPositionMap.delete(noteId);
-  clearPdfEditorDraft(noteId);
-  clearCanvasHistorySession(noteId);
-  try {
-    sessionStorage.removeItem(`luno_scroll_${noteId}`);
-    clearNoteRecoveryBackup(noteId);
-  } catch {
-    /* ignore */
-  }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("luno:clear-note-editor-history", { detail: { noteId } }));
-  }
-}
-
 // TextColorIcon is shared via @/components/icons/TextColorIcon and re-exported above.
-
-export const clearNoteEditorState = clearNoteEditorHistory;
 
 export interface MatchedFontOption {
   id: string;
@@ -861,11 +835,12 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
   const footnoteDefs = new Map<string, string>();
   let justStrippedFootnote = false;
   let inList = false;
+  let inMathBlock = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/);
-    if (fenceMatch) {
+    if (fenceMatch && !inMathBlock) {
       inList = false;
       const fenceStr = fenceMatch[2];
       if (!inFencedCode) {
@@ -895,6 +870,22 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
         return match;
       });
       resultLines.push(unescapedLine);
+      continue;
+    }
+
+    // Preserve multi-line KaTeX math blocks ($$ ... $$) verbatim
+    if (inMathBlock) {
+      inList = false;
+      resultLines.push(line);
+      if (/^[ \t]*\$\$[ \t]*$/.test(line)) {
+        inMathBlock = false;
+      }
+      continue;
+    }
+    if (/^[ \t]*\$\$[ \t]*$/.test(line)) {
+      inList = false;
+      inMathBlock = true;
+      resultLines.push(line);
       continue;
     }
 
@@ -1076,8 +1067,19 @@ export function preprocessMarkdownForEditor(markdown: string, isReadingMode: boo
       return `<a href="wikilink:${encodeURIComponent(cleanTarget)}" data-wikilink="${cleanTarget}" class="internal-wikilink text-primary underline underline-offset-4 cursor-pointer">${cleanAlias}</a>`;
     });
 
-    // Convert ==highlight== outside code blocks into standard HTML mark tags
-    processedLine = processedLine.replace(/==((?:\\=|[^\r\n=]|=(?!=))+?)==/g, '<mark class="luno-highlight">$1</mark>');
+    // Convert ==highlight== outside inline code and inline math into standard HTML mark tags
+    processedLine = processedLine
+      .split(/(`+[^`\r\n]*`+|\$\$[^\r\n]+?\$\$|\$[^$\s\r\n](?:(?:\\\$|[^$\r\n])*?[^$\s\r\n])?\$(?![0-9]))/g)
+      .map((seg) => {
+        if (
+          (seg.startsWith("`") && seg.endsWith("`")) ||
+          (seg.startsWith("$") && seg.endsWith("$"))
+        ) {
+          return seg;
+        }
+        return seg.replace(/==((?:\\=|[^\r\n=]|=(?!=))+?)==/g, '<mark class="luno-highlight">$1</mark>');
+      })
+      .join("");
 
     // Convert sized Markdown images/media ![alt|300](url) outside code blocks into HTML tags with width
     processedLine = processedLine.replace(
@@ -1518,8 +1520,19 @@ export const prepareDomForEditor = (
       const children = Array.from(element.childNodes);
       for (const child of children) {
         if (child.nodeType === Node.ELEMENT_NODE) {
-          const tag = (child as HTMLElement).tagName.toLowerCase();
-          if (tag === "pre" || tag === "code" || tag === "a" || tag === "input" || tag === "style" || tag === "script") {
+          const el = child as HTMLElement;
+          const tag = el.tagName.toLowerCase();
+          if (
+            tag === "pre" ||
+            tag === "code" ||
+            tag === "a" ||
+            tag === "input" ||
+            tag === "style" ||
+            tag === "script" ||
+            el.getAttribute("data-type") === "math-inline" ||
+            el.getAttribute("data-type") === "math-block" ||
+            el.classList.contains("katex")
+          ) {
             continue;
           }
           formatHashtagsInNode(child);
@@ -1567,8 +1580,19 @@ export const prepareDomForEditor = (
     const children = Array.from(element.childNodes);
     for (const child of children) {
       if (child.nodeType === Node.ELEMENT_NODE) {
-        const tag = (child as HTMLElement).tagName.toLowerCase();
-        if (tag === "pre" || tag === "code" || tag === "a" || tag === "input" || tag === "style" || tag === "script") {
+        const el = child as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+        if (
+          tag === "pre" ||
+          tag === "code" ||
+          tag === "a" ||
+          tag === "input" ||
+          tag === "style" ||
+          tag === "script" ||
+          el.getAttribute("data-type") === "math-inline" ||
+          el.getAttribute("data-type") === "math-block" ||
+          el.classList.contains("katex")
+        ) {
           continue;
         }
         formatWikilinksInNode(child);
@@ -1985,11 +2009,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const [newFolderName, setNewFolderName] = useState("");
   const [pendingCreate, setPendingCreate] = useState<null | { kind: "file" | "folder"; fileName?: string; contentFormat?: "plain" | "markdown" | "html" | "css" | "javascript" | "canvas"; folderName?: string }>(null);
   const [isReadingMode, setIsReadingMode] = useState(false);
+  const isAttachmentPreview = isAttachmentPreviewTabId(note?.id);
   const isReadingModeRef = useRef(isReadingMode);
   isReadingModeRef.current = isReadingMode;
   const readingModeLivePreviewEnabled = Boolean(settings.readingModeLivePreview);
   const isReadingLivePreview = false;
-  const isStrictReadingMode = Boolean(isReadingMode);
+  const isStrictReadingMode = Boolean(isReadingMode || isAttachmentPreview);
   const isStrictReadingModeRef = useRef(isStrictReadingMode);
   isStrictReadingModeRef.current = isStrictReadingMode;
   const resolveRelativeImagesInEditorRef = useRef<((instance: TiptapEditor | null) => Promise<void>) | null>(null);
@@ -2656,6 +2681,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       const file = event.target.files?.[0];
       if (!file) return;
       try {
+        const { docxToHtml } = await import("@/lib/docxUtils");
         const html = await docxToHtml(file);
         let updated = false;
         // กรณี note ปัจจุบัน
@@ -2711,7 +2737,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const pendingRenameRef = useRef<{ note: Note; firstH1Text: string; newFileName: string } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
-  const mobileToolbarAreaRef = useRef<HTMLDivElement>(null);
+  const mobileToolbarAreaRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarAreaNode, setToolbarAreaNode] = useState<HTMLDivElement | null>(null);
+  const handleToolbarAreaRef = useCallback((node: HTMLDivElement | null) => {
+    mobileToolbarAreaRef.current = node;
+    setToolbarAreaNode((prev) => (prev === node ? prev : node));
+  }, []);
   const syncingFromNote = useRef(false);
   const loadingNoteIdRef = useRef<string | null>(null);
   const isNoteCurrentlyLocked = Boolean((note?.isLocked && !note?.isDecrypted) || (note?.content && isEncryptedNote(note.content)));
@@ -4261,7 +4292,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       debouncedContentSaveTimeoutRef.current = null;
     }
     const currentNote = targetNote || activeNoteRef.current;
-    if (!currentNote) return undefined;
+    if (!currentNote || isAttachmentPreviewTabId(currentNote.id)) return undefined;
 
     // Safety checks: ensure the editor actually belongs to this note and note is not locked
     if (editorActiveNoteIdRef.current && editorActiveNoteIdRef.current !== currentNote.id) {
@@ -4508,6 +4539,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       TextAlign,
       Kbd,
       Toggle,
+      MathInline,
+      MathBlock,
       TaskList,
       CustomTaskItem,
       AudioExtension,
@@ -6891,11 +6924,11 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   const prevReadingModeRef = useRef(isReadingMode);
   useEffect(() => {
     isReadingModeRef.current = isReadingMode;
-    isStrictReadingModeRef.current = isReadingMode;
+    isStrictReadingModeRef.current = isStrictReadingMode;
     if (!editor || editor.isDestroyed) return;
     if (prevReadingModeRef.current === isReadingMode) {
-      if (editor.isEditable !== !isReadingMode) {
-        editor.setEditable(!isReadingMode);
+      if (editor.isEditable !== !isStrictReadingMode) {
+        editor.setEditable(!isStrictReadingMode);
       }
       return;
     }
@@ -6903,8 +6936,8 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     prevReadingModeRef.current = isReadingMode;
 
     if (!note) {
-      if (editor.isEditable !== !isReadingMode) {
-        editor.setEditable(!isReadingMode);
+      if (editor.isEditable !== !isStrictReadingMode) {
+        editor.setEditable(!isStrictReadingMode);
       }
       return;
     }
@@ -6967,7 +7000,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         autoSaveDiskTimeoutRef.current = null;
       }
 
-      editor.setEditable(true);
+      editor.setEditable(!isStrictReadingMode);
 
       const rawContent = noteRef.current?.content ?? note.content ?? "";
       const hasFootnotes = /\[\^[^\]]+\]/.test(rawContent);
@@ -7018,7 +7051,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     if (typeof prevScroll === "number" && editorScrollContainerRef.current) {
       editorScrollContainerRef.current.scrollTop = prevScroll;
     }
-  }, [editor, isReadingMode, getBaseTitle, isTxtFile, isHtmlFile, note?.id, flushDebouncedContentSave]);
+  }, [editor, isReadingMode, isStrictReadingMode, getBaseTitle, isTxtFile, isHtmlFile, note?.id, flushDebouncedContentSave]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -7086,27 +7119,80 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
   }, [editor, settings.language, t]);
 
-  useEffect(() => {
-    const updateWidth = () => {
-      setMobileToolbarWidth(mobileToolbarAreaRef.current?.clientWidth ?? 0);
+  const isToolbarContainerHidden = !note
+    ? true
+    : isPdfFile(note)
+      ? (isReadingMode || (isPdfLoadingSource || !isPdfViewLoaded) || isNoteCurrentlyLocked || versionHistoryOpen)
+      : (
+          settings.showToolbar === false ||
+          isReadingMode ||
+          isNoteCurrentlyLocked ||
+          versionHistoryOpen ||
+          isCanvasFile(note) ||
+          Boolean(
+            comparingVersion &&
+            (
+              comparingVersion.noteId === note.id ||
+              (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName))
+            )
+          ) ||
+          (
+            (
+              note.contentFormat === "html" ||
+              note.contentFormat === "css" ||
+              note.contentFormat === "javascript" ||
+              note.contentFormat === "js" ||
+              isCssFile(note) ||
+              isJsFile(note) ||
+              isImageFile(note) ||
+              isVideoFile(note) ||
+              isBinaryFile(note)
+            ) && !isMobile
+          )
+        );
+
+  useLayoutEffect(() => {
+    const el = toolbarAreaNode;
+    if (!el) {
+      setMobileToolbarWidth(0);
+      return;
+    }
+
+    const measureWidth = (entryWidth?: number) => {
+      if (typeof entryWidth === "number" && entryWidth > 0) {
+        return Math.floor(entryWidth);
+      }
+      const rectWidth = el.getBoundingClientRect().width;
+      if (rectWidth > 0) {
+        return Math.floor(rectWidth);
+      }
+      return el.clientWidth > 0 ? el.clientWidth : 0;
     };
+
+    const updateWidth = (entryWidth?: number) => {
+      const nextWidth = measureWidth(entryWidth);
+      setMobileToolbarWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+
+    const handleWindowResize = () => updateWidth();
 
     updateWidth();
 
     const observer = typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver(() => updateWidth())
+      ? new ResizeObserver((entries) => {
+          const entryWidth = entries[0]?.contentRect?.width;
+          updateWidth(entryWidth);
+        })
       : null;
 
-    if (observer && mobileToolbarAreaRef.current) {
-      observer.observe(mobileToolbarAreaRef.current);
-    }
+    observer?.observe(el);
 
-    window.addEventListener("resize", updateWidth);
+    window.addEventListener("resize", handleWindowResize);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", updateWidth);
+      window.removeEventListener("resize", handleWindowResize);
     };
-  }, []);
+  }, [toolbarAreaNode, isVisible, isToolbarContainerHidden, note?.id]);
 
   const shouldUseMobileOverflow = mobileToolbarWidth > 0 && mobileToolbarWidth < MOBILE_FULL_TOOLBAR_MIN_WIDTH;
   // Receive insertions from global FloatingTranslator & FloatingAudioRecorder hosted in Index.tsx
@@ -9339,7 +9425,51 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     const onSystemFixLanguage = (event: Event) => {
       const customEvent = event as CustomEvent<FixLanguageEventDetail>;
       if (customEvent.detail?.handled) return;
-      if (editor && !editor.isDestroyed && editor.isFocused) {
+      if (!editor || editor.isDestroyed) return;
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isSeparateInputFocused = Boolean(
+        activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            (activeEl.isContentEditable && !editor.view.dom.contains(activeEl)))
+      );
+      if (isSeparateInputFocused) return;
+
+      let shouldHandle = Boolean(editor.isFocused || editor.view?.hasFocus?.());
+
+      // Recover cleanly when user dragged a selection from outside margins into .ProseMirror
+      // so document.activeElement remained on document.body while text is visibly highlighted
+      if (!shouldHandle && isVisible && editor.isEditable) {
+        const domSel = window.getSelection();
+        if (
+          domSel &&
+          domSel.rangeCount > 0 &&
+          !domSel.isCollapsed &&
+          domSel.anchorNode &&
+          domSel.focusNode &&
+          editor.view.dom.contains(domSel.anchorNode) &&
+          editor.view.dom.contains(domSel.focusNode)
+        ) {
+          shouldHandle = true;
+          if (editor.state.selection.empty) {
+            try {
+              const range = domSel.getRangeAt(0);
+              const startPos = editor.view.posAtDOM(range.startContainer, range.startOffset);
+              const endPos = editor.view.posAtDOM(range.endContainer, range.endOffset);
+              const from = Math.min(startPos, endPos);
+              const to = Math.max(startPos, endPos);
+              if (to > from) {
+                editor.commands.setTextSelection({ from, to });
+              }
+            } catch {
+              // Fall through to current editor selection
+            }
+          }
+        }
+      }
+
+      if (shouldHandle) {
         if (customEvent.detail) {
           customEvent.detail.handled = true;
         }
@@ -9348,7 +9478,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     };
     window.addEventListener(FIX_LANGUAGE_EVENT, onSystemFixLanguage);
     return () => window.removeEventListener(FIX_LANGUAGE_EVENT, onSystemFixLanguage);
-  }, [editor]);
+  }, [editor, isVisible]);
 
   useEffect(() => {
     const handleTriggerAiEvent = (e: Event) => {
@@ -11072,7 +11202,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         ? noteRef.current
         : null;
     const n = latestFromRef || targetNote || activeNoteRef.current || noteRef.current || note;
-    if (!n || isNoteDeleted(n.id) || deletedNoteIdsRef.current.has(n.id)) return;
+    if (!n || isNoteDeleted(n.id) || deletedNoteIdsRef.current.has(n.id) || isAttachmentPreviewTabId(n.id)) return;
     if (n.fileType === "image" || n.fileType === "binary") return;
 
     const normalizedContent = lineEnding === "CRLF"
@@ -11472,6 +11602,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     setImageZoomMode("fit");
     setImageCustomZoom(100);
     setActiveFileSize((note as any)?.fileSize || null);
+
+    // Ephemeral Luno AI attachment previews render strictly from in-memory content/dataUrl
+    // without touching disk files, imageLocalCache, or IndexedDB.
+    if (isAttachmentPreviewTabId(note.id)) {
+      return;
+    }
 
     const hydrateHandle = async () => {
       // 0. Check in-memory imageLocalCache and assetBlobUrlMap first for instant preview
@@ -12234,6 +12370,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
 
     // Inline all images (including QR codes, blob: URLs, and workspace attachments) to data: base64 URLs
+    const { inlineImagesForPdf, generatePdfHtml } = await import("@/lib/pdfExportGenerator");
     const content = await inlineImagesForPdf(rawContent, {
       readImageDataUrl: electronAPI?.readImageDataUrl
         ? (p: string) => electronAPI.readImageDataUrl(p)
@@ -12412,6 +12549,10 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     }
 
     // Inline all images (including QR codes, blob: URLs, and workspace attachments) to data: base64 URLs
+    const [{ inlineImagesForPdf }, { generateDocHtml }] = await Promise.all([
+      import("@/lib/pdfExportGenerator"),
+      import("@/lib/docExportGenerator"),
+    ]);
     const content = await inlineImagesForPdf(rawContent, {
       readImageDataUrl: electronAPI?.readImageDataUrl
         ? (p: string) => electronAPI.readImageDataUrl(p)
@@ -12489,7 +12630,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
   }
 
   async function handleSaveFile() {
-    if (!note || isNoteCurrentlyLocked) return;
+    if (!note || isNoteCurrentlyLocked || isAttachmentPreviewTabId(note.id)) return;
     if (isPdfFile(note)) {
       setSaveStatus("saving");
       const ok = await pdfEditorRef.current?.saveAnnotations();
@@ -12652,25 +12793,19 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       return t("saveStatus.editedAt", { time: t("saveStatus.hoursAgo", { count: diffHr }) });
     };
 
-    const isIconOnly = paneId !== "main";
-
     return (
       <div className="flex items-center gap-1.5 select-none text-[11.5px] shrink-0 transition-opacity duration-300">
         <Tooltip>
           <TooltipTrigger asChild>
             <div className={`flex items-center gap-1 cursor-default transition-colors duration-200 ${textClass}`}>
               {icon}
-              {!isIconOnly && <span className="hidden @sm:inline transition-all duration-200">{text}</span>}
+              <span className="hidden @sm:inline transition-all duration-200">{text}</span>
             </div>
           </TooltipTrigger>
           <TooltipContent>{text}</TooltipContent>
         </Tooltip>
-        {!isIconOnly && (
-          <>
-            <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
-            <span className="hidden @md:inline text-muted-foreground/70 transition-opacity duration-300">{getLastEditedLabel()}</span>
-          </>
-        )}
+        <span className="hidden @md:inline text-muted-foreground/30 font-light">|</span>
+        <span className="hidden @md:inline text-muted-foreground/70 transition-opacity duration-300">{getLastEditedLabel()}</span>
       </div>
     );
   }
@@ -14322,7 +14457,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
     return (
       <div
         data-editor-toolbar="true"
-        className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1"
+        className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1 [&>button]:shrink-0"
       >
         {/* Undo */}
         <Tooltip>
@@ -15333,14 +15468,13 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           <EditorBackgroundLayer />
           <div
             className={
-            (isPdfFile(note)
-              ? (isReadingMode || (isPdfLoadingSource || !isPdfViewLoaded) || isNoteCurrentlyLocked || versionHistoryOpen)
-              : (settings.showToolbar === false || isReadingMode || isNoteCurrentlyLocked || versionHistoryOpen || isCanvasFile(note) || Boolean(comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName)))) || ((note.contentFormat === "html" || note.contentFormat === "css" || note.contentFormat === "javascript" || note.contentFormat === "js" || isCssFile(note) || isJsFile(note) || isImageFile(note) || isVideoFile(note) || isBinaryFile(note)) && !isMobile)))
-              ? "hidden"
-              : "@container relative z-[1]"
-          }>
+              isToolbarContainerHidden
+                ? "hidden"
+                : "@container relative z-[1]"
+            }
+          >
             <div className="px-3 py-2 @sm:px-4 @md:px-6 flex flex-col gap-2.5 @lg:grid @lg:grid-cols-[minmax(0,1fr)_auto_auto] @lg:items-center @lg:gap-3">
-        <div ref={mobileToolbarAreaRef} className={`min-w-0 ${isMobile ? "order-2" : ""}`}>
+        <div ref={handleToolbarAreaRef} data-editor-toolbar-area="true" className={`min-w-0 ${isMobile ? "order-2" : ""}`}>
           {!isReadingMode && isPdfFile(note) && !(isPdfLoadingSource || !isPdfViewLoaded) ? (
             renderPdfToolbar()
           ) : !isReadingMode && settings.showToolbar !== false && ((note.fileName?.toLowerCase().endsWith('.txt') || note.fileName?.toLowerCase().endsWith('.md') || note.fileName?.toLowerCase().endsWith('.markdown')) || (!note.fileName && (getContentFormat() === 'markdown' || getContentFormat() === 'plain'))) ? (() => {
@@ -15429,10 +15563,12 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
             const TOOLBAR_ITEMS = isPlainText ? PLAIN_TEXT_TOOLBAR_ITEMS : sortedAllItems;
 
-            const BUTTON_WIDTH = 34;
-            const SEP_WIDTH = 7;
-            const THREE_DOTS_WIDTH = 34;
-            const CONTAINER_PADDING = 10;
+            const TOOLBAR_GAP = 2;
+            const SEP_ACTUAL_WIDTH = 1;
+            const SEP_SLOT_WIDTH = TOOLBAR_GAP + SEP_ACTUAL_WIDTH + TOOLBAR_GAP;
+            const BUTTON_WIDTH = 32;
+            const OVERFLOW_SLOT_WIDTH = SEP_SLOT_WIDTH + BUTTON_WIDTH;
+            const CONTAINER_PADDING = 12;
 
             const getItemWidth = (id: string) => {
               if (id === "fontFamily") return 104;
@@ -15444,12 +15580,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               return BUTTON_WIDTH;
             };
 
-            const totalAvailable = mobileToolbarWidth > 0 ? mobileToolbarWidth - CONTAINER_PADDING : 1000;
+            const totalAvailable = mobileToolbarWidth > 0 ? Math.max(0, mobileToolbarWidth - CONTAINER_PADDING) : 1000;
 
             let fullWidthNeeded = 0;
             let lastGroup = "";
-            for (const item of TOOLBAR_ITEMS) {
-              if (lastGroup && item.group !== lastGroup) fullWidthNeeded += SEP_WIDTH;
+            for (let i = 0; i < TOOLBAR_ITEMS.length; i++) {
+              const item = TOOLBAR_ITEMS[i];
+              if (i > 0) {
+                fullWidthNeeded += item.group !== lastGroup ? SEP_SLOT_WIDTH : TOOLBAR_GAP;
+              }
               fullWidthNeeded += getItemWidth(item.id);
               lastGroup = item.group;
             }
@@ -15458,7 +15597,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             let hasOverflow = false;
 
             if (totalAvailable < fullWidthNeeded && mobileToolbarWidth > 0) {
-              const budget = totalAvailable - THREE_DOTS_WIDTH;
+              const budget = totalAvailable - OVERFLOW_SLOT_WIDTH;
               let accumulated = 0;
               let count = 0;
               lastGroup = "";
@@ -15466,7 +15605,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               for (let i = 0; i < TOOLBAR_ITEMS.length; i++) {
                 const item = TOOLBAR_ITEMS[i];
                 let cost = getItemWidth(item.id);
-                if (lastGroup && item.group !== lastGroup) cost += SEP_WIDTH;
+                if (i > 0) {
+                  cost += item.group !== lastGroup ? SEP_SLOT_WIDTH : TOOLBAR_GAP;
+                }
 
                 if (accumulated + cost > budget) break;
 
@@ -16728,13 +16869,15 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                         <TooltipContent>{t("editor.emoji")}</TooltipContent>
                       </Tooltip>
                       <PopoverContent align="start" className="w-auto rounded-xl p-2.5 shadow-xl border border-border/80">
-                        <EditorEmojiPicker
-                          onSelect={(emoji) => {
-                            if (editor) {
-                              editor.chain().focus().insertContent(emoji).run();
-                            }
-                          }}
-                        />
+                        <Suspense fallback={null}>
+                          <EditorEmojiPicker
+                            onSelect={(emoji) => {
+                              if (editor) {
+                                editor.chain().focus().insertContent(emoji).run();
+                              }
+                            }}
+                          />
+                        </Suspense>
                       </PopoverContent>
                     </Popover>
                   );
@@ -18328,7 +18471,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             };
 
             return (
-              <div data-editor-toolbar="true" className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1">
+              <div data-editor-toolbar="true" className="flex w-fit max-w-full items-center gap-0.5 overflow-x-auto no-scrollbar rounded-xl border border-border bg-secondary p-1 [&>button]:shrink-0">
                 {visibleItems.map((item, index) => {
                   const showSeparator = index > 0 && item.group !== visibleItems[index - 1].group;
                   return (
@@ -18479,18 +18622,20 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               }}
             />
           ) : comparingVersion && (comparingVersion.noteId === note.id || (comparingVersion.relPath && comparingVersion.relPath === (note.folderPath ? `${note.folderPath}/${note.fileName}` : note.fileName))) ? (
-            <VersionHistorySplitDiffView
-              note={note}
-              version={comparingVersion}
-              editorFontSize={editorFontSize}
-              assetBlobUrlMap={assetBlobUrlMap}
-              resolveAssetDataUrl={resolveAssetDataUrl}
-              onRestore={(ver) => {
-                handleRestoreVersionContent(ver);
-                setComparingVersion(null);
-              }}
-              onClose={() => setComparingVersion(null)}
-            />
+            <Suspense fallback={<PageLoader transparent />}>
+              <VersionHistorySplitDiffView
+                note={note}
+                version={comparingVersion}
+                editorFontSize={editorFontSize}
+                assetBlobUrlMap={assetBlobUrlMap}
+                resolveAssetDataUrl={resolveAssetDataUrl}
+                onRestore={(ver) => {
+                  handleRestoreVersionContent(ver);
+                  setComparingVersion(null);
+                }}
+                onClose={() => setComparingVersion(null)}
+              />
+            </Suspense>
           ) : isImageFile(note) ? (
             <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex items-center justify-center">
               {imageBlobUrl || (note.content?.startsWith("data:") || note.content?.startsWith("blob:") || note.content?.startsWith("http") ? note.content : null) ? (
@@ -18539,7 +18684,9 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
             <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex flex-col items-center justify-center">
               {audioBlobUrl ? (
                 <div className="w-full max-w-2xl px-4">
-                  <AudioPlayer src={audioBlobUrl} title={note.fileName} />
+                  <Suspense fallback={<PageLoader transparent />}>
+                    <AudioPlayer src={audioBlobUrl} title={note.fileName} />
+                  </Suspense>
                 </div>
               ) : (
                 <PageLoader title={getNoteDisplayName(note, settings?.showFileExtensions === true, t("common.loading"))} />
@@ -18550,24 +18697,26 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               <div className="flex-1 min-h-0 min-w-0 w-full h-full p-[clamp(1rem,3%,1.5rem)] overflow-auto flex flex-col items-center justify-center">
                 {videoBlobUrl && (
                   <div className="relative flex flex-col items-center justify-center max-w-full max-h-full">
-                    <VideoPlayer
-                      key={note.id}
-                      src={videoBlobUrl}
-                      title={note.fileName}
-                      fileSize={activeFileSize}
-                      formatLabel={getFileFormatLabel(note) || t("fileFormats.videoFile")}
-                      hideLoadingOverlay
-                      onLoadedMetadata={({ width, height, duration }) => {
-                        setVideoDimensions({ width, height });
-                        setVideoDuration(duration);
-                      }}
-                      onReady={() => setIsVideoViewLoaded(true)}
-                      onError={() => {
-                        setVideoError(true);
-                        setIsVideoViewLoaded(true);
-                      }}
-                      onOpenInSystemApp={() => void handleOpenInSystemApp()}
-                    />
+                    <Suspense fallback={<PageLoader transparent />}>
+                      <VideoPlayer
+                        key={note.id}
+                        src={videoBlobUrl}
+                        title={note.fileName}
+                        fileSize={activeFileSize}
+                        formatLabel={getFileFormatLabel(note) || t("fileFormats.videoFile")}
+                        hideLoadingOverlay
+                        onLoadedMetadata={({ width, height, duration }) => {
+                          setVideoDimensions({ width, height });
+                          setVideoDuration(duration);
+                        }}
+                        onReady={() => setIsVideoViewLoaded(true)}
+                        onError={() => {
+                          setVideoError(true);
+                          setIsVideoViewLoaded(true);
+                        }}
+                        onOpenInSystemApp={() => void handleOpenInSystemApp()}
+                      />
+                    </Suspense>
                   </div>
                 )}
               </div>
@@ -18601,57 +18750,59 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               )}
             </div>
           ) : isPdfFile(note) ? (
-            <PdfEditorView
-              key={note.id}
-              ref={pdfEditorRef}
-              noteId={note.id}
-              fileName={note.fileName || note.title || "document.pdf"}
-              filePath={pdfLoadedNoteId === note.id ? pdfFullPath : (note as any)?.fullPath}
-              folderPath={pdfLoadedNoteId === note.id ? (pdfWorkspaceFolder || note.folderPath) : note.folderPath}
-              fileSize={activeFileSize}
-              pdfBase64={pdfLoadedNoteId === note.id ? pdfBase64 : null}
-              pdfUrl={pdfLoadedNoteId === note.id ? pdfBlobUrl : null}
-              isLoadingSource={pdfLoadedNoteId !== note.id || isPdfLoadingSource}
-              sourceError={pdfLoadedNoteId === note.id ? pdfSourceError : null}
-              readOnly={isReadingMode}
-              isVisible={isVisible}
-              language={lang}
-              onBookmarksChange={setPdfBookmarks}
-              onDirtyChange={(dirty) => {
-                setSaveStatus(dirty ? "unsaved" : "saved");
-              }}
-              onSavingChange={(saving) => {
-                if (saving) setSaveStatus("saving");
-              }}
-              onSaved={(savedAt) => {
-                setLastEditedTime(savedAt.getTime());
-                setSaveStatus("manually_saved");
-              }}
-              onViewerStateChange={(st) => {
-                setPdfViewerState(st);
-                if (st?.currentTool) {
-                  setPdfActiveTool(st.currentTool);
-                }
-                if (st.searchStats) {
-                  setPdfSearchStats({
-                    total: st.searchStats.total,
-                    current: st.searchStats.current,
-                  });
-                }
-              }}
-              onReplacePdfBase64={(newBase64, newByteLength) => {
-                setPdfBase64(newBase64);
-                setActiveFileSize(newByteLength);
-              }}
-              onUpdatePdfFileSize={(newByteLength) => {
-                setActiveFileSize(newByteLength);
-              }}
-              onRequestSave={() => void handleSaveFile()}
-              onRequestFind={() => handlePdfSearchOpenChange(true)}
-              onRequestPrint={() => void pdfEditorRef.current?.printPdf()}
-              onPdfLoaded={() => setIsPdfViewLoaded(true)}
-              onOpenExternal={() => void handleOpenInSystemApp()}
-            />
+            <Suspense fallback={<PageLoader transparent />}>
+              <PdfEditorView
+                key={note.id}
+                ref={pdfEditorRef}
+                noteId={note.id}
+                fileName={note.fileName || note.title || "document.pdf"}
+                filePath={pdfLoadedNoteId === note.id ? pdfFullPath : (note as any)?.fullPath}
+                folderPath={pdfLoadedNoteId === note.id ? (pdfWorkspaceFolder || note.folderPath) : note.folderPath}
+                fileSize={activeFileSize}
+                pdfBase64={pdfLoadedNoteId === note.id ? pdfBase64 : null}
+                pdfUrl={pdfLoadedNoteId === note.id ? pdfBlobUrl : null}
+                isLoadingSource={pdfLoadedNoteId !== note.id || isPdfLoadingSource}
+                sourceError={pdfLoadedNoteId === note.id ? pdfSourceError : null}
+                readOnly={isStrictReadingMode}
+                isVisible={isVisible}
+                language={lang}
+                onBookmarksChange={setPdfBookmarks}
+                onDirtyChange={(dirty) => {
+                  setSaveStatus(dirty ? "unsaved" : "saved");
+                }}
+                onSavingChange={(saving) => {
+                  if (saving) setSaveStatus("saving");
+                }}
+                onSaved={(savedAt) => {
+                  setLastEditedTime(savedAt.getTime());
+                  setSaveStatus("manually_saved");
+                }}
+                onViewerStateChange={(st) => {
+                  setPdfViewerState(st);
+                  if (st?.currentTool) {
+                    setPdfActiveTool(st.currentTool);
+                  }
+                  if (st.searchStats) {
+                    setPdfSearchStats({
+                      total: st.searchStats.total,
+                      current: st.searchStats.current,
+                    });
+                  }
+                }}
+                onReplacePdfBase64={(newBase64, newByteLength) => {
+                  setPdfBase64(newBase64);
+                  setActiveFileSize(newByteLength);
+                }}
+                onUpdatePdfFileSize={(newByteLength) => {
+                  setActiveFileSize(newByteLength);
+                }}
+                onRequestSave={() => void handleSaveFile()}
+                onRequestFind={() => handlePdfSearchOpenChange(true)}
+                onRequestPrint={() => void pdfEditorRef.current?.printPdf()}
+                onPdfLoaded={() => setIsPdfViewLoaded(true)}
+                onOpenExternal={() => void handleOpenInSystemApp()}
+              />
+            </Suspense>
           ) : isBinaryFile(note) ? (
             <div className="flex-1 min-h-0 min-w-0 w-full h-full flex flex-col items-center justify-center gap-3.5 p-6 text-muted-foreground">
               {(() => {
@@ -18703,7 +18854,7 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
                 paneId={paneId}
                 isVisible={isVisible}
                 isSidebarOpen={isSidebarOpen}
-                readOnly={false}
+                readOnly={isAttachmentPreview}
                 saveStatus={saveStatus}
                 lastEditedTime={lastEditedTime}
                 onContentChange={handleCanvasContentChange}
@@ -18738,37 +18889,41 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
               />
             </Suspense>
           ) : note.contentFormat === "css" || isCssFile(note) ? (
-            <HtmlCodeEditor
-              ref={codeEditorRef}
-              key={note.id}
-              value={codeEditorContentMap.get(note.id) ?? note.content}
-              onChange={handleCodeEditorChange}
-              fontSize={editorFontSize}
-              onCursorChange={(line, col) => setHtmlCursor({ line, col })}
-              onBlur={() => flushDebouncedContentSave(note)}
-              spellCheck={spellCheckEnabled}
-              noteId={note.id}
-              language="css"
-              showIndentGuides={settings.showCodeIndentGuides !== false}
-              isVisible={isVisible}
-              onOpenSearch={handleOpenCodeSearch}
-            />
+            <Suspense fallback={<PageLoader transparent />}>
+              <HtmlCodeEditor
+                ref={codeEditorRef}
+                key={note.id}
+                value={codeEditorContentMap.get(note.id) ?? note.content}
+                onChange={handleCodeEditorChange}
+                fontSize={editorFontSize}
+                onCursorChange={(line, col) => setHtmlCursor({ line, col })}
+                onBlur={() => flushDebouncedContentSave(note)}
+                spellCheck={spellCheckEnabled}
+                noteId={note.id}
+                language="css"
+                showIndentGuides={settings.showCodeIndentGuides !== false}
+                isVisible={isVisible}
+                onOpenSearch={handleOpenCodeSearch}
+              />
+            </Suspense>
           ) : note.contentFormat === "javascript" || note.contentFormat === "js" || isJsFile(note) ? (
-            <HtmlCodeEditor
-              ref={codeEditorRef}
-              key={note.id}
-              value={codeEditorContentMap.get(note.id) ?? note.content}
-              onChange={handleCodeEditorChange}
-              fontSize={editorFontSize}
-              onCursorChange={(line, col) => setHtmlCursor({ line, col })}
-              onBlur={() => flushDebouncedContentSave(note)}
-              spellCheck={spellCheckEnabled}
-              noteId={note.id}
-              language="javascript"
-              showIndentGuides={settings.showCodeIndentGuides !== false}
-              isVisible={isVisible}
-              onOpenSearch={handleOpenCodeSearch}
-            />
+            <Suspense fallback={<PageLoader transparent />}>
+              <HtmlCodeEditor
+                ref={codeEditorRef}
+                key={note.id}
+                value={codeEditorContentMap.get(note.id) ?? note.content}
+                onChange={handleCodeEditorChange}
+                fontSize={editorFontSize}
+                onCursorChange={(line, col) => setHtmlCursor({ line, col })}
+                onBlur={() => flushDebouncedContentSave(note)}
+                spellCheck={spellCheckEnabled}
+                noteId={note.id}
+                language="javascript"
+                showIndentGuides={settings.showCodeIndentGuides !== false}
+                isVisible={isVisible}
+                onOpenSearch={handleOpenCodeSearch}
+              />
+            </Suspense>
           ) : note.contentFormat === "html" || isHtmlFile(note) ? (
             <div className="relative flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col">
               {/* Preview View */}
@@ -18817,20 +18972,22 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
 
               {/* Code Editor View */}
               <div className={`flex-1 w-full h-full min-h-0 overflow-hidden ${htmlPreviewOpen ? "hidden" : "flex flex-col"}`}>
-                <HtmlCodeEditor
-                  ref={codeEditorRef}
-                  key={note.id}
-                  value={codeEditorContentMap.get(note.id) ?? note.content}
-                  onChange={handleCodeEditorChange}
-                  fontSize={editorFontSize}
-                  onCursorChange={(line, col) => setHtmlCursor({ line, col })}
-                  onBlur={() => flushDebouncedContentSave(note)}
-                  spellCheck={spellCheckEnabled}
-                  noteId={note.id}
-                  isVisible={isVisible && !htmlPreviewOpen}
-                  showIndentGuides={settings.showCodeIndentGuides !== false}
-                  onOpenSearch={handleOpenCodeSearch}
-                />
+                <Suspense fallback={<PageLoader transparent />}>
+                  <HtmlCodeEditor
+                    ref={codeEditorRef}
+                    key={note.id}
+                    value={codeEditorContentMap.get(note.id) ?? note.content}
+                    onChange={handleCodeEditorChange}
+                    fontSize={editorFontSize}
+                    onCursorChange={(line, col) => setHtmlCursor({ line, col })}
+                    onBlur={() => flushDebouncedContentSave(note)}
+                    spellCheck={spellCheckEnabled}
+                    noteId={note.id}
+                    isVisible={isVisible && !htmlPreviewOpen}
+                    showIndentGuides={settings.showCodeIndentGuides !== false}
+                    onOpenSearch={handleOpenCodeSearch}
+                  />
+                </Suspense>
               </div>
             </div>
           ) : (
@@ -20721,15 +20878,19 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         </DialogContent>
       </Dialog>
 
-      <WorkspaceImagePickerDialog
-        isOpen={workspaceImageDialogOpen}
-        onClose={() => setWorkspaceImageDialogOpen(false)}
-        notes={notes}
-        currentNote={note}
-        rootDirHandle={rootDirHandle}
-        assetBlobUrlMap={assetBlobUrlMap}
-        onSelectImage={handleInsertWorkspaceImage}
-      />
+      {workspaceImageDialogOpen && (
+        <Suspense fallback={null}>
+          <WorkspaceImagePickerDialog
+            isOpen={workspaceImageDialogOpen}
+            onClose={() => setWorkspaceImageDialogOpen(false)}
+            notes={notes}
+            currentNote={note}
+            rootDirHandle={rootDirHandle}
+            assetBlobUrlMap={assetBlobUrlMap}
+            onSelectImage={handleInsertWorkspaceImage}
+          />
+        </Suspense>
+      )}
 
       <Dialog open={videoDialogOpen} onOpenChange={setVideoDialogOpen}>
         <DialogContent className="sm:max-w-md rounded-2xl">
@@ -20766,17 +20927,21 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
         </DialogContent>
       </Dialog>
 
-      <WorkspaceVideoPickerDialog
-        {...({
-          isOpen: workspaceVideoDialogOpen,
-          onClose: () => setWorkspaceVideoDialogOpen(false),
-          notes,
-          currentNote: note,
-          rootDirHandle,
-          assetBlobUrlMap,
-          onSelectVideo: handleInsertWorkspaceVideo,
-        } as any)}
-      />
+      {workspaceVideoDialogOpen && (
+        <Suspense fallback={null}>
+          <WorkspaceVideoPickerDialog
+            {...({
+              isOpen: workspaceVideoDialogOpen,
+              onClose: () => setWorkspaceVideoDialogOpen(false),
+              notes,
+              currentNote: note,
+              rootDirHandle,
+              assetBlobUrlMap,
+              onSelectVideo: handleInsertWorkspaceVideo,
+            } as any)}
+          />
+        </Suspense>
+      )}
 
 
 
@@ -20995,30 +21160,34 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
       />
 
       {/* QR Code Dialog */}
-      <QrCodeDialog
-        open={qrCodeDialogOpen}
-        onOpenChange={setQrCodeDialogOpen}
-        onInsertQrCode={async (dataUrl, qrData) => {
-          if (editor) {
-            const { relPath, blobUrl } = await saveQrCodeAttachment(dataUrl, qrData?.text);
-            editor
-              .chain()
-              .focus()
-              .setImage({
-                src: blobUrl || dataUrl,
-                alt: "QR Code",
-                width: 220,
-                "data-relative-src": relPath,
-                "data-qr-code": "true",
-                "data-qr-text": qrData?.text || "",
-                "data-qr-color": qrData?.color || "#000000",
-                "data-qr-bg": qrData?.bgType || "white",
-                "data-qr-level": qrData?.level || "M",
-              } as any)
-              .run();
-          }
-        }}
-      />
+      {qrCodeDialogOpen && (
+        <Suspense fallback={null}>
+          <QrCodeDialog
+            open={qrCodeDialogOpen}
+            onOpenChange={setQrCodeDialogOpen}
+            onInsertQrCode={async (dataUrl, qrData) => {
+              if (editor) {
+                const { relPath, blobUrl } = await saveQrCodeAttachment(dataUrl, qrData?.text);
+                editor
+                  .chain()
+                  .focus()
+                  .setImage({
+                    src: blobUrl || dataUrl,
+                    alt: "QR Code",
+                    width: 220,
+                    "data-relative-src": relPath,
+                    "data-qr-code": "true",
+                    "data-qr-text": qrData?.text || "",
+                    "data-qr-color": qrData?.color || "#000000",
+                    "data-qr-bg": qrData?.bgType || "white",
+                    "data-qr-level": qrData?.level || "M",
+                  } as any)
+                  .run();
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Floating Overflow Table Dimension Picker Popover */}
       {floatingTablePickerState.open && floatingTablePickerState.coords && (
@@ -21059,14 +21228,16 @@ export default function Editor(props: EditorProps & { notes?: Note[] }) {
           }}
           className="rounded-xl p-2.5 shadow-xl border border-border/80 bg-popover text-popover-foreground animate-in fade-in-0 zoom-in-95"
         >
-          <EditorEmojiPicker
-            onSelect={(emoji) => {
-              if (editor) {
-                editor.chain().focus().insertContent(emoji).run();
-              }
-              setSlashEmojiState({ open: false, coords: null });
-            }}
-          />
+          <Suspense fallback={null}>
+            <EditorEmojiPicker
+              onSelect={(emoji) => {
+                if (editor) {
+                  editor.chain().focus().insertContent(emoji).run();
+                }
+                setSlashEmojiState({ open: false, coords: null });
+              }}
+            />
+          </Suspense>
         </div>
       )}
 

@@ -57,7 +57,7 @@ describe("ginoSneakPeek", () => {
   it("ships the Gino sneak-peek SVG sanitized, non-looping, with all 5 cast characters and matching 9.6s duration", () => {
     const svgPath = path.resolve(
       process.cwd(),
-      "src/assets/luno-ai/gino-sneak-peek-desktop-sol-flip.svg"
+      "src/assets/luno-ai/gino-sneak-peek-desktop-rigid-toes.svg"
     );
     const svgContent = fs.readFileSync(svgPath, "utf8");
 

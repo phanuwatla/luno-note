@@ -80,6 +80,11 @@ describe("lunoKnowledge", () => {
     expect(videoAndPollinationsTh).toContain("Video Generation");
     expect(videoAndPollinationsTh).toContain("pinnable AI chat history");
 
+    const mathAndTemplatesTh = getRelevantLunoKnowledge("เขียนสูตรคณิตศาสตร์ LaTeX เคมี mhchem และดูตัวอย่างเทมเพลตย่อส่วนทำยังไง");
+    expect(mathAndTemplatesTh).toContain("KaTeX LaTeX Math");
+    expect(mathAndTemplatesTh).toContain("mhchem");
+    expect(mathAndTemplatesTh).toContain("miniature wireframe previews");
+
     const unrelated = getRelevantLunoKnowledge("ช่วยสรุปบทความเรื่องการบริหารเวลาหน่อย");
     expect(unrelated).toBe("");
   });

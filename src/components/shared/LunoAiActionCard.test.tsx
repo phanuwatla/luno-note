@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
@@ -257,5 +259,63 @@ describe("LunoAiActionCard (Document Artifact Card)", () => {
       fireEvent.click(undoBtn);
     });
     expect(onUndo).toHaveBeenCalledWith(action);
+  });
+
+  it("renders task list checkboxes, nested subtasks, wikilinks, hashtags, and strips YAML frontmatter in document previews", () => {
+    const taskMarkdown = [
+      "---",
+      "icon: lucide:CheckSquare",
+      "tags:",
+      "  - tasks",
+      "---",
+      "# สรุปงานที่ยังไม่ทำ",
+      "",
+      "### 1. งานพัฒนาโปรแกรม Luno Note (จาก `review.md`)",
+      "- [ ] แก้ไขปัญหาไฟล์หายชั่วคราว #bug",
+      "- [x] พัฒนาระบบ Comments",
+      "  - [ ] รองรับการแก้ไขคอมเมนต์",
+      "- [ ] เชื่อมโยงกับ [[Roadmap]]",
+    ].join("\n");
+
+    const action: ValidatedAiAction = {
+      id: "act-tasks-1",
+      kind: "create_note",
+      tier: 1,
+      status: "pending_confirmation",
+      payload: {
+        fileName: "สรุปงานที่ยังไม่ทำ.md",
+        content: taskMarkdown,
+        folderPath: "",
+      },
+      summaryKey: "lunoAi.actionSummaryCreateNote",
+      summaryVars: { name: "สรุปงานที่ยังไม่ทำ.md" },
+      previewText: taskMarkdown.slice(0, 120),
+    };
+
+    const { container } = renderCard(<LunoAiActionCard action={action} />);
+    const previewContainer = container.querySelector('[data-luno-ai-doc-preview="true"]');
+    expect(previewContainer).not.toBeNull();
+
+    // Frontmatter is stripped from body preview
+    expect(previewContainer?.textContent).not.toContain("lucide:CheckSquare");
+
+    // Checkboxes rendered for all top-level and nested task items
+    const checkboxes = Array.from(
+      previewContainer?.querySelectorAll('ul[data-type="taskList"] li[data-type="taskItem"] label.task-checkbox-label input[type="checkbox"]') || []
+    ) as HTMLInputElement[];
+    expect(checkboxes).toHaveLength(4);
+    expect(checkboxes.map((cb) => cb.checked)).toEqual([false, true, false, false]);
+    expect(checkboxes.every((cb) => cb.disabled)).toBe(true);
+
+    // Inline hashtag badge & wikilink match Editor rendering
+    expect(previewContainer?.querySelector(".inline-tag-badge")?.textContent).toBe("#bug");
+    expect(previewContainer?.querySelector('a[data-wikilink="Roadmap"]')?.textContent).toBe("Roadmap");
+
+    // Regression guard: Luno AI borderless input reset in src/index.css must exclude type="checkbox"
+    const cssContent = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    expect(cssContent).not.toMatch(/\[data-luno-ai-view="true"\]\s+input\s*,/);
+    expect(cssContent).not.toMatch(/\[data-luno-ai-view="true"\]\s+input:(?:focus|focus-visible|hover)/);
+    expect(cssContent).toContain('[data-luno-ai-view="true"] input:not([type="checkbox"])');
+    expect(cssContent).toContain(".editor-markdown-content .task-checkbox-label input[type=\"checkbox\"]");
   });
 });

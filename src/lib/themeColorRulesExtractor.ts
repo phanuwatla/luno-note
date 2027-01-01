@@ -35,6 +35,7 @@ export const HARMONIZED_THEME_TOKEN_PROPS = new Set<string>([
   "--muted",
   "--muted-foreground",
   "--border",
+  "--luno-tab-border",
   "--input",
   "--sidebar-background",
   "--sidebar-foreground",

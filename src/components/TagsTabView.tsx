@@ -649,7 +649,7 @@ export default function TagsTabView({
           </div>
 
           {/* 3. Tagged Notes Grid / List View / Empty State */}
-          <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden w-full">
+          <div key={`${selectedTag ?? "__all__"}-${viewMode}`} className="flex flex-1 min-h-0 min-w-0 overflow-hidden w-full luno-section-enter">
             {viewMode === "list" ? (
               <div className="flex flex-1 flex-col rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden min-w-0">
                 {/* Table Header with Grayish Background (matching TrashView) */}

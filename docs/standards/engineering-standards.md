@@ -154,6 +154,7 @@
     - Shortcuts & About cards: `<ShortcutsSection />`, `<ShortcutKeyRecorder />`, `<AboutUpdateCard />`
     - Standard hover tooltips: `<Tooltip>`, `<TooltipTrigger>`, `<TooltipContent>` (`src/components/ui/tooltip.tsx`) — never native `title` attributes on interactive UI elements
     - Note collection sort/filter/view helpers: `src/components/shared/NoteCollectionPrimitives.tsx`
+    - Template miniature previews: `<TemplateMiniPreview />` (`src/components/shared/TemplateMiniPreview.tsx`)
     - HTML escaping: `escapeHtml` (`src/lib/htmlUtils.ts`)
     - System/virtual tab checks: `isSystemTab`, `isWebViewerTab`, `isVirtualTab`, `isVirtualTabId` (`src/lib/systemTabs.ts`)
     - File size formatting: `formatFileSize` (`src/lib/fileIconUtils.ts`)

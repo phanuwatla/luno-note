@@ -66,28 +66,12 @@ import { getActiveAppLanguage, translate } from "@/translation/translate";
 import { isAiEligibleWorkspaceNote } from "@/lib/workspaceVisibility";
 import type { SettingsCategory } from "@/types/settingsCategory";
 
-export interface LunoAiBridgeHandlers {
-  getNotes: () => Note[];
-  getActiveNote: () => Note | null;
-  getOpenedFolderName: () => string | null;
-  getOpenTabIds: () => string[];
-  getSplitTabId: () => string | null;
-  getSidebarOpen: () => boolean;
-  getTrashCount: () => number;
-  getIsGoogleDriveConnected: () => boolean;
-  openTab: (tabId: string) => void;
-  setSplitTabId: (tabId: string | null) => void;
-  openSettings: (category?: SettingsCategory) => void;
-  openWebTab: (url: string, options?: { openInSplit?: boolean }) => void;
-  setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
-  createNote: (fileName: string, content: string, folderPath?: string) => Promise<void> | void;
-  createFolder: (parentFolderPath: string, folderName: string) => Promise<void> | void;
-  appendToNote: (note: Note, content: string) => Promise<void> | void;
-  updateNoteContent?: (note: Note, newContent: string) => Promise<void> | void;
-  renameNote: (note: Note, newName: string) => Promise<void> | void;
-  updateNoteMetadata: (noteId: string, patch: Partial<Note>) => Promise<void> | void;
-  moveNoteToTrash: (noteId: string) => boolean;
-}
+import {
+  LunoAiBridgeHandlersProvider,
+  useLunoAiBridgeHandlers,
+  type LunoAiBridgeHandlers,
+} from "@/hooks/lunoAiBridgeHandlersContext";
+export { LunoAiBridgeHandlersProvider, type LunoAiBridgeHandlers };
 
 export interface LunoAiBridgeContextValue {
   isConnected: boolean;
@@ -156,18 +140,36 @@ function dispatchFloatingToolEvent(tool: LunoAiFloatingToolTarget): void {
   }
 }
 
-export function LunoAiBridgeProvider({
-  handlers,
-  children,
-}: {
-  handlers: LunoAiBridgeHandlers;
-  children: ReactNode;
-}) {
+const NOOP_LUNO_AI_BRIDGE_HANDLERS: LunoAiBridgeHandlers = {
+  getNotes: () => [],
+  getActiveNote: () => null,
+  getOpenedFolderName: () => null,
+  getOpenTabIds: () => [],
+  getSplitTabId: () => null,
+  getSidebarOpen: () => false,
+  getTrashCount: () => 0,
+  getIsGoogleDriveConnected: () => false,
+  openTab: () => {},
+  setSplitTabId: () => {},
+  openSettings: () => {},
+  openWebTab: () => {},
+  setSidebarOpen: () => {},
+  createNote: () => {},
+  createFolder: () => {},
+  appendToNote: () => {},
+  renameNote: () => {},
+  updateNoteMetadata: () => {},
+  moveNoteToTrash: () => false,
+};
+
+function useConnectedLunoAiBridge(
+  handlers: LunoAiBridgeHandlers | null
+): LunoAiBridgeContextValue | null {
   const { settings, updateSettings } = useAppSettings();
   const { customFonts } = useCustomFonts();
 
-  const handlersRef = useRef(handlers);
-  handlersRef.current = handlers;
+  const handlersRef = useRef<LunoAiBridgeHandlers>(handlers ?? NOOP_LUNO_AI_BRIDGE_HANDLERS);
+  handlersRef.current = handlers ?? NOOP_LUNO_AI_BRIDGE_HANDLERS;
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -1059,12 +1061,24 @@ export function LunoAiBridgeProvider({
     ]
   );
 
+  return handlers ? value : null;
+}
+
+export function LunoAiBridgeProvider({
+  handlers,
+  children,
+}: {
+  handlers: LunoAiBridgeHandlers;
+  children: ReactNode;
+}) {
+  const value = useConnectedLunoAiBridge(handlers);
   return <LunoAiBridgeContext.Provider value={value}>{children}</LunoAiBridgeContext.Provider>;
 }
 
 /**
- * Consumes the unified Luno AI App Bridge. When rendered outside `LunoAiBridgeProvider`
- * (for example in isolated component tests), falls back safely to `useAppSettings()`.
+ * Consumes the unified Luno AI App Bridge. When rendered inside `LunoAiBridgeProvider`
+ * or the lightweight `LunoAiBridgeHandlersProvider`, returns the full connected workspace bridge.
+ * When rendered outside both (for example in isolated component tests), falls back safely to `useAppSettings()`.
  */
 export function useLunoAiBridge(fallbackProps?: {
   notes?: Note[];
@@ -1076,6 +1090,8 @@ export function useLunoAiBridge(fallbackProps?: {
   onInsertToSelectedNote?: (noteId: string, text: string) => void;
 }): LunoAiBridgeContextValue {
   const ctx = useContext(LunoAiBridgeContext);
+  const providedHandlers = useLunoAiBridgeHandlers();
+  const connectedFromHandlers = useConnectedLunoAiBridge(ctx ? null : providedHandlers);
   const { settings, updateSettings } = useAppSettings();
 
   const fallbackRef = useRef(fallbackProps);
@@ -1245,5 +1261,5 @@ export function useLunoAiBridge(fallbackProps?: {
     [updateSettings]
   );
 
-  return ctx ?? fallbackBridge;
+  return ctx ?? connectedFromHandlers ?? fallbackBridge;
 }

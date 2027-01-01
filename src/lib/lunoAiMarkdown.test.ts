@@ -78,15 +78,183 @@ describe("renderLunoAiMarkdown", () => {
     expect(html).toContain("100");
   });
 
-  it("converts task lists into data-type=\"taskList\" and data-type=\"taskItem\"", () => {
+  it("converts task lists into data-type=\"taskList\" and data-type=\"taskItem\" with real checkbox inputs", () => {
     const md = "- [ ] Pending task\n- [x] Completed task";
     const html = renderLunoAiMarkdown(md);
-    expect(html).toContain("data-type=\"taskList\"");
-    expect(html).toContain("data-type=\"taskItem\"");
-    expect(html).toContain("data-checked=\"true\"");
-    expect(html).toContain("data-checked=\"false\"");
-    expect(html).toContain("Pending task");
-    expect(html).toContain("Completed task");
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html;
+
+    const list = wrapper.querySelector('ul[data-type="taskList"]');
+    expect(list).not.toBeNull();
+
+    const items = Array.from(wrapper.querySelectorAll('li[data-type="taskItem"]'));
+    expect(items).toHaveLength(2);
+    expect(items[0].getAttribute("data-checked")).toBe("false");
+    expect(items[1].getAttribute("data-checked")).toBe("true");
+
+    const checkboxes = items.map(
+      (item) => item.querySelector('label.task-checkbox-label input[type="checkbox"]') as HTMLInputElement | null
+    );
+    expect(checkboxes[0]).not.toBeNull();
+    expect(checkboxes[0]!.checked).toBe(false);
+    expect(checkboxes[0]!.disabled).toBe(true);
+    expect(checkboxes[1]).not.toBeNull();
+    expect(checkboxes[1]!.checked).toBe(true);
+    expect(checkboxes[1]!.disabled).toBe(true);
+
+    expect(items[0].querySelector(".task-item-text")?.textContent?.trim()).toBe("Pending task");
+    expect(items[1].querySelector(".task-item-text")?.textContent?.trim()).toBe("Completed task");
+  });
+
+  it("preserves nested task lists and does not steal child checkboxes onto parent bullet/ordered items", () => {
+    const md = [
+      "### Tasks",
+      "- [x] Parent task",
+      "  - [ ] Child pending",
+      "  - [x] Child done",
+      "",
+      "### Bullet Group",
+      "- Regular bullet group",
+      "  - [ ] Nested task under bullet",
+      "",
+      "### Numbered Group",
+      "1. Numbered group",
+      "   - [ ] Nested task under number",
+    ].join("\n");
+
+    const html = renderLunoAiMarkdown(md);
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html;
+
+    // Nested task list inside checked parent task
+    const parentTask = wrapper.querySelector('ul[data-type="taskList"] > li[data-type="taskItem"][data-checked="true"]');
+    expect(parentTask).not.toBeNull();
+    const parentContent = Array.from(parentTask!.children).find((el) =>
+      el.classList.contains("task-item-content")
+    );
+    expect(parentContent).toBeDefined();
+    const parentTextEl = Array.from(parentContent!.children).find(
+      (el) => el.classList.contains("task-item-text") || el.tagName === "P"
+    );
+    expect(parentTextEl?.textContent?.trim()).toBe("Parent task");
+
+    const nestedTaskList = Array.from(parentContent!.children).find(
+      (el) => el.tagName === "UL" && el.getAttribute("data-type") === "taskList"
+    );
+    expect(nestedTaskList).toBeDefined();
+    const nestedItems = Array.from(nestedTaskList!.children).filter(
+      (el) => el.tagName === "LI" && el.getAttribute("data-type") === "taskItem"
+    );
+    expect(nestedItems).toHaveLength(2);
+    expect(nestedItems[0].getAttribute("data-checked")).toBe("false");
+    expect(nestedItems[0].querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(nestedItems[1].getAttribute("data-checked")).toBe("true");
+    expect((nestedItems[1].querySelector('input[type="checkbox"]') as HTMLInputElement | null)?.checked).toBe(true);
+
+    // Regular bullet list stays regular while its nested task list becomes taskList
+    const allUls = Array.from(wrapper.querySelectorAll("ul"));
+    const regularBulletUl = allUls.find(
+      (ul) => !ul.hasAttribute("data-type") && ul.textContent?.includes("Regular bullet group")
+    );
+    expect(regularBulletUl).toBeDefined();
+    const bulletParentLi = Array.from(regularBulletUl!.children).find((el) => el.tagName === "LI");
+    expect(bulletParentLi?.getAttribute("data-type")).toBeNull();
+    expect(
+      bulletParentLi?.querySelector('ul[data-type="taskList"] li[data-type="taskItem"] input[type="checkbox"]')
+    ).not.toBeNull();
+
+    // Ordered list stays numbered while its nested task list becomes taskList
+    const orderedLi = wrapper.querySelector("ol > li");
+    expect(orderedLi).not.toBeNull();
+    expect(orderedLi?.getAttribute("data-type")).toBeNull();
+    expect(
+      orderedLi?.querySelector('ul[data-type="taskList"] li[data-type="taskItem"] input[type="checkbox"]')
+    ).not.toBeNull();
+  });
+
+  it("handles loose task lists, checklist shorthands, details blocks, and leaves code fences and links intact", () => {
+    const md = [
+      "- [] Compact empty checkbox",
+      "",
+      "[ ] Standalone open task",
+      "[x] Standalone done task",
+      "- [x](https://example.com)",
+      "",
+      "```md",
+      "[ ] Inside code fence stays literal",
+      "```",
+      "",
+      "<details>",
+      "<summary>Hidden checklist</summary>",
+      "- [ ] Inside details",
+      "</details>",
+    ].join("\n");
+
+    const html = renderLunoAiMarkdown(md);
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html;
+
+    const taskItems = Array.from(wrapper.querySelectorAll('li[data-type="taskItem"]'));
+    expect(taskItems.map((el) => el.textContent?.trim())).toEqual([
+      "Compact empty checkbox",
+      "Standalone open task",
+      "Standalone done task",
+      "Inside details",
+    ]);
+
+    // Link - [x](https://example.com) must stay a link, NOT become a checkbox
+    const link = wrapper.querySelector('a[href="https://example.com"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toBe("x");
+
+    // Fenced code block must not be rewritten into "- [ ]"
+    const codeText = wrapper.querySelector("pre code")?.textContent || "";
+    expect(codeText).toContain("[ ] Inside code fence stays literal");
+    expect(codeText).not.toContain("- [ ] Inside code fence");
+  });
+
+  it("renders wikilinks, footnotes, stripped frontmatter, and inline hashtags matching Editor", () => {
+    const md = [
+      "---",
+      "icon: lucide:Calendar",
+      "tags:",
+      "  - daily",
+      "---",
+      "# Summary #work #123",
+      "",
+      "See [[review.md|Review Notes]] and `[[literal]]`[^1].",
+      "",
+      "[^1]: Footnote **detail** here.",
+    ].join("\n");
+
+    const html = renderLunoAiMarkdown(md, {
+      stripFrontmatter: true,
+      renderHashtags: true,
+      theme: "emerald",
+      tagColorStyle: "multicolor",
+    });
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html;
+
+    // Frontmatter must not leak into rendered preview
+    expect(wrapper.textContent).not.toContain("lucide:Calendar");
+    expect(wrapper.querySelector("h1")?.textContent).toContain("Summary");
+
+    // Inline hashtag badge for #work, not pure digits #123
+    const badges = Array.from(wrapper.querySelectorAll(".inline-tag-badge"));
+    expect(badges.map((b) => b.textContent)).toEqual(["#work"]);
+
+    // Wikilink outside inline code rendered; inside inline code stays literal
+    const wikilink = wrapper.querySelector('a[data-wikilink="review.md"]');
+    expect(wikilink).not.toBeNull();
+    expect(wikilink?.textContent).toBe("Review Notes");
+    expect(wrapper.querySelector("code")?.textContent).toBe("[[literal]]");
+
+    // Footnote reference & definition
+    expect(wrapper.querySelector('sup a[data-footnote-ref="1"]')?.textContent).toBe("[1]");
+    const fnDef = wrapper.querySelector('p[data-footnote-def="1"]');
+    expect(fnDef).not.toBeNull();
+    expect(fnDef?.querySelector("strong")?.textContent).toBe("detail");
   });
 
   it("renders blockquotes and inline code cleanly", () => {

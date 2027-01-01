@@ -642,7 +642,7 @@ export default function TrashView({
           </div>
 
           {/* 2. Metric Summary Cards */}
-          <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3 shrink-0">
+          <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3 shrink-0 luno-section-enter">
             {/* Card 1: Files in Trash */}
             <div className="flex items-center gap-3.5 rounded-xl border border-border/70 bg-card p-3.5 shadow-sm hover:border-primary/60 hover:bg-muted/50 transition-all">
               <Files className="h-5 w-5 text-foreground/80 shrink-0 stroke-[1.8]" />
@@ -675,7 +675,7 @@ export default function TrashView({
 
           {/* 3. Table Container (Full Width) */}
           <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden w-full">
-            <div className="flex flex-1 flex-col rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden min-w-0">
+            <div className="flex flex-1 flex-col rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden min-w-0 luno-section-enter">
               {/* Table Header with Grayish Background (like Editor table) */}
               <div className="flex items-center px-4 py-2.5 bg-muted/60 dark:bg-muted/40 border-b border-border/50 text-xs font-semibold text-foreground shrink-0 select-none min-w-0">
                 <div className="w-6 flex items-center justify-center shrink-0">

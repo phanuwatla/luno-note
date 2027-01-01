@@ -17,6 +17,8 @@ import {
 import { getWrongLanguageCandidate } from "@/lib/wrongLanguageDetector";
 import { applyKeyboardSwitchAfterFix } from "@/lib/fixLanguageSystem";
 import { lowlight } from "@/lib/syntaxHighlighter";
+import { matchInlineMathAt, renderKatexInnerHtml } from "@/lib/katexMath";
+import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import ToggleNodeView from "@/components/ToggleNodeView";
 import { collapseBlockInTransaction, livePreviewPluginKey } from "./livePreview";
 
@@ -227,6 +229,7 @@ function collectSpellCheckDecorationsForNode(
     node.type.name === "codeBlock" ||
     node.type.name === "codeBlockLowlight" ||
     node.type.name === "mathBlock" ||
+    node.type.name === "mathInline" ||
     node.type.name === "image"
   ) {
     return false;
@@ -1920,6 +1923,337 @@ export const CustomTaskItem = TaskItem.extend({
           prevRenderedAttributeKeys = newKeys;
           return true;
         },
+      };
+    };
+  },
+});
+
+/**
+ * Inline KaTeX Math node (`$...$`).
+ * Renders KaTeX HTML via vanilla DOM NodeView and supports inline click-to-edit in WYSIWYG mode
+ * (while delegating to Obsidian-style raw expansion when Live Preview mode is active).
+ */
+export const MathInline = TiptapNode.create({
+  name: "mathInline",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      latex: {
+        default: "",
+        parseHTML: (element) => (element as HTMLElement).getAttribute("data-latex") || "",
+        renderHTML: (attributes) => ({ "data-latex": attributes.latex || "" }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'span[data-type="math-inline"]' }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    const latex = String(node.attrs.latex || "");
+    return [
+      "span",
+      mergeAttributes(HTMLAttributes, {
+        "data-type": "math-inline",
+        "data-latex": latex,
+        class: "luno-math-inline",
+        role: "math",
+        "aria-label": latex,
+      }),
+      `$${latex}$`,
+    ];
+  },
+
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      let currentNode = node;
+      let isEditing = false;
+
+      const dom = document.createElement("span");
+      dom.className = "luno-math-inline";
+      dom.setAttribute("data-type", "math-inline");
+      dom.setAttribute("role", "math");
+      dom.contentEditable = "false";
+
+      const renderDisplay = () => {
+        const latex = String(currentNode.attrs.latex || "");
+        dom.setAttribute("data-latex", latex);
+        dom.setAttribute("aria-label", latex);
+        dom.classList.remove("luno-math-editing");
+        dom.innerHTML = sanitizeHtml(renderKatexInnerHtml(latex, false));
+      };
+
+      const startEditing = () => {
+        if (isEditing || !editor.isEditable) return;
+        // Let Live Preview handle inline expansion natively when active
+        if (editor.view.dom.classList.contains("luno-reading-live-preview")) return;
+
+        isEditing = true;
+        dom.classList.add("luno-math-editing");
+        dom.innerHTML = "";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = String(currentNode.attrs.latex || "");
+        input.className = "luno-math-inline-input";
+        input.setAttribute("aria-label", "LaTeX");
+        input.size = Math.max(4, Math.min(48, input.value.length + 2));
+
+        let committed = false;
+        const commit = (cancel: boolean) => {
+          if (committed) return;
+          committed = true;
+          isEditing = false;
+          const pos = typeof getPos === "function" ? getPos() : undefined;
+          if (!cancel && typeof pos === "number") {
+            const nextLatex = input.value.trim();
+            if (!nextLatex) {
+              editor
+                .chain()
+                .focus()
+                .deleteRange({ from: pos, to: pos + currentNode.nodeSize })
+                .run();
+              return;
+            }
+            if (nextLatex !== String(currentNode.attrs.latex || "")) {
+              const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+                ...currentNode.attrs,
+                latex: nextLatex,
+              });
+              editor.view.dispatch(tr);
+            }
+          }
+          renderDisplay();
+          editor.commands.focus();
+        };
+
+        input.addEventListener("input", () => {
+          input.size = Math.max(4, Math.min(48, input.value.length + 2));
+        });
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            commit(false);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            commit(true);
+          }
+        });
+        input.addEventListener("blur", () => commit(false));
+
+        dom.appendChild(input);
+        requestAnimationFrame(() => {
+          input.focus();
+          input.select();
+        });
+      };
+
+      dom.addEventListener("click", (event) => {
+        if (isEditing) return;
+        if (!editor.isEditable) return;
+        if (editor.view.dom.classList.contains("luno-reading-live-preview")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        startEditing();
+      });
+
+      renderDisplay();
+
+      return {
+        dom,
+        update: (updatedNode) => {
+          if (updatedNode.type.name !== "mathInline") return false;
+          currentNode = updatedNode;
+          if (!isEditing) {
+            renderDisplay();
+          }
+          return true;
+        },
+        stopEvent: () => isEditing,
+        ignoreMutation: () => true,
+      };
+    };
+  },
+
+  addProseMirrorPlugins() {
+    const mathType = this.type;
+    const editorRef = this.editor;
+    return [
+      inputRules({
+        rules: [
+          new InputRule(
+            /(?:^|[^\\$])(\$[^$\s\r\n](?:\\\$|[^$\r\n])*?\$)$/,
+            (state, match, start, end) => {
+              // In Live Preview mode, leave raw text in the active block so collapse parses it cleanly
+              if (editorRef?.view?.dom?.classList.contains("luno-reading-live-preview")) {
+                return null;
+              }
+              const rawToken = match[1];
+              if (!rawToken) return null;
+              const matched = matchInlineMathAt(rawToken, 0, false);
+              if (!matched || matched.displayMode) return null;
+
+              const tokenStart = end - rawToken.length;
+              return state.tr.replaceWith(tokenStart, end, mathType.create({ latex: matched.latex }));
+            },
+            { inCodeMark: false, inCode: false }
+          ),
+        ],
+      }),
+    ];
+  },
+});
+
+/**
+ * Display / Block KaTeX Math node (`$$...$$`).
+ * Renders centered KaTeX display HTML with click-to-edit textarea in editable mode.
+ */
+export const MathBlock = TiptapNode.create({
+  name: "mathBlock",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      latex: {
+        default: "",
+        parseHTML: (element) => (element as HTMLElement).getAttribute("data-latex") || "",
+        renderHTML: (attributes) => ({ "data-latex": attributes.latex || "" }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="math-block"]' }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    const latex = String(node.attrs.latex || "");
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, {
+        "data-type": "math-block",
+        "data-latex": latex,
+        class: "luno-math-block",
+        role: "math",
+        "aria-label": latex,
+      }),
+      `$$\n${latex}\n$$`,
+    ];
+  },
+
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      let currentNode = node;
+      let isEditing = false;
+
+      const dom = document.createElement("div");
+      dom.className = "luno-math-block";
+      dom.setAttribute("data-type", "math-block");
+      dom.setAttribute("role", "math");
+      dom.contentEditable = "false";
+
+      const renderDisplay = () => {
+        const latex = String(currentNode.attrs.latex || "");
+        dom.setAttribute("data-latex", latex);
+        dom.setAttribute("aria-label", latex);
+        dom.classList.remove("luno-math-editing");
+        dom.innerHTML = sanitizeHtml(renderKatexInnerHtml(latex, true));
+      };
+
+      const startEditing = () => {
+        if (isEditing || !editor.isEditable) return;
+
+        isEditing = true;
+        dom.classList.add("luno-math-editing");
+        dom.innerHTML = "";
+
+        const textarea = document.createElement("textarea");
+        textarea.value = String(currentNode.attrs.latex || "");
+        textarea.className = "luno-math-block-input";
+        textarea.setAttribute("aria-label", "LaTeX");
+        textarea.rows = Math.max(2, Math.min(10, textarea.value.split("\n").length));
+
+        let committed = false;
+        const commit = (cancel: boolean) => {
+          if (committed) return;
+          committed = true;
+          isEditing = false;
+          const pos = typeof getPos === "function" ? getPos() : undefined;
+          if (!cancel && typeof pos === "number") {
+            const nextLatex = textarea.value.trim();
+            if (!nextLatex) {
+              editor
+                .chain()
+                .focus()
+                .deleteRange({ from: pos, to: pos + currentNode.nodeSize })
+                .run();
+              return;
+            }
+            if (nextLatex !== String(currentNode.attrs.latex || "")) {
+              const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+                ...currentNode.attrs,
+                latex: nextLatex,
+              });
+              editor.view.dispatch(tr);
+            }
+          }
+          renderDisplay();
+          editor.commands.focus();
+        };
+
+        textarea.addEventListener("input", () => {
+          textarea.rows = Math.max(2, Math.min(10, textarea.value.split("\n").length));
+        });
+        textarea.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            event.stopPropagation();
+            commit(false);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            commit(true);
+          }
+        });
+        textarea.addEventListener("blur", () => commit(false));
+
+        dom.appendChild(textarea);
+        requestAnimationFrame(() => {
+          textarea.focus();
+          textarea.select();
+        });
+      };
+
+      dom.addEventListener("click", (event) => {
+        if (isEditing || !editor.isEditable) return;
+        event.preventDefault();
+        event.stopPropagation();
+        startEditing();
+      });
+
+      renderDisplay();
+
+      return {
+        dom,
+        update: (updatedNode) => {
+          if (updatedNode.type.name !== "mathBlock") return false;
+          currentNode = updatedNode;
+          if (!isEditing) {
+            renderDisplay();
+          }
+          return true;
+        },
+        stopEvent: () => isEditing,
+        ignoreMutation: () => true,
       };
     };
   },

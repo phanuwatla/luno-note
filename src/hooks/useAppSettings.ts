@@ -1,4 +1,4 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { MotionConfig } from "framer-motion";
 import { isIconPackId, type IconPackId } from "@/lib/iconPackTypes";
 import {
@@ -13,7 +13,8 @@ import {
 } from "@/lib/shortcuts";
 import { safeSetLocalStorageItem } from "@/lib/storageUtils";
 import { getContrastToneFromLuminance } from "@/lib/colorContrast";
-import { applyVisualThemeToneHarmony } from "@/lib/visualThemeHarmony";
+import { requestVisualThemeToneHarmony } from "@/lib/visualThemeToneRules";
+import { syncStartupAppearanceFromDom } from "@/lib/startupAppearance";
 import { buildLunoLogoSvg, LUNO_LOGO_ASPECT_RATIO } from "@/lib/lunoLogoPalette";
 
 export type AppTheme =
@@ -128,7 +129,14 @@ export function applyCustomAccentCssVars(
     appearanceStyleTone ||
     ((document.documentElement.getAttribute("data-app-style-tone") as AppearanceStyleTone) || "match-accent");
   if (activeStyleTone === "match-accent") {
-    applyVisualThemeToneHarmony(activeStyle, "match-accent", "custom", resolvedHex);
+    const matchedOpt = APPEARANCE_STYLE_OPTIONS.find((o) => o.id === activeStyle);
+    requestVisualThemeToneHarmony({
+      appearanceStyle: activeStyle,
+      appearanceStyleTone: "match-accent",
+      accentTheme: "custom",
+      customAccentColor: resolvedHex,
+      recommendedTheme: matchedOpt?.recommendedTheme,
+    });
   }
   document.documentElement.setAttribute("data-app-theme", "custom");
   document.documentElement.setAttribute("data-custom-accent-color", resolvedHex);
@@ -3047,15 +3055,35 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const activeStyle = settings.appearanceStyle || "default";
     const activeStyleTone = settings.appearanceStyleTone || "match-accent";
-    applyVisualThemeToneHarmony(
-      activeStyle,
-      activeStyleTone,
-      settings.theme,
-      settings.customAccentColor
-    );
+    const matchedStyleOpt = APPEARANCE_STYLE_OPTIONS.find((o) => o.id === activeStyle);
+    const syncBootAppearance = () => {
+      syncStartupAppearanceFromDom({
+        colorScheme: settings.colorScheme,
+        isDark: resolveIsDarkColorScheme(settings.colorScheme),
+        appearanceStyle: activeStyle,
+        theme: settings.theme,
+        fontFamily: settings.fontFamily,
+        animationsEnabled: settings.enableAnimations !== false,
+      });
+    };
+
+    requestVisualThemeToneHarmony({
+      appearanceStyle: activeStyle,
+      appearanceStyleTone: activeStyleTone,
+      accentTheme: settings.theme,
+      customAccentColor: settings.customAccentColor,
+      recommendedTheme: matchedStyleOpt?.recommendedTheme,
+      onApplied: () => {
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(syncBootAppearance);
+        } else {
+          syncBootAppearance();
+        }
+      },
+    });
     document.documentElement.setAttribute("data-app-theme", settings.theme);
     document.documentElement.setAttribute("data-app-style", activeStyle);
     document.documentElement.setAttribute("data-app-style-tone", activeStyleTone);
@@ -3081,12 +3109,39 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
     applyCustomThemeVars();
 
-    if (settings.theme === "custom" && settings.colorScheme === "system" && typeof window !== "undefined" && window.matchMedia) {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      const handleMqChange = () => applyCustomThemeVars();
-      mq.addEventListener("change", handleMqChange);
-      return () => mq.removeEventListener("change", handleMqChange);
+    let rafId: number | null = null;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(syncBootAppearance);
+    } else {
+      syncBootAppearance();
     }
+
+    if (settings.colorScheme === "system" && typeof window !== "undefined" && window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const handleMqChange = () => {
+        if (settings.theme === "custom") {
+          applyCustomThemeVars();
+        }
+        if (typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(syncBootAppearance);
+        } else {
+          syncBootAppearance();
+        }
+      };
+      mq.addEventListener("change", handleMqChange);
+      return () => {
+        if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(rafId);
+        }
+        mq.removeEventListener("change", handleMqChange);
+      };
+    }
+
+    return () => {
+      if (rafId !== null && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [
     settings.theme,
     settings.customAccentColor,
@@ -3096,6 +3151,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     settings.editorFontFamily,
     settings.colorScheme,
     settings.language,
+    settings.enableAnimations,
   ]);
 
   // Dynamically update document favicon with tailored theme-adaptive SVG palette (debounced so rapid color changes stay smooth)
@@ -3200,9 +3256,10 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("luno_gemini_model_downgraded", handleModelDowngraded);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const apply = (dark: boolean) => {
       document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
     };
     if (settings.colorScheme === "dark") {
       apply(true);
@@ -3217,7 +3274,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     }
   }, [settings.colorScheme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const syncCustomTextColors = () => {
       applyCustomTextColorCssVars({
         interfaceColor: settings.customInterfaceTextColor,
@@ -3227,6 +3284,14 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         appearanceStyleTone: settings.appearanceStyleTone || "match-accent",
         theme: settings.theme,
         customAccentColor: settings.customAccentColor,
+      });
+      syncStartupAppearanceFromDom({
+        colorScheme: settings.colorScheme,
+        isDark: resolveIsDarkColorScheme(settings.colorScheme),
+        appearanceStyle: settings.appearanceStyle || "default",
+        theme: settings.theme,
+        fontFamily: settings.fontFamily,
+        animationsEnabled: settings.enableAnimations !== false,
       });
     };
 

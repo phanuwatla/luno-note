@@ -1,3 +1,37 @@
+## Release Notes - Luno Note v1.6.5
+
+### Overview
+Luno Note version 1.6.5 introduces **Native KaTeX LaTeX Math & `mhchem` Chemistry** across Markdown editing, Live Preview, and Luno AI, delivers **Instant Theme-Matched Startup & Lighter Lazy-Loaded Performance**, upgrades Luno AI with **Structured Office/PDF/EPUB File Extraction**, **Direct Clipboard Image Paste**, **Split-View Attachment Previews**, **Faster Gemini Auto-Model Hedging**, and **Content-Aligned Contextual Follow-Up Chips**, launches **Theme-Aware Template Miniature Previews**, aligns **Relations Graph & Right Panel Backlinks 1:1** across formats, hardens **Windows System Fix Language**, and continues **Unified System Motion** across additional core views.
+
+### Key Improvements & New Features
+
+#### 1. Native KaTeX LaTeX Math & Chemistry (`mhchem`)
+- **Full Math & Chemistry Support**: Write inline (`$...$`) and block (`$$...$$`) LaTeX expressions and `mhchem` chemical formulas with click-to-edit LaTeX inputs, Obsidian-style Live Preview inline expansion, currency-safe parsing (`$50-$100` stays literal), and lossless Markdown round-tripping.
+- **Luno AI Math & Rich Markdown Parity**: Render KaTeX equations (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), footnotes, `#tag` badges, and frontmatter-stripped document previews directly in Luno AI chat and action cards.
+
+#### 2. Instant Theme-Matched Startup & On-Demand Performance
+- **Zero-Flash Boot**: Restore active Dark/Light mode, Visual Style, and cached Theme Color Tone on Frame 0 synced with native Electron window backgrounds and single-frame reveal.
+- **Lighter Cold Launch & Preserved Tab Sessions**: Lazy-loaded heavy editors, floating utilities, modals, and `electron-updater`, deferred Google Fonts, split `react-vendor` chunks, and dedicated per-tab Editor and PDF session state retention across tab switches.
+
+#### 3. Luno AI Document Intelligence, Image Paste, Split-View Previews & Smart Follow-Ups
+- **Structured Multi-Format File Reading**: Read `.pptx`, `.odp`, `.docx`, `.odt`, `.xlsx`, `.ods`, `.csv`, `.pdf` (including the active open unlocked PDF), `.epub`, `.rtf`, and `.canvas` files cleanly for AI analysis.
+- **Direct Image Paste & Split-View Attachment Inspection**: Paste up to 4 images directly via `Ctrl+V` or right-click Paste with automatic format normalization, and click any attached file or image chip in Luno AI to open it side-by-side in Split View.
+- **Faster Replies & Contextual Follow-Ups**: Added Gemini Auto-model parallel hedging and busy cooldowns, larger Ollama attachment context budgets, and content-aligned Contextual Follow-Up Chips matched to your active chat language.
+
+#### 4. Template Miniature Previews & Cross-Format Relations Graph 1:1 Parity
+- **Template Mini Previews**: Added live theme-aware wireframe previews on Home Split-Peek cards and the 6-category Templates catalog (`Work`, `Daily`, `Study`, `Dev`, `Web`, `General`), preserving scroll position when returning from template preview.
+- **Unified Relations & Backlinks Engine**: Relations Graph and Right Panel Backlinks now share identical cross-format link resolution across Markdown, Canvas, Plain Text, HTML/CSS/JS, and local media while safely excluding code blocks, comments, decorative stickers, external URLs, and locked notes.
+
+#### 5. System Fix Language Hardening, Live Tone Previews & Unified Motion Continuation
+- **Fix Language Reliability**: Added Alt/Win menu suppression (`VK_MENU_MASK`), extended navigation key handling, clipboard retry resilience, key auto-repeat filtering, and `contentEditable` selection host recovery.
+- **Settings Polish & Motion Continuation**: Live Theme Color Tone mini mockup previews on Settings cards, refined narrow-pane Breadcrumbs and active tab corners, plus Luno's standard GPU-composited motion (`luno-section-enter`, `luno-bar-enter`) extended to Tags, Trash, Templates category switches, Home Tip of the Day transitions, Luno AI attachment and follow-up strips, Icon Picker grids, and Editor AI Diff panels.
+
+### Installation and Updates
+- **Windows (x64)**: Download `luno-note-setup-1.6.5.exe` below.
+- **In-App Auto-Update**: Existing desktop installations update automatically via the sidebar Luno logo menu or **Settings > Check for Updates**.
+
+---
+
 ## Release Notes - Luno Note v1.6.4
 
 ### Overview

@@ -3,21 +3,29 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { GlobalTextContextMenu } from "./GlobalTextContextMenu";
 import {
+  TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT,
   attachTextContextMenuToIframe,
   computeClampedMenuPosition,
   resolveTextContextMenuTarget,
+  type TextContextPasteImageEventDetail,
 } from "@/lib/textContextMenuUtils";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const clipboardMocks = vi.hoisted(() => ({
   copyToClipboard: vi.fn(async (_text: string) => true),
   readTextFromClipboard: vi.fn(async () => "pasted text"),
+  readImageFromClipboard: vi.fn(async () => null as { dataUrl: string; fileName?: string; mimeType?: string } | null),
 }));
 
-vi.mock("@/lib/clipboardUtils", () => ({
-  copyToClipboard: clipboardMocks.copyToClipboard,
-  readTextFromClipboard: clipboardMocks.readTextFromClipboard,
-}));
+vi.mock("@/lib/clipboardUtils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/clipboardUtils")>();
+  return {
+    ...actual,
+    copyToClipboard: clipboardMocks.copyToClipboard,
+    readTextFromClipboard: clipboardMocks.readTextFromClipboard,
+    readImageFromClipboard: clipboardMocks.readImageFromClipboard,
+  };
+});
 
 function ControlledTextFields() {
   const [inputVal, setInputVal] = useState("hello world");
@@ -70,6 +78,8 @@ describe("GlobalTextContextMenu", () => {
     clipboardMocks.copyToClipboard.mockResolvedValue(true);
     clipboardMocks.readTextFromClipboard.mockReset();
     clipboardMocks.readTextFromClipboard.mockResolvedValue("pasted text");
+    clipboardMocks.readImageFromClipboard.mockReset();
+    clipboardMocks.readImageFromClipboard.mockResolvedValue(null);
     localStorage.removeItem("notes-app-settings");
     document.documentElement.lang = "en";
   });
@@ -370,5 +380,59 @@ describe("GlobalTextContextMenu", () => {
       left: 8,
       top: 8,
     });
+  });
+
+  it("dispatches paste-image event on opt-in textarea when clicking Paste with an image in clipboard", async () => {
+    const sampleDataUrl =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    clipboardMocks.readTextFromClipboard.mockResolvedValueOnce("");
+    clipboardMocks.readImageFromClipboard.mockResolvedValueOnce({
+      dataUrl: sampleDataUrl,
+      fileName: "clip-shot.png",
+      mimeType: "image/png",
+    });
+
+    const received: TextContextPasteImageEventDetail[] = [];
+
+    function ImagePasteTextareaHarness() {
+      const [val, setVal] = useState("");
+      return (
+        <div>
+          <GlobalTextContextMenu />
+          <textarea
+            aria-label="ai-paste-textarea"
+            data-luno-accept-image-paste="true"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+          />
+        </div>
+      );
+    }
+
+    render(<ImagePasteTextareaHarness />);
+    const textarea = screen.getByLabelText("ai-paste-textarea") as HTMLTextAreaElement;
+    const onPasteImg = (event: Event) => {
+      event.preventDefault();
+      received.push((event as CustomEvent<TextContextPasteImageEventDetail>).detail);
+    };
+    textarea.addEventListener(TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT, onPasteImg);
+
+    try {
+      textarea.focus();
+      fireEvent.contextMenu(textarea, { clientX: 80, clientY: 80 });
+      fireEvent.click(screen.getByRole("menuitem", { name: /Paste/i }));
+
+      await waitFor(() => {
+        expect(received).toHaveLength(1);
+      });
+      expect(received[0]).toMatchObject({
+        dataUrl: sampleDataUrl,
+        fileName: "clip-shot.png",
+        mimeType: "image/png",
+      });
+      expect(textarea.value).toBe("");
+    } finally {
+      textarea.removeEventListener(TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT, onPasteImg);
+    }
   });
 });

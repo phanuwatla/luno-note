@@ -146,6 +146,12 @@ export interface ElectronAPI {
   isFullScreen?: () => Promise<boolean>;
   snapWindow?: (boundsRatio: { xRatio: number; yRatio: number; wRatio: number; hRatio: number }) => void;
   close?: () => void;
+  syncWindowAppearance?: (payload: {
+    backgroundColor: string;
+    isDark: boolean;
+    colorScheme: "light" | "dark" | "system";
+  }) => void;
+  notifyAppReady?: () => void;
   isMaximized?: () => Promise<boolean>;
   setZoomFactor?: (factor: number) => void;
   getZoomFactor?: () => number;

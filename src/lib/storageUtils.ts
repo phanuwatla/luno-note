@@ -1,4 +1,5 @@
 import { isEncryptedNote } from "./noteCrypto";
+import { isAttachmentPreviewTabId } from "./systemTabs";
 
 export const APP_SETTINGS_STORAGE_KEY = "notes-app-settings";
 export const NOTES_DATA_STORAGE_KEY = "notes-app-data";
@@ -32,6 +33,9 @@ const TIER1_PREFIXES = [
 const TIER1_EXACT_KEYS = new Set<string>([
   "luno_gemini_exhausted_models",
   "luno_gemini_specialized_models",
+  "luno_gemini_busy_models_v1",
+  "luno_gemini_last_fast_auto_model_v1",
+  "luno_gemini_thinking_strategy_v1",
   "luno_browser_history",
   "luno_last_settings_category",
   "luno_last_help_category",
@@ -349,7 +353,7 @@ export function saveNoteRecoveryBackup(
   content: string,
 ): boolean {
   const noteId = note?.id;
-  if (!noteId) return false;
+  if (!noteId || isAttachmentPreviewTabId(noteId)) return false;
 
   if (note?.isLocked || isEncryptedNote(content)) {
     clearNoteRecoveryBackup(noteId, note?.fileName);

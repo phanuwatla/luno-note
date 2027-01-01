@@ -134,7 +134,7 @@ export default function AiAssistantPanel({
       </div>
 
       {/* Content Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs luno-section-enter">
         {/* Action Title & Model Badge */}
         <div className="flex items-center justify-between font-medium text-foreground gap-2">
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">

@@ -194,12 +194,15 @@ function stepSimulation(
   edges: GraphEdge[],
   visibleNodeMap: Map<string, boolean>,
   alpha: number,
-  draggedNodeId: string | null = null
+  draggedNodeId: string | null = null,
+  effectiveDegreeMap?: Map<string, number>
 ) {
   if (alpha <= 0.001 || nodes.length === 0) return;
 
   const nodeMap = new Map<string, GraphNode>();
   nodes.forEach((n) => nodeMap.set(n.id, n));
+  const getDegree = (n: GraphNode) =>
+    effectiveDegreeMap ? (effectiveDegreeMap.get(n.id) ?? 0) : n.degree;
 
   // 1. Repulsion between visible node pairs (Stronger for orphan nodes)
   for (let i = 0; i < nodes.length; i++) {
@@ -215,7 +218,7 @@ function stepSimulation(
       const distSq = Math.max(dx * dx + dy * dy, 350);
       const dist = Math.sqrt(distSq);
 
-      const isOrphanPair = n1.degree === 0 || n2.degree === 0;
+      const isOrphanPair = getDegree(n1) === 0 || getDegree(n2) === 0;
       const repFactor = isOrphanPair ? 2200 : 1350;
       const force = (alpha * repFactor) / distSq;
       const fx = (dx / dist) * force;
@@ -267,7 +270,7 @@ function stepSimulation(
     if (!n1 || !n2 || visibleNodeMap.get(n1.id) === false || visibleNodeMap.get(n2.id) === false) return;
 
     nodes.forEach((n) => {
-      if (visibleNodeMap.get(n.id) === false || n.id === n1.id || n.id === n2.id || n.degree > 0) return;
+      if (visibleNodeMap.get(n.id) === false || n.id === n1.id || n.id === n2.id || getDegree(n) > 0) return;
 
       const segDx = n2.x - n1.x;
       const segDy = n2.y - n1.y;
@@ -389,44 +392,71 @@ export function RelationsView({
   // Build raw graph data from notes
   const rawGraph = useMemo(() => buildNoteGraph(notes), [notes]);
 
-  const noteCount = useMemo(
-    () => rawGraph.nodes.filter((n) => n.nodeType === "note" || !n.nodeType).length,
-    [rawGraph.nodes]
-  );
-  const imageCount = useMemo(
-    () => rawGraph.nodes.filter((n) => n.nodeType === "image").length,
-    [rawGraph.nodes]
-  );
-  const videoCount = useMemo(
-    () => rawGraph.nodes.filter((n) => n.nodeType === "video").length,
-    [rawGraph.nodes]
-  );
-  const audioCount = useMemo(
-    () => rawGraph.nodes.filter((n) => n.nodeType === "audio").length,
-    [rawGraph.nodes]
-  );
-  const fileCount = useMemo(
-    () => rawGraph.nodes.filter((n) => n.nodeType === "file").length,
-    [rawGraph.nodes]
-  );
+  // Compute effective degree counting only edges whose endpoints pass the active media filter
+  const effectiveDegreeMap = useMemo(() => {
+    const degMap = new Map<string, number>();
+    const allowedIds = new Set<string>();
+    rawGraph.nodes.forEach((node) => {
+      if (!showImages && node.nodeType && node.nodeType !== "note") return;
+      allowedIds.add(node.id);
+      degMap.set(node.id, 0);
+    });
+    rawGraph.edges.forEach((edge) => {
+      if (allowedIds.has(edge.source) && allowedIds.has(edge.target)) {
+        degMap.set(edge.source, (degMap.get(edge.source) ?? 0) + 1);
+        degMap.set(edge.target, (degMap.get(edge.target) ?? 0) + 1);
+      }
+    });
+    return degMap;
+  }, [rawGraph, showImages]);
 
-  // Visible nodes filtered by orphan toggle and image/media toggle
+  // Visible nodes filtered by media toggle and effective unlinked (orphan) status
   const visibleNodeMap = useMemo(() => {
     const map = new Map<string, boolean>();
-    const currentNodes = nodesRef.current.length > 0 ? nodesRef.current : rawGraph.nodes;
-    currentNodes.forEach((node) => {
+    rawGraph.nodes.forEach((node) => {
       if (!showImages && node.nodeType && node.nodeType !== "note") {
         map.set(node.id, false);
         return;
       }
-      if (!showOrphans && node.degree === 0) {
+      if (!showOrphans && (effectiveDegreeMap.get(node.id) ?? 0) === 0) {
         map.set(node.id, false);
         return;
       }
       map.set(node.id, true);
     });
     return map;
-  }, [showOrphans, showImages, rawGraph]);
+  }, [rawGraph, showOrphans, showImages, effectiveDegreeMap]);
+
+  const noteCount = useMemo(
+    () =>
+      rawGraph.nodes.filter(
+        (n) => (n.nodeType === "note" || !n.nodeType) && visibleNodeMap.get(n.id) !== false
+      ).length,
+    [rawGraph.nodes, visibleNodeMap]
+  );
+  const imageCount = useMemo(
+    () => rawGraph.nodes.filter((n) => n.nodeType === "image" && visibleNodeMap.get(n.id) !== false).length,
+    [rawGraph.nodes, visibleNodeMap]
+  );
+  const videoCount = useMemo(
+    () => rawGraph.nodes.filter((n) => n.nodeType === "video" && visibleNodeMap.get(n.id) !== false).length,
+    [rawGraph.nodes, visibleNodeMap]
+  );
+  const audioCount = useMemo(
+    () => rawGraph.nodes.filter((n) => n.nodeType === "audio" && visibleNodeMap.get(n.id) !== false).length,
+    [rawGraph.nodes, visibleNodeMap]
+  );
+  const fileCount = useMemo(
+    () => rawGraph.nodes.filter((n) => n.nodeType === "file" && visibleNodeMap.get(n.id) !== false).length,
+    [rawGraph.nodes, visibleNodeMap]
+  );
+  const visibleEdgesCount = useMemo(
+    () =>
+      rawGraph.edges.filter(
+        (edge) => visibleNodeMap.get(edge.source) !== false && visibleNodeMap.get(edge.target) !== false
+      ).length,
+    [rawGraph.edges, visibleNodeMap]
+  );
 
   const matchedNodes = useMemo(() => {
     if (!searchQuery.trim()) return [];
@@ -777,7 +807,7 @@ export function RelationsView({
     nodesRef.current.forEach((n) => vMap.set(n.id, visibleNodeMap.get(n.id) !== false));
     let warmupAlpha = 1.0;
     for (let step = 0; step < 25; step++) {
-      stepSimulation(nodesRef.current, edgesRef.current, vMap, warmupAlpha);
+      stepSimulation(nodesRef.current, edgesRef.current, vMap, warmupAlpha, null, effectiveDegreeMap);
       warmupAlpha *= 0.90;
     }
     simulationAlphaRef.current = enableAnimations ? 0.35 : 0;
@@ -785,7 +815,7 @@ export function RelationsView({
     // 3. Center graph at 100% zoom and centered
     centerGraph();
     wakeLoopRef.current();
-  }, [notes, visibleNodeMap, centerGraph, enableAnimations]);
+  }, [notes, visibleNodeMap, effectiveDegreeMap, centerGraph, enableAnimations]);
 
   // Main Simulation & Render Loop (Demand-driven: sleeps at 0% CPU when hidden or converged)
   useEffect(() => {
@@ -940,7 +970,8 @@ export function RelationsView({
           edgesRef.current,
           visibleNodeMap,
           simulationAlphaRef.current,
-          isDraggingNodeRef.current?.id || null
+          isDraggingNodeRef.current?.id || null,
+          effectiveDegreeMap
         );
         simulationAlphaRef.current *= enableAnimations ? 0.982 : 0.92;
         if (simulationAlphaRef.current > 0.003) {
@@ -1001,8 +1032,10 @@ export function RelationsView({
         const dx = n2.x - n1.x;
         const dy = n2.y - n1.y;
         const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const r1 = (getNodeBaseRadius(n1.degree) * zoomGrowthFactor) / k;
-        const r2 = (getNodeBaseRadius(n2.degree) * zoomGrowthFactor) / k;
+        const d1 = effectiveDegreeMap.get(n1.id) ?? n1.degree;
+        const d2 = effectiveDegreeMap.get(n2.id) ?? n2.degree;
+        const r1 = (getNodeBaseRadius(d1) * zoomGrowthFactor) / k;
+        const r2 = (getNodeBaseRadius(d2) * zoomGrowthFactor) / k;
 
         // Draw only the visible segment between the two node perimeters
         if (dist > r1 + r2) {
@@ -1030,7 +1063,7 @@ export function RelationsView({
       });
 
       // Draw Nodes
-      // Obsidian-style zoom-based label visibility: hide labels on full graph zoom-out with many nodes, show when zoomed in
+      // Zoom-based label visibility: hide labels when zoomed out on dense graphs, show when zoomed in
       const isZoomedInEnough = currentZoomRatio >= 1.35 || (visibleNodesCount <= 20 && currentZoomRatio >= 0.9);
 
       currentNodes.forEach((node) => {
@@ -1060,7 +1093,8 @@ export function RelationsView({
         }
         hoverProgressMap.current.set(node.id, currentProgress);
 
-        const rScreen = getNodeBaseRadius(node.degree) * zoomGrowthFactor;
+        const effectiveDegree = effectiveDegreeMap.get(node.id) ?? node.degree;
+        const rScreen = getNodeBaseRadius(effectiveDegree) * zoomGrowthFactor;
         const radiusWorld = (rScreen * (1 + currentProgress * 0.35)) / k;
 
         // 1. Solid Background Mask (Prevents ANY background/connection lines from shining through)
@@ -1069,7 +1103,7 @@ export function RelationsView({
         ctx.fillStyle = canvasBg;
         ctx.fill();
 
-        // 2. Main Node Circle (Clean borderless antialiased circle, pure Obsidian style)
+        // 2. Main Node Circle (Clean borderless antialiased circle)
         ctx.beginPath();
         ctx.arc(node.x, node.y, radiusWorld, 0, Math.PI * 2);
 
@@ -1090,7 +1124,7 @@ export function RelationsView({
         }
         ctx.fill();
 
-        // 3. Draw Labels (Clean typography, scales smoothly with zoom like Obsidian)
+        // 3. Draw Labels (Clean typography that scales smoothly with zoom)
         const shouldShowLabel =
           isHighlighted ||
           isSelected ||
@@ -1151,7 +1185,7 @@ export function RelationsView({
         cancelAnimationFrame(simAnimFrameRef.current);
       }
     };
-  }, [visibleNodeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.appearanceStyle, settings?.appearanceStyleTone, settings?.theme, settings?.customAccentColor, settings?.fontFamily, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
+  }, [visibleNodeMap, effectiveDegreeMap, hoveredNodeId, selectedNodeId, searchMatchedNodeIds, showLabels, settings?.colorScheme, settings?.appearanceStyle, settings?.appearanceStyleTone, settings?.theme, settings?.customAccentColor, settings?.fontFamily, settings?.showFileExtensions, rawGraph, centerGraph, enableAnimations]);
 
   // Mouse / Pointer Event Handlers
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
@@ -1195,7 +1229,7 @@ export function RelationsView({
         const screenNodeY = node.y * k + panY;
         const dist = Math.hypot(px - screenNodeX, py - screenNodeY);
 
-        const rScreen = getNodeBaseRadius(node.degree) * zoomGrowthFactor;
+        const rScreen = getNodeBaseRadius(effectiveDegreeMap.get(node.id) ?? node.degree) * zoomGrowthFactor;
         // Generous screen hit radius: node radius + 6px (minimum 14px for effortless targeting)
         const hitRadiusScreen = Math.max(rScreen + 6, 14);
 
@@ -1231,7 +1265,7 @@ export function RelationsView({
 
         const screenNodeX = node.x * k + panX;
         const screenNodeY = node.y * k + panY;
-        const rScreen = getNodeBaseRadius(node.degree) * zoomGrowthFactor;
+        const rScreen = getNodeBaseRadius(effectiveDegreeMap.get(node.id) ?? node.degree) * zoomGrowthFactor;
 
         // Label box in screen pixels
         const labelHalfWidthScreen = Math.min(180, (node.label.length * (screenFontSize * 0.6)) / 2 + 8);
@@ -1253,7 +1287,7 @@ export function RelationsView({
 
       return closestLabelNode;
     },
-    [visibleNodeMap, rawGraph.nodes, showLabels, searchMatchedNodeIds, selectedNodeId]
+    [visibleNodeMap, effectiveDegreeMap, rawGraph.nodes, showLabels, searchMatchedNodeIds, selectedNodeId]
   );
 
   const handleMouseDown = useCallback(
@@ -1667,7 +1701,7 @@ export function RelationsView({
             <div className="h-3 w-[1px] bg-border/60" />
 
             <span className="font-normal text-muted-foreground cursor-default hover:text-foreground transition-colors">
-              {rawGraph.edges.length} {t("relations.connections")}
+              {visibleEdgesCount} {t("relations.connections")}
             </span>
 
             <div className="h-3 w-[1px] bg-border/60 hidden @sm:block" />

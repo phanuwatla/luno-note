@@ -183,12 +183,52 @@ function buildWebViewFixLanguageScript() {
         break;
       }
 
-      if (!el) return "empty-selection";
+      function findEditableHostFromSelection(sel) {
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+        const findHost = (node) => {
+          let cur = node && node.nodeType === 1 ? node : node ? node.parentElement : null;
+          while (cur) {
+            if (cur.getAttribute && cur.getAttribute("contenteditable") === "false") return null;
+            if (cur.isContentEditable) {
+              while (cur.parentElement && cur.parentElement.isContentEditable) {
+                cur = cur.parentElement;
+              }
+              return cur;
+            }
+            cur = cur.parentElement;
+          }
+          return null;
+        };
+        const anchorHost = findHost(sel.anchorNode);
+        const focusHost = findHost(sel.focusNode);
+        if (anchorHost && anchorHost === focusHost) return anchorHost;
+        return null;
+      }
 
-      const isTextarea = el.tagName === "TEXTAREA";
+      const isTextarea = el && el.tagName === "TEXTAREA";
       const isSelectableInput =
+        el &&
         el.tagName === "INPUT" &&
         SELECTABLE_TYPES.has((el.type || "text").toLowerCase());
+
+      if (!el || (!isTextarea && !isSelectableInput && !el.isContentEditable)) {
+        const sel = win.getSelection();
+        const fallbackEditable = findEditableHostFromSelection(sel);
+        if (fallbackEditable) {
+          el = fallbackEditable;
+          let savedRange = null;
+          try {
+            if (sel && sel.rangeCount > 0) savedRange = sel.getRangeAt(0).cloneRange();
+            el.focus({ preventScroll: true });
+            if (savedRange && sel && sel.isCollapsed) {
+              sel.removeAllRanges();
+              sel.addRange(savedRange);
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (!el) return "empty-selection";
 
       if (isTextarea || isSelectableInput) {
         if (el.disabled || el.readOnly) return "empty-selection";

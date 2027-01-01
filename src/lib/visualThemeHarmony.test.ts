@@ -22,6 +22,8 @@ import {
   buildVisualThemeHarmonyCss,
   buildVisualThemeToneHarmonyCss,
   clearVisualThemeAccentHarmony,
+  harmonizeVisualThemePreviewStyle,
+  harmonizeVisualThemePreviewValue,
   isVisualThemeDefaultAccent,
   resolveTriColorSet,
   resolveVisualThemeToneTarget,
@@ -584,4 +586,116 @@ describe("Visual Theme Accent Harmonization", () => {
       }
     }
   });
+
+  it("harmonizes visual theme preview values and styles cleanly while preserving defaults and non-color properties", () => {
+    const rawBg = "radial-gradient(circle, rgba(245, 158, 11, 0.14) 1.5px, transparent 2px), #fffbeb";
+    // Default / null tone leaves values completely untouched
+    expect(harmonizeVisualThemePreviewValue("honeybee", "background", rawBg, "light", { toneTheme: null })).toBe(rawBg);
+
+    const styleObj = {
+      backgroundColor: "#ffffff",
+      border: "1.5px solid #fcd34d",
+      boxShadow: "0 3px 0 #fde68a",
+      borderRadius: "10px",
+    };
+    expect(harmonizeVisualThemePreviewStyle("honeybee", styleObj, "light", { toneTheme: null })).toBe(styleObj);
+
+    // Preset tone harmonizes background gradients, borders, and shadows while preserving pure white & borderRadius
+    const roseBg = harmonizeVisualThemePreviewValue("honeybee", "background", rawBg, "light", { toneTheme: "rose" });
+    expect(roseBg).not.toBe(rawBg);
+    expect(roseBg).not.toContain("#fffbeb");
+
+    const roseStyle = harmonizeVisualThemePreviewStyle("honeybee", styleObj, "light", { toneTheme: "rose" });
+    expect(roseStyle.backgroundColor).toBe("#ffffff");
+    expect(roseStyle.borderRadius).toBe("10px");
+    expect(roseStyle.border).not.toBe(styleObj.border);
+    expect(roseStyle.boxShadow).not.toBe(styleObj.boxShadow);
+
+    // Custom hex tone also harmonizes smoothly
+    const customSunset = harmonizeVisualThemePreviewValue(
+      "sunset",
+      "background-color",
+      "#f97316",
+      "light",
+      { toneTheme: "custom", customHex: "#06b6d4" }
+    );
+    expect(customSunset).not.toBe("#f97316");
+    const customRgb = hexToRgb(customSunset)!;
+    const customHue = rgbToHsl(customRgb.r, customRgb.g, customRgb.b).h;
+    expect(circularHueDist(customHue, 189)).toBeLessThan(15);
+  });
+
+  it("updates the active visual theme mini mockup preview to match the selected color tone and restores defaults on reset", () => {
+    localStorage.setItem(
+      "notes-app-settings",
+      JSON.stringify({
+        language: "en",
+        appearanceStyle: "sunset",
+        appearanceStyleTone: "default",
+        theme: "orange",
+      })
+    );
+
+    const { container } = render(
+      createElement(AppSettingsProvider, null, createElement(SettingsTabView, { initialCategory: "appearance" }))
+    );
+
+    const getSunsetMiniParts = () => {
+      const preview = container.querySelector('[data-theme-card="sunset"] [data-theme-preview="true"]') as HTMLElement;
+      const sidebar = preview.children[0] as HTMLElement;
+      const contentWrap = preview.children[1] as HTMLElement;
+      const miniCard = contentWrap.children[0] as HTMLElement;
+      const barRow = miniCard.children[0] as HTMLElement;
+      const bar1 = barRow.children[0] as HTMLElement;
+      const bar2 = barRow.children[1] as HTMLElement;
+      const mutedLine = miniCard.children[1] as HTMLElement;
+      return { preview, sidebar, miniCard, bar1, bar2, mutedLine };
+    };
+
+    const initial = getSunsetMiniParts();
+    const origSidebarBg = initial.sidebar.style.background;
+    const origBar1Bg = initial.bar1.style.backgroundColor;
+    const origBar2Bg = initial.bar2.style.backgroundColor;
+    const origMutedBg = initial.mutedLine.style.backgroundColor;
+    expect(origSidebarBg).not.toBe("");
+    expect(origBar1Bg).not.toBe("");
+    expect(origBar2Bg).not.toBe("");
+    expect(origMutedBg).not.toBe("");
+
+    // Also snapshot an unselected sibling card on the same page (`journal` — solid hex bg & sidebar)
+    const journalCardBefore = container.querySelector('[data-theme-card="journal"] [data-theme-preview="true"]') as HTMLElement;
+    const journalBgBefore = journalCardBefore.style.background;
+    const journalSidebarBefore = (journalCardBefore.children[0] as HTMLElement).style.background;
+    expect(journalBgBefore).not.toBe("");
+
+    // Open Sunset's color tone popover and select Emerald
+    fireEvent.click(screen.getByTestId("theme-card-tone-trigger-sunset"));
+    fireEvent.click(screen.getByTestId("theme-card-tone-sunset-emerald"));
+
+    const harmonized = getSunsetMiniParts();
+    expect(harmonized.sidebar.style.background).not.toBe(origSidebarBg);
+    expect(harmonized.bar1.style.backgroundColor).not.toBe(origBar1Bg);
+    expect(harmonized.bar2.style.backgroundColor).not.toBe(origBar2Bg);
+    expect(harmonized.mutedLine.style.backgroundColor).not.toBe(origMutedBg);
+
+    // Unselected sibling card preview stays untouched in its native default palette
+    const journalCardAfter = container.querySelector('[data-theme-card="journal"] [data-theme-preview="true"]') as HTMLElement;
+    expect(journalCardAfter.style.background).toBe(journalBgBefore);
+    expect((journalCardAfter.children[0] as HTMLElement).style.background).toBe(journalSidebarBefore);
+
+    // Clicking reset restores Sunset's exact original preview colors
+    fireEvent.click(screen.getByTestId("theme-card-tone-reset-sunset"));
+    const restored = getSunsetMiniParts();
+    expect(restored.sidebar.style.background).toBe(origSidebarBg);
+    expect(restored.bar1.style.backgroundColor).toBe(origBar1Bg);
+    expect(restored.bar2.style.backgroundColor).toBe(origBar2Bg);
+    expect(restored.mutedLine.style.backgroundColor).toBe(origMutedBg);
+
+    // Also verify selecting a solid-background theme (`journal`) updates its outer preview background & sidebar
+    fireEvent.click(screen.getByTestId("theme-card-tone-trigger-journal"));
+    fireEvent.click(screen.getByTestId("theme-card-tone-journal-rose"));
+    const journalHarmonized = container.querySelector('[data-theme-card="journal"] [data-theme-preview="true"]') as HTMLElement;
+    expect(journalHarmonized.style.background).not.toBe(journalBgBefore);
+    expect((journalHarmonized.children[0] as HTMLElement).style.background).not.toBe(journalSidebarBefore);
+  }, 15000);
 });

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import SettingsTabView from "./SettingsTabView";
@@ -168,5 +170,53 @@ describe("SettingsTabView - Visual Theme Pagination & Show All", () => {
       `แสดงทั้งหมด (${ICON_PACK_OPTIONS.length})`
     );
     expect(screen.getByText("Remix Icon")).toBeInTheDocument();
+  }, 15000);
+
+  it("isolates visual theme preview mockup radii from the active visual theme", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <SettingsTabView initialCategory="appearance" />
+      </AppSettingsProvider>
+    );
+
+    const toggleBtn = screen.getByTestId("appearance-themes-toggle-all");
+    fireEvent.click(toggleBtn);
+
+    const themeCards = container.querySelectorAll("[data-theme-card]");
+    expect(themeCards).toHaveLength(APPEARANCE_STYLE_OPTIONS.length);
+
+    for (const card of Array.from(themeCards)) {
+      const preview = card.querySelector('[data-theme-preview="true"]');
+      expect(preview).not.toBeNull();
+    }
+
+    const indexCss = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    const previewLockIdx = indexCss.indexOf('[data-theme-preview="true"] {');
+    expect(previewLockIdx).toBeGreaterThan(-1);
+
+    // Every theme-specific `.rounded-*` override must appear before the preview radius lock
+    const themeRoundedMatches = Array.from(
+      indexCss.matchAll(/:root\[data-app-style='[^']+'\]\s+\.rounded-(?:2xl|xl|lg|md|sm)\b/g)
+    );
+    expect(themeRoundedMatches.length).toBeGreaterThan(0);
+    for (const m of themeRoundedMatches) {
+      expect(m.index).toBeLessThan(previewLockIdx);
+    }
+
+    const previewSection = indexCss.slice(previewLockIdx);
+    expect(previewSection).toContain("--radius: 0.5rem;");
+    for (const cls of [
+      ".rounded-2xl",
+      ".rounded-xl",
+      ".rounded-lg",
+      ".rounded-md",
+      ".rounded-sm",
+      ".rounded",
+      ".rounded-none",
+      ".rounded-full",
+    ]) {
+      expect(previewSection).toContain(`:root[data-app-style] [data-theme-preview="true"] ${cls}`);
+      expect(previewSection).toContain(`:root[data-app-style] [data-theme-preview="true"]${cls}`);
+    }
   }, 15000);
 });

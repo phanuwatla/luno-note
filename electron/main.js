@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage, screen, clipboard, session, protocol, net, safeStorage, globalShortcut, Notification, webContents } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage, nativeTheme, screen, clipboard, session, protocol, net, safeStorage, globalShortcut, Notification, webContents } = require("electron");
 const { createSystemFixLanguageManager } = require("./systemFixLanguage");
 const { scanWorkspaceTree, IGNORED_SCAN_FOLDERS } = require("./workspaceTreeScanner");
 
@@ -18,11 +18,25 @@ protocol.registerSchemesAsPrivileged([
 app.commandLine.appendSwitch("disable-quic");
 
 let autoUpdater = null;
-try {
-  const updaterModule = require("electron-updater");
-  autoUpdater = updaterModule.autoUpdater;
-} catch (err) {
-  console.warn("electron-updater module not available:", err);
+let autoUpdaterLoaded = false;
+let autoUpdaterEventsBound = false;
+
+function getAutoUpdater() {
+  if (!autoUpdaterLoaded) {
+    autoUpdaterLoaded = true;
+    try {
+      const updaterModule = require("electron-updater");
+      autoUpdater = updaterModule.autoUpdater;
+    } catch (err) {
+      console.warn("electron-updater module not available:", err);
+      autoUpdater = null;
+    }
+  }
+  if (autoUpdater && !autoUpdaterEventsBound) {
+    autoUpdaterEventsBound = true;
+    bindAutoUpdaterEvents(autoUpdater);
+  }
+  return autoUpdater;
 }
 const path = require("path");
 const fs = require("fs");
@@ -41,6 +55,7 @@ if (!gotSingleInstanceLock) {
     const wins = BrowserWindow.getAllWindows();
     if (wins.length > 0) {
       const mainWin = wins[0];
+      if (!mainWin.isVisible()) mainWin.show();
       if (mainWin.isMinimized()) mainWin.restore();
       mainWin.focus();
     }
@@ -49,6 +64,83 @@ if (!gotSingleInstanceLock) {
 
 const configPath = path.join(app.getPath("userData"), "workspace-config.json");
 const gdriveAuthPath = path.join(app.getPath("userData"), "gdrive-auth.json");
+const windowAppearancePath = path.join(app.getPath("userData"), "window-appearance.json");
+const DEFAULT_DARK_WINDOW_BG = "#16181d";
+const DEFAULT_LIGHT_WINDOW_BG = "#ffffff";
+const HEX_WINDOW_BG_RE = /^#[0-9a-fA-F]{6}$/;
+
+let cachedWindowAppearance = null;
+let hasLoadedWindowAppearance = false;
+let windowAppearanceWriteTimer = null;
+
+function sanitizeHexWindowBg(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return HEX_WINDOW_BG_RE.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
+function getSavedWindowAppearance() {
+  if (hasLoadedWindowAppearance) return cachedWindowAppearance;
+  hasLoadedWindowAppearance = true;
+  try {
+    if (fs.existsSync(windowAppearancePath)) {
+      const parsed = JSON.parse(fs.readFileSync(windowAppearancePath, "utf8"));
+      if (parsed && typeof parsed === "object") {
+        cachedWindowAppearance = {
+          colorScheme:
+            parsed.colorScheme === "dark" || parsed.colorScheme === "light" || parsed.colorScheme === "system"
+              ? parsed.colorScheme
+              : "system",
+          isDark: Boolean(parsed.isDark),
+          backgroundColor: sanitizeHexWindowBg(parsed.backgroundColor),
+          darkBackgroundColor: sanitizeHexWindowBg(parsed.darkBackgroundColor),
+          lightBackgroundColor: sanitizeHexWindowBg(parsed.lightBackgroundColor),
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Failed reading window-appearance.json:", err);
+  }
+  return cachedWindowAppearance;
+}
+
+function resolveStartupWindowBackgroundColor() {
+  const saved = getSavedWindowAppearance();
+  const osDark = Boolean(nativeTheme && nativeTheme.shouldUseDarkColors);
+
+  if (saved?.colorScheme === "dark") {
+    return saved.backgroundColor || saved.darkBackgroundColor || DEFAULT_DARK_WINDOW_BG;
+  }
+  if (saved?.colorScheme === "light") {
+    return saved.backgroundColor || saved.lightBackgroundColor || DEFAULT_LIGHT_WINDOW_BG;
+  }
+  if (osDark) {
+    return (
+      saved?.darkBackgroundColor ||
+      (saved?.isDark ? saved?.backgroundColor : null) ||
+      DEFAULT_DARK_WINDOW_BG
+    );
+  }
+  return (
+    saved?.lightBackgroundColor ||
+    (saved && !saved.isDark ? saved?.backgroundColor : null) ||
+    DEFAULT_LIGHT_WINDOW_BG
+  );
+}
+
+function persistWindowAppearanceAsync(nextState) {
+  cachedWindowAppearance = nextState;
+  hasLoadedWindowAppearance = true;
+  if (windowAppearanceWriteTimer) {
+    clearTimeout(windowAppearanceWriteTimer);
+  }
+  windowAppearanceWriteTimer = setTimeout(() => {
+    windowAppearanceWriteTimer = null;
+    fs.promises
+      .writeFile(windowAppearancePath, JSON.stringify(nextState, null, 2), "utf8")
+      .catch((err) => console.warn("Failed writing window-appearance.json:", err));
+  }, 120);
+}
 
 function decryptSecretField(value) {
   if (!value || typeof value !== "string") return value;
@@ -581,6 +673,8 @@ function ensureDefaultWorkspaceFolders(folderPath) {
   }
 }
 
+const verifiedDefaultFoldersSet = new Set();
+
 function getSavedWorkspaceData() {
   try {
     if (fs.existsSync(configPath)) {
@@ -596,7 +690,10 @@ function getSavedWorkspaceData() {
 
       if (data?.folderPath) {
         if (fs.existsSync(data.folderPath)) {
-          ensureDefaultWorkspaceFolders(data.folderPath);
+          if (!verifiedDefaultFoldersSet.has(data.folderPath)) {
+            verifiedDefaultFoldersSet.add(data.folderPath);
+            ensureDefaultWorkspaceFolders(data.folderPath);
+          }
         } else {
           // Only reset if the directory no longer exists on local disk
           data.folderPath = null;
@@ -650,6 +747,14 @@ function saveWorkspaceData(data) {
 
 const windowWorkspaceMap = new Map(); // windowId -> folderPath (string | null)
 const windowWatchers = new Map(); // windowId -> { folderPath, watcher, debounceTimer, stopped, isScanning, pendingRescan }
+const windowShowCallbacksMap = new Map(); // windowId -> () => void
+const prewarmedWorkspaceTreeMap = new Map(); // windowId -> { folderPath, startedAt, promise }
+
+function normalizeWorkspacePathKey(folderPath) {
+  if (!folderPath || typeof folderPath !== "string") return "";
+  const resolved = path.resolve(folderPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 
 function stopWorkspaceWatcherForWindow(windowId) {
   const item = windowWatchers.get(windowId);
@@ -815,6 +920,7 @@ function getNativeAppIcon() {
 
 function createWindow(initialWorkspacePath = null) {
   const appIcon = getNativeAppIcon();
+  const startupBackgroundColor = resolveStartupWindowBackgroundColor();
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -822,6 +928,8 @@ function createWindow(initialWorkspacePath = null) {
     minHeight: 500,
     title: "Luno Note",
     icon: appIcon,
+    backgroundColor: startupBackgroundColor,
+    show: false,
     frame: false, // Custom React titlebar controls!
     autoHideMenuBar: true,
     webPreferences: {
@@ -847,29 +955,25 @@ function createWindow(initialWorkspacePath = null) {
     /* ignore */
   }
 
-  // Configure spell checker languages for Thai and English
+  const isDev = process.env.NODE_ENV === "development" || !app.isPackaged;
+  let hasShownWindow = false;
+  const showWindowOnce = () => {
+    if (hasShownWindow || win.isDestroyed()) return;
+    hasShownWindow = true;
+    clearTimeout(showFallbackTimer);
+    windowShowCallbacksMap.delete(win.id);
+    win.show();
+  };
+  windowShowCallbacksMap.set(win.id, showWindowOnce);
+  win.webContents.once("did-fail-load", showWindowOnce);
+  // Reveal once renderer signals themed first frame (`app-ready-to-show`), with guaranteed safety fallback
+  const showFallbackTimer = setTimeout(showWindowOnce, isDev ? 3500 : 1800);
+
+  // Configure user-agent and security permission handlers immediately before loading renderer
   try {
-    const session = win.webContents.session;
+    const winSession = win.webContents.session;
     const cleanUserAgent = win.webContents.userAgent.replace(/Electron\/\S+\s?/, "").replace(/luno-note(s)?\/\S+\s?/, "");
     win.webContents.setUserAgent(cleanUserAgent);
-
-    const availableLangs = session.availableSpellCheckerLanguages || [];
-    const desiredLangs = ["en-US", "th", "th-TH"];
-    const supportedLangs = desiredLangs.filter((l) => availableLangs.length === 0 || availableLangs.includes(l));
-    if (supportedLangs.length > 0) {
-      session.setSpellCheckerLanguages(supportedLangs);
-    } else {
-      session.setSpellCheckerLanguages(["en-US"]);
-    }
-
-    // Add custom words (like Luno) so Chromium does not mark them as misspelled
-    try {
-      session.addWordToSpellCheckerDictionary("Luno");
-      session.addWordToSpellCheckerDictionary("luno");
-      session.addWordToSpellCheckerDictionary("LUNO");
-    } catch {
-      /* ignore */
-    }
 
     // Grant clipboard-sanitized-write (app window only), media, and fullscreen permissions
     try {
@@ -897,7 +1001,7 @@ function createWindow(initialWorkspacePath = null) {
         return Boolean(wcUrl && isTrustedAppOrigin(wcUrl));
       };
 
-      session.setPermissionRequestHandler((wc, permission, callback, details) => {
+      winSession.setPermissionRequestHandler((wc, permission, callback, details) => {
         if (
           permission === "media" ||
           permission === "fullscreen" ||
@@ -912,7 +1016,7 @@ function createWindow(initialWorkspacePath = null) {
         callback(false);
       });
 
-      session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+      winSession.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
         if (
           permission === "media" ||
           permission === "fullscreen" ||
@@ -929,8 +1033,34 @@ function createWindow(initialWorkspacePath = null) {
     } catch (permErr) {
       console.warn("Could not set media permission handler:", permErr);
     }
+
+    // Defer non-critical spellchecker dictionary setup until after page load starts
+    setImmediate(() => {
+      if (win.isDestroyed()) return;
+      try {
+        const availableLangs = winSession.availableSpellCheckerLanguages || [];
+        const desiredLangs = ["en-US", "th", "th-TH"];
+        const supportedLangs = desiredLangs.filter((l) => availableLangs.length === 0 || availableLangs.includes(l));
+        if (supportedLangs.length > 0) {
+          winSession.setSpellCheckerLanguages(supportedLangs);
+        } else {
+          winSession.setSpellCheckerLanguages(["en-US"]);
+        }
+
+        // Add custom words (like Luno) so Chromium does not mark them as misspelled
+        try {
+          winSession.addWordToSpellCheckerDictionary("Luno");
+          winSession.addWordToSpellCheckerDictionary("luno");
+          winSession.addWordToSpellCheckerDictionary("LUNO");
+        } catch {
+          /* ignore */
+        }
+      } catch (err) {
+        console.warn("Could not set spellchecker languages:", err);
+      }
+    });
   } catch (err) {
-    console.warn("Could not set spellchecker languages:", err);
+    console.warn("Could not initialize window session:", err);
   }
 
   // Forward Chromium's native spell check suggestions to renderer
@@ -947,11 +1077,12 @@ function createWindow(initialWorkspacePath = null) {
   });
 
   win.on("closed", () => {
+    clearTimeout(showFallbackTimer);
+    windowShowCallbacksMap.delete(win.id);
+    prewarmedWorkspaceTreeMap.delete(win.id);
     stopWorkspaceWatcherForWindow(win.id);
     windowWorkspaceMap.delete(win.id);
   });
-
-  const isDev = process.env.NODE_ENV === "development" || !app.isPackaged;
 
   if (isDev) {
     const loadDevServer = () => {
@@ -967,6 +1098,25 @@ function createWindow(initialWorkspacePath = null) {
     loadDevServer();
   } else {
     win.loadFile(path.join(__dirname, "../dist/index.html"));
+  }
+
+  // Pre-scan the saved workspace on the main thread in parallel while the renderer boots JS/React
+  try {
+    const prewarmFolder = initialWorkspacePath || getSavedWorkspaceData()?.folderPath || null;
+    if (prewarmFolder && typeof prewarmFolder === "string" && isAllowedWorkspaceRoot(prewarmFolder)) {
+      const targetWinId = win.id;
+      const promise = fs.promises
+        .access(prewarmFolder)
+        .then(() => scanWorkspaceTree(prewarmFolder))
+        .catch(() => null);
+      prewarmedWorkspaceTreeMap.set(targetWinId, {
+        folderPath: prewarmFolder,
+        startedAt: Date.now(),
+        promise,
+      });
+    }
+  } catch {
+    /* ignore prewarm errors */
   }
 
   // Open external links in user's default browser, but allow Google OAuth login popup
@@ -3342,6 +3492,58 @@ function setupIpcHandlers() {
     if (win && !win.isDestroyed()) win.close();
   });
 
+  ipcMain.on("app-ready-to-show", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    const showFn = windowShowCallbacksMap.get(win.id);
+    if (typeof showFn === "function") {
+      showFn();
+    } else if (!win.isVisible()) {
+      win.show();
+    }
+  });
+
+  ipcMain.on("sync-window-appearance", (event, payload) => {
+    if (!payload || typeof payload !== "object") return;
+    const bgHex = sanitizeHexWindowBg(payload.backgroundColor);
+    if (!bgHex) return;
+    const colorScheme =
+      payload.colorScheme === "dark" || payload.colorScheme === "light" || payload.colorScheme === "system"
+        ? payload.colorScheme
+        : "system";
+    const isDark = Boolean(payload.isDark);
+
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win && !win.isDestroyed() && typeof win.setBackgroundColor === "function") {
+      try {
+        win.setBackgroundColor(bgHex);
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const prev = getSavedWindowAppearance() || {};
+    const nextState = {
+      colorScheme,
+      isDark,
+      backgroundColor: bgHex,
+      darkBackgroundColor: isDark ? bgHex : prev.darkBackgroundColor || null,
+      lightBackgroundColor: !isDark ? bgHex : prev.lightBackgroundColor || null,
+    };
+
+    if (
+      prev.colorScheme === nextState.colorScheme &&
+      prev.isDark === nextState.isDark &&
+      prev.backgroundColor === nextState.backgroundColor &&
+      prev.darkBackgroundColor === nextState.darkBackgroundColor &&
+      prev.lightBackgroundColor === nextState.lightBackgroundColor
+    ) {
+      return;
+    }
+
+    persistWindowAppearanceAsync(nextState);
+  });
+
   ipcMain.handle("window-is-maximized", (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     return !!win && !win.isDestroyed() && win.isMaximized();
@@ -3533,10 +3735,27 @@ function setupIpcHandlers() {
     } catch {
       return { entries: [], folderPaths: [] };
     }
-    ensureDefaultWorkspaceFolders(folderPath);
+    if (!verifiedDefaultFoldersSet.has(folderPath)) {
+      verifiedDefaultFoldersSet.add(folderPath);
+      ensureDefaultWorkspaceFolders(folderPath);
+    }
     if (win) {
       windowWorkspaceMap.set(win.id, folderPath);
       startWorkspaceWatcher(folderPath, win);
+
+      const prewarmed = prewarmedWorkspaceTreeMap.get(win.id);
+      if (prewarmed) {
+        prewarmedWorkspaceTreeMap.delete(win.id);
+        const isMatchingPath =
+          normalizeWorkspacePathKey(prewarmed.folderPath) === normalizeWorkspacePathKey(folderPath);
+        const isFresh = Date.now() - prewarmed.startedAt < 10000;
+        if (isMatchingPath && isFresh) {
+          const cachedResult = await prewarmed.promise;
+          if (cachedResult && Array.isArray(cachedResult.entries)) {
+            return cachedResult;
+          }
+        }
+      }
     }
     return await scanWorkspaceTree(folderPath);
   });
@@ -4343,11 +4562,12 @@ function setupIpcHandlers() {
 
     activeUpdateCheckPromise = (async () => {
       const curVersion = app.getVersion();
+      const updater = getAutoUpdater();
       if (!app.isPackaged) {
-        if (process.env.NODE_ENV === "development" && autoUpdater) {
+        if (process.env.NODE_ENV === "development" && updater) {
           isCheckingForUpdatesInIpc = true;
           try {
-            const result = await autoUpdater.checkForUpdates();
+            const result = await updater.checkForUpdates();
             const remoteVersion = result?.updateInfo?.version;
             const isNewer = isNewerVersion(remoteVersion, curVersion);
             return {
@@ -4383,9 +4603,9 @@ function setupIpcHandlers() {
       let primaryErr = null;
 
       try {
-        if (autoUpdater) {
+        if (updater) {
           ensureAutoUpdaterFeedConfigured();
-          const result = await autoUpdater.checkForUpdates();
+          const result = await updater.checkForUpdates();
           const remoteVersion = result?.updateInfo?.version;
           if (remoteVersion) {
             const isNewer = isNewerVersion(remoteVersion, curVersion);
@@ -4453,13 +4673,14 @@ function setupIpcHandlers() {
       return null;
     };
 
-    if (!autoUpdater) {
+    const updater = getAutoUpdater();
+    if (!updater) {
       const opened = openFallbackDownload();
       if (opened) return opened;
       return { success: false, error: "Auto-updater module not available" };
     }
     try {
-      await autoUpdater.downloadUpdate();
+      await updater.downloadUpdate();
       return { success: true };
     } catch (err) {
       const msg = err?.message || String(err);
@@ -4469,11 +4690,11 @@ function setupIpcHandlers() {
           ensureAutoUpdaterFeedConfigured();
           isCheckingForUpdatesInIpc = true;
           try {
-            await autoUpdater.checkForUpdates();
+            await updater.checkForUpdates();
           } finally {
             isCheckingForUpdatesInIpc = false;
           }
-          await autoUpdater.downloadUpdate();
+          await updater.downloadUpdate();
           return { success: true };
         } catch (retryErr) {
           console.warn("downloadUpdate retry failed:", retryErr?.message || retryErr);
@@ -4488,9 +4709,10 @@ function setupIpcHandlers() {
   });
 
   ipcMain.handle("quit-and-install-update", () => {
-    if (!autoUpdater) return false;
+    const updater = getAutoUpdater();
+    if (!updater) return false;
     try {
-      autoUpdater.quitAndInstall(false, true);
+      updater.quitAndInstall(false, true);
       return true;
     } catch (err) {
       console.warn("quitAndInstall error:", err);
@@ -4696,17 +4918,17 @@ function sendUpdateStatusToWindows(channel, payload) {
   });
 }
 
-// Configure autoUpdater if available
-if (autoUpdater) {
+function bindAutoUpdaterEvents(updater) {
+  if (!updater) return;
   try {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    updater.autoDownload = false;
+    updater.autoInstallOnAppQuit = true;
 
-    autoUpdater.on("checking-for-update", () => {
+    updater.on("checking-for-update", () => {
       sendUpdateStatusToWindows("update-checking");
     });
 
-    autoUpdater.on("update-available", (info) => {
+    updater.on("update-available", (info) => {
       if (isCheckingForUpdatesInIpc) return;
       const curVersion = app.getVersion();
       if (!isNewerVersion(info?.version, curVersion)) {
@@ -4724,7 +4946,7 @@ if (autoUpdater) {
       });
     });
 
-    autoUpdater.on("update-not-available", (info) => {
+    updater.on("update-not-available", (info) => {
       if (isCheckingForUpdatesInIpc) return;
       sendUpdateStatusToWindows("update-not-available", {
         version: info?.version,
@@ -4732,7 +4954,7 @@ if (autoUpdater) {
       });
     });
 
-    autoUpdater.on("error", (err) => {
+    updater.on("error", (err) => {
       console.warn("autoUpdater error event:", err);
       if (isCheckingForUpdatesInIpc) return;
       sendUpdateStatusToWindows("update-error", {
@@ -4740,7 +4962,7 @@ if (autoUpdater) {
       });
     });
 
-    autoUpdater.on("download-progress", (progressObj) => {
+    updater.on("download-progress", (progressObj) => {
       sendUpdateStatusToWindows("update-download-progress", {
         percent: Math.round(progressObj?.percent || 0),
         bytesPerSecond: progressObj?.bytesPerSecond || 0,
@@ -4749,7 +4971,7 @@ if (autoUpdater) {
       });
     });
 
-    autoUpdater.on("update-downloaded", (info) => {
+    updater.on("update-downloaded", (info) => {
       sendUpdateStatusToWindows("update-downloaded", {
         version: info?.version,
         releaseNotes: info?.releaseNotes,
@@ -4961,7 +5183,7 @@ app.whenReady().then(() => {
     try {
       app.setAboutPanelOptions({
         applicationName: "Luno Note",
-        applicationVersion: app.getVersion ? app.getVersion() : "1.6.4",
+        applicationVersion: app.getVersion ? app.getVersion() : "1.6.5",
         copyright: "Copyright © 2026 phanuwatla",
         authors: ["phanuwatla"],
         website: "https://github.com/phanuwatla",

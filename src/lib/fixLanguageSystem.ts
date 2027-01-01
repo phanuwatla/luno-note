@@ -234,6 +234,38 @@ function replaceContentEditableSelection(
   el.dispatchEvent(new win.Event("input", { bubbles: true }));
 }
 
+function findContentEditableHostFromSelection(selection: Selection | null): HTMLElement | null {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return null;
+  }
+
+  const findHost = (node: Node | null): HTMLElement | null => {
+    let cur: HTMLElement | null =
+      node && node.nodeType === Node.ELEMENT_NODE
+        ? (node as HTMLElement)
+        : node?.parentElement || null;
+
+    while (cur) {
+      if (cur.getAttribute("contenteditable") === "false") return null;
+      if (cur.isContentEditable) {
+        while (cur.parentElement && cur.parentElement.isContentEditable) {
+          cur = cur.parentElement;
+        }
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  };
+
+  const anchorHost = findHost(selection.anchorNode);
+  const focusHost = findHost(selection.focusNode);
+  if (anchorHost && anchorHost === focusHost) {
+    return anchorHost;
+  }
+  return null;
+}
+
 /**
  * Fixes mistyped Thai/English keyboard layout in the currently focused DOM editable element
  * (<input>, <textarea>, contentEditable, shadow DOM, or same-origin iframe).
@@ -278,7 +310,25 @@ export function fixLanguageInActiveElement(rootDoc: Document = document): FixLan
     return { status: "converted", originalText: selectedText, convertedText };
   }
 
-  const htmlEl = element as HTMLElement | null;
+  let htmlEl = element as HTMLElement | null;
+  if (!htmlEl || !htmlEl.isContentEditable) {
+    const selection = win.getSelection();
+    const fallbackEditable = findContentEditableHostFromSelection(selection);
+    if (fallbackEditable) {
+      htmlEl = fallbackEditable;
+      try {
+        const savedRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+        fallbackEditable.focus({ preventScroll: true });
+        if (savedRange && selection && selection.isCollapsed) {
+          selection.removeAllRanges();
+          selection.addRange(savedRange);
+        }
+      } catch {
+        // Ignore focus restoration errors
+      }
+    }
+  }
+
   if (htmlEl && htmlEl.isContentEditable) {
     const selection = win.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {

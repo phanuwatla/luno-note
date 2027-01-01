@@ -1,4 +1,4 @@
-import { isVirtualTabId } from "@/lib/systemTabs";
+import { isAttachmentPreviewTabId, isVirtualTabId } from "@/lib/systemTabs";
 import { useState, useCallback, useRef } from "react";
 import type { Note } from "@/hooks/useNotes";
 import { APP_VERSION } from "@/lib/appVersion";
@@ -165,6 +165,11 @@ function loadSavedTabs(): { openTabIds: string[]; activeTabId: string | null } {
     if (!Array.isArray(openTabIds)) openTabIds = [];
     if (typeof activeTabId !== "string") activeTabId = null;
 
+    openTabIds = openTabIds.filter((id: string) => !isAttachmentPreviewTabId(id));
+    if (activeTabId && isAttachmentPreviewTabId(activeTabId)) {
+      activeTabId = openTabIds[0] ?? null;
+    }
+
     if (isCompact) {
       openTabIds = openTabIds.filter((id: string) => isTabAllowedInCompactLayout(id));
       if (activeTabId && !isTabAllowedInCompactLayout(activeTabId)) {
@@ -226,12 +231,18 @@ function saveTabs(
   rootDirHandle?: FileSystemDirectoryHandle | null
 ) {
   try {
-    safeSetLocalStorageItem(TABS_STORAGE_KEY, JSON.stringify(openTabIds), { critical: true });
-    safeSetLocalStorageItem(ACTIVE_TAB_STORAGE_KEY, JSON.stringify(activeTabId), { critical: true });
+    const persistableTabIds = openTabIds.filter((id) => !isAttachmentPreviewTabId(id));
+    const persistableActiveTabId =
+      activeTabId && !isAttachmentPreviewTabId(activeTabId)
+        ? activeTabId
+        : (persistableTabIds[0] ?? null);
+
+    safeSetLocalStorageItem(TABS_STORAGE_KEY, JSON.stringify(persistableTabIds), { critical: true });
+    safeSetLocalStorageItem(ACTIVE_TAB_STORAGE_KEY, JSON.stringify(persistableActiveTabId), { critical: true });
 
     if (notes && notes.length > 0) {
-      const paths = openTabIds.map((id) => getTabPath(id, notes));
-      const activePath = activeTabId ? getTabPath(activeTabId, notes) : null;
+      const paths = persistableTabIds.map((id) => getTabPath(id, notes));
+      const activePath = persistableActiveTabId ? getTabPath(persistableActiveTabId, notes) : null;
       safeSetLocalStorageItem(TAB_PATHS_STORAGE_KEY, JSON.stringify(paths), { critical: true });
       safeSetLocalStorageItem(ACTIVE_TAB_PATH_STORAGE_KEY, JSON.stringify(activePath), { critical: true });
       scheduleSaveWorkspaceSession(rootDirHandle ?? null, paths, activePath);
@@ -434,7 +445,7 @@ export function useTabs(
       if (reopenTabs && savedPaths.length > 0) {
         let resolvedTabIds: string[] = [];
         for (const item of savedPaths) {
-          if (!item) continue;
+          if (!item || isAttachmentPreviewTabId(item)) continue;
           if (isSystemOrWebTab(item)) {
             if (!resolvedTabIds.includes(item)) {
               resolvedTabIds.push(item);

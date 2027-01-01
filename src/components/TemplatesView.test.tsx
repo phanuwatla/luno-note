@@ -120,4 +120,79 @@ describe("TemplatesView Component", () => {
     expect(container.querySelector('[data-canvas-preview="true"]')).toBeNull();
     expect(screen.getByText(/"fromNode": "fc-start"/)).toBeInTheDocument();
   }, 15000);
+
+  it("renders miniature previews without inline quick-use buttons and shows format badges only in mixed/search views", () => {
+    const onCreate = vi.fn();
+    const { container } = render(
+      <AppSettingsProvider>
+        <TemplatesView onCreateWithTemplate={onCreate} notes={[]} />
+      </AppSettingsProvider>
+    );
+
+    // Every catalog card renders a miniature preview inside a theme-harmonized stage without nested .bg-card
+    const cards = container.querySelectorAll('[data-template-card="true"]');
+    expect(cards.length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('[data-template-mini-preview="true"]').length).toBe(cards.length);
+    const stages = container.querySelectorAll('[data-template-preview-stage="true"]');
+    expect(stages.length).toBe(cards.length);
+    // Miniature inner sheets must not carry .bg-card so glass/neumorphism/brutalism card rules do not double-apply
+    expect(container.querySelectorAll('[data-template-mini-preview="true"] .bg-card').length).toBe(0);
+
+    // Cards stay clean without inline quick-use buttons
+    expect(container.querySelector('[data-template-quick-use="true"]')).toBeNull();
+
+    // In default single-format grouped sections, repetitive .MD/.HTML/.TXT/.CANVAS badges are hidden
+    expect(container.querySelectorAll('[data-template-format-badge="true"]').length).toBe(0);
+
+    // Searching across mixed formats displays format badges cleanly
+    const searchInput = container.querySelector('[data-templates-search="true"]') as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Meeting" } });
+    const searchCards = container.querySelectorAll('[data-template-card="true"]');
+    expect(searchCards.length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelectorAll('[data-template-format-badge="true"]').length).toBe(searchCards.length);
+  });
+
+  it("remembers catalog scroll position when opening a preview (and related template) and returning via Back button or Escape", () => {
+    const { container } = render(
+      <AppSettingsProvider>
+        <TemplatesView onCreateWithTemplate={vi.fn()} notes={[]} />
+      </AppSettingsProvider>
+    );
+
+    const scrollEl = container.querySelector('[data-templates-view="true"]') as HTMLDivElement;
+    expect(scrollEl).toBeInTheDocument();
+
+    // Scroll down in the catalog view
+    scrollEl.scrollTop = 480;
+    fireEvent.scroll(scrollEl);
+
+    // Click a template to open preview -> preview resets to top (0)
+    const meetingCard = screen.getAllByText(/Meeting Notes|บันทึกการประชุม/i)[0];
+    fireEvent.click(meetingCard);
+    expect(screen.getByText(/Use this template|ใช้เทมเพลตนี้/i)).toBeInTheDocument();
+    expect(scrollEl.scrollTop).toBe(0);
+
+    // Return via Back button -> catalog scroll position is restored to 480
+    const backBtn = screen.getByRole("button", { name: /Back to all templates|ย้อนกลับไปยังเทมเพลตทั้งหมด/i });
+    fireEvent.click(backBtn);
+    expect(scrollEl.scrollTop).toBe(480);
+
+    // Open preview again, scroll inside preview, click a related template, then exit via Escape
+    const dailyCard = screen.getAllByText(/Daily Note|บันทึกประจำวัน/i)[0];
+    fireEvent.click(dailyCard);
+    expect(scrollEl.scrollTop).toBe(0);
+
+    scrollEl.scrollTop = 320;
+    fireEvent.scroll(scrollEl);
+
+    const relatedCards = container.querySelectorAll('[data-template-card="true"]');
+    expect(relatedCards.length).toBeGreaterThan(0);
+    fireEvent.click(relatedCards[0]);
+    expect(scrollEl.scrollTop).toBe(0);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByText(/Use this template|ใช้เทมเพลตนี้/i)).toBeNull();
+    // Original catalog scroll position (480) is preserved, never overwritten by preview scroll (320)
+    expect(scrollEl.scrollTop).toBe(480);
+  });
 });

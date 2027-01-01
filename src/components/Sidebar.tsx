@@ -86,6 +86,7 @@ import { stripHtmlAndMarkdown } from "@/lib/snippetUtils";
 import { extractCanvasSearchableText } from "@/lib/canvas/canvasSchema";
 import type { CreateNoteOptions, OpenFolderPending } from "@/lib/fileHandles";
 import { renderCustomIcon, getToolbarIcon, getAutoFolderIconAndColor } from "@/lib/iconPacks";
+import type { LunoAiAttachmentPreviewPayload } from "@/lib/systemTabs";
 const IconPickerDialog = lazy(() => import("@/components/IconPickerDialog"));
 const LunoAiView = lazy(() => import("@/components/LunoAiView"));
 import { TEMPLATE_DEFINITIONS, TEMPLATE_CATEGORIES, setPendingTemplatePreview } from "@/lib/templateDefinitions";
@@ -148,6 +149,7 @@ interface SidebarProps {
   isCloudWorkspace?: boolean;
   isLoadingWorkspace?: boolean;
   onOpenWebTab?: (url: string, initialTitle?: string) => void;
+  onPreviewAiAttachment?: (payload: LunoAiAttachmentPreviewPayload) => void;
   trashCount?: number;
   onRestoreTrash?: (ids: string[]) => void;
   onDeleteTrashPermanently?: (ids: string[]) => void;
@@ -542,6 +544,7 @@ function SidebarComponent({
   isCloudWorkspace = false,
   isLoadingWorkspace = false,
   onOpenWebTab,
+  onPreviewAiAttachment,
   trashCount = 0,
   onRestoreTrash,
   onDeleteTrashPermanently,
@@ -4415,6 +4418,7 @@ function SidebarComponent({
                       }}
                       onOpenSettings={onOpenSettings}
                       onOpenWebTab={onOpenWebTab}
+                      onPreviewAttachmentInSplit={onPreviewAiAttachment}
                     />
                   </Suspense>
                 </div>

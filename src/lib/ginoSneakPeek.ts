@@ -9,7 +9,7 @@ type SvgUrlModule = { default: string };
  * bundled into the startup or LunoAiView JS chunks.
  */
 const loadGinoSneakPeekAssetModule = (): Promise<SvgUrlModule> =>
-  import("@/assets/luno-ai/gino-sneak-peek-desktop-sol-flip.svg?url");
+  import("@/assets/luno-ai/gino-sneak-peek-desktop-rigid-toes.svg?url");
 
 let cachedAssetUrl: string | null = null;
 let inFlightAssetUrlLoad: Promise<string> | null = null;

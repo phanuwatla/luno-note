@@ -3,6 +3,7 @@ import {
   type AiActionType,
   type AiChatRuntimeContext,
   type AiGenerationStatusEvent,
+  type AttachedBinaryDocumentInput,
   type CitedNoteRef,
   type GeminiActionResult,
   type GeminiChatMessage,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/pollinationsVideoApi";
 export type {
   AiActionContentFormat,
+  AttachedBinaryDocumentInput,
   CitedNoteRef,
   GeneratedVideoItem,
   ReferenceImageInput,
@@ -483,17 +485,13 @@ export async function generateAiChatTitle(
       config.ollamaModel || "auto"
     );
   } else {
-    try {
-      rawResult = await runGeminiTitleGeneration(
-        config.geminiApiKey || "",
-        titlePrompt,
-        lang,
-        config.aiModel || "auto",
-        signal
-      );
-    } catch (geminiErr) {
-      rawResult = await runWithOllamaFallback(config, geminiErr, signal, generateWithOllama);
-    }
+    rawResult = await runGeminiTitleGeneration(
+      config.geminiApiKey || "",
+      titlePrompt,
+      lang,
+      config.aiModel || "auto",
+      signal
+    );
   }
 
   const sanitized = sanitizeGeneratedChatTitle(rawResult.result, fallback);

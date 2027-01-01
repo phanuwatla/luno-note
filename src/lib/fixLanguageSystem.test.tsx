@@ -266,6 +266,31 @@ describe("fixLanguageSystem", () => {
       expect(editable.textContent).toBe("สวัสดี");
     });
 
+    it("converts selected text inside contentEditable even when document.activeElement remained on document.body", () => {
+      const editable = document.createElement("div");
+      editable.setAttribute("contenteditable", "true");
+      Object.defineProperty(editable, "isContentEditable", { value: true });
+      editable.textContent = "l;ylfu";
+      document.body.appendChild(editable);
+      // Intentionally do NOT call editable.focus() so document.activeElement stays document.body
+      (document.activeElement as HTMLElement | null)?.blur?.();
+
+      const range = document.createRange();
+      range.selectNodeContents(editable.firstChild!);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const outcome = fixLanguageInActiveElement();
+      expect(outcome).toEqual({
+        status: "converted",
+        originalText: "l;ylfu",
+        convertedText: "สวัสดี",
+      });
+      expect(editable.textContent).toBe("สวัสดี");
+      expect(toastSpy).not.toHaveBeenCalled();
+    });
+
     it("descends into same-origin iframe active inputs (e.g., PDF annotation editor)", () => {
       const iframe = document.createElement("iframe");
       document.body.appendChild(iframe);
@@ -520,6 +545,64 @@ describe("fixLanguageSystem", () => {
       expect(clipText).toBe("original-clipboard-item");
     });
 
+    it("retries clipboard read when an external app uses two-phase EmptyClipboard -> SetClipboardData writes", async () => {
+      let clipText = "original-clipboard";
+      let readCount = 0;
+      const pasteSpy = vi.fn(async () => "PASTED");
+      const writtenTexts: string[] = [];
+
+      const manager = electronSystemFix.createSystemFixLanguageManager({
+        BrowserWindow: { getFocusedWindow: () => null },
+        webContents: { getFocusedWebContents: () => null },
+        globalShortcut: { register: () => true, unregister: vi.fn() },
+        clipboard: {
+          availableFormats: () => ["text/plain"],
+          readText: () => {
+            readCount += 1;
+            // Calls: 1=snapshotClipboard, 2=first read right after EmptyClipboard (still empty),
+            // 3=second retry read once SetClipboardData completes, 4+=current clipboard text
+            if (readCount === 2) return "";
+            if (readCount === 3) {
+              clipText = "l;ylfu";
+              return clipText;
+            }
+            return clipText;
+          },
+          readHTML: () => "",
+          readRTF: () => "",
+          writeText: (val: string) => {
+            clipText = val;
+            writtenTexts.push(val);
+          },
+          write: (data: { text?: string }) => {
+            clipText = data.text || "";
+          },
+          clear: () => {
+            clipText = "";
+          },
+        },
+        Notification: { isSupported: () => false },
+        inputDriver: {
+          warmUp: vi.fn(),
+          stop: vi.fn(),
+          dispose: vi.fn(),
+          copySelection: async () => "COPIED",
+          pasteClipboard: pasteSpy,
+        },
+        restoreDelayMs: 0,
+      });
+
+      const result = await manager.handleShortcutTrigger();
+      expect(result).toEqual({
+        status: "converted",
+        originalText: "l;ylfu",
+        convertedText: "สวัสดี",
+      });
+      expect(writtenTexts).toEqual(["สวัสดี"]);
+      expect(pasteSpy).toHaveBeenCalledTimes(1);
+      expect(clipText).toBe("original-clipboard");
+    });
+
     it("shows localized OS notification and leaves clipboard untouched when external app has no selection", async () => {
       let clipText = "keep-my-clipboard";
       const notifShowSpy = vi.fn();
@@ -613,6 +696,16 @@ describe("fixLanguageSystem", () => {
       );
 
       expect(preventDefault).toHaveBeenCalledTimes(1);
+      expect(webviewExec).toHaveBeenCalledTimes(1);
+
+      // Auto-repeat keyDown should be suppressed without double-toggling the text back
+      const preventRepeat = vi.fn();
+      beforeInputHandler?.(
+        { preventDefault: preventRepeat },
+        { type: "keyDown", control: true, shift: true, alt: false, key: "ศ", code: "KeyL", isAutoRepeat: true }
+      );
+
+      expect(preventRepeat).toHaveBeenCalledTimes(1);
       expect(webviewExec).toHaveBeenCalledTimes(1);
     });
 

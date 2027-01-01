@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   isFullScreen: () => ipcRenderer.invoke("window-is-fullscreen"),
   snapWindow: (boundsRatio) => ipcRenderer.send("window-snap", boundsRatio),
   close: () => ipcRenderer.send("window-close"),
+  syncWindowAppearance: (payload) => ipcRenderer.send("sync-window-appearance", payload),
+  notifyAppReady: () => ipcRenderer.send("app-ready-to-show"),
   isMaximized: () => ipcRenderer.invoke("window-is-maximized"),
   setZoomFactor: (factor) => {
     try {

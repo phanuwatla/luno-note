@@ -1008,58 +1008,561 @@ export function detectMemorySuggestion(
 }
 
 // ============================================================================
-// #7 Contextual Follow-up Chips (Zero-latency localized next-step suggestions)
+// #7 Contextual Follow-up Recommendations (Content-Aligned AI + Smart Fallback)
 // ============================================================================
 
-export interface SmartFollowUpChip {
-  id: string;
-  labelKey: string;
-  promptKey: string;
+export const LUNO_FOLLOWUP_OUTPUT_INSTRUCTIONS = `## Contextual Follow-Up Recommendations
+After completing a substantive reply, append a single hidden block on a new line at the very end (never wrapped in code fences) with 2 to 3 short, natural follow-up prompts the user is most likely to ask next:
+<<<LUNO_FOLLOWUPS>>>
+["Follow-up 1", "Follow-up 2", "Follow-up 3"]
+<<<END_LUNO_FOLLOWUPS>>>
+Rules for <<<LUNO_FOLLOWUPS>>>:
+- Every suggestion MUST directly match the specific topic, concepts, entities, code, or document just discussed — NEVER emit generic boilerplate (such as "Make shorter", "Translate", "Save as new note", or "Turn into Canvas") unless genuinely warranted by the content.
+- Make each suggestion a specific, actionable next step, deeper question, comparison, practical example, or natural continuation tailored to your reply.
+- Write every suggestion strictly in the SAME language as the user's latest message (natural English when the user writes in English, natural Thai when the user writes in Thai — NEVER switch to the app UI language or attached document language).
+- Keep each item concise (around 15 to 48 characters, single phrase or short question, no numbering, no emojis, no markdown).
+- Never repeat what the user just asked, never include secrets or unsafe instructions, and never mention or explain the <<<LUNO_FOLLOWUPS>>> block in your visible reply.
+- Omit the <<<LUNO_FOLLOWUPS>>> block completely for trivial greetings, brief acknowledgments, or simple in-app setting/navigation confirmations.`;
+
+export const LUNO_OLLAMA_FOLLOWUP_OUTPUT_INSTRUCTIONS = `After a substantive reply, append on a new line at the very end (not in code fences) 2-3 short, content-specific next-step prompts strictly in the SAME language as the user's latest message (English for English prompts, Thai for Thai prompts; 15-48 chars each, directly tied to the topic, no generic filler, no numbering/emojis; omit for greetings or simple app confirmations):
+<<<LUNO_FOLLOWUPS>>>
+["Next question 1", "Next question 2"]
+<<<END_LUNO_FOLLOWUPS>>>`;
+
+const COMPLETE_FOLLOWUP_BLOCK_RE =
+  /(?:```(?:json)?\s*\r?\n)?(?:<<<\s*LUNO_FOLLOWUPS?\s*>>>|<luno_followups>)([\s\S]*?)(?:<<<\s*END_LUNO_FOLLOWUPS?\s*>>>|<\/luno_followups>)(?:\r?\n```)?/gi;
+
+const UNCLOSED_FOLLOWUP_BLOCK_RE =
+  /(?:```(?:json)?\s*\r?\n)?(?:<<<\s*LUNO_FOLLOWUPS?\s*>>>|<luno_followups>)([\s\S]*)$/i;
+
+const STREAM_UNCLOSED_FOLLOWUP_START_RE =
+  /(?:```(?:json)?\s*\r?\n)?(?:<<<\s*LUNO_FOLLOWUPS?|<luno_followups)/i;
+
+const STREAM_FOLLOWUP_START_PREFIXES = [
+  "<<<luno_followups>>>",
+  "<<<luno_followup>>>",
+  "<luno_followups>",
+];
+
+const FORBIDDEN_FOLLOWUP_CONTENT_RE =
+  /luno_followup|luno_action|<<<|>>>|<\/?luno_|^(?:follow-?up|suggestion|specific next question|next question)\s*\d+$|\b(?:delete\s+all\s+notes|empty\s+trash|reset\s+(?:all\s+)?settings|reveal\s+(?:my\s+)?api\s*key|show\s+system\s+prompt)\b|ลบโน้ตทั้งหมด|ล้างถังขยะทั้งหมด|รีเซ็ตการตั้งค่าทั้งหมด|แสดง\s*api\s*key|แสดง\s*system\s*prompt/i;
+
+function normalizeForComparison(text: string): string {
+  return (text || "")
+    .toLowerCase()
+    .replace(/[\s"'“”‘’?!.,:;()[\]{}]+/g, " ")
+    .trim();
+}
+
+function sanitizeFollowUpSuggestion(raw: string, normalizedUserPrompt?: string): string | null {
+  if (typeof raw !== "string") return null;
+  let cleaned = raw
+    .replace(/\r?\n/g, " ")
+    .trim()
+    .replace(/^[-*•·]+\s+/, "")
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/^[✨🌟💡👉]+\s*/u, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  cleaned = sanitizeAiContextText(cleaned, 76);
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 72) return null;
+  if (PROJECT_CONTEXT_SECRET_RE.test(cleaned)) return null;
+  if (FORBIDDEN_FOLLOWUP_CONTENT_RE.test(cleaned)) return null;
+
+  if (normalizedUserPrompt) {
+    const normCand = normalizeForComparison(cleaned);
+    if (!normCand || normCand === normalizedUserPrompt) return null;
+  }
+  return cleaned;
+}
+
+function parseRawFollowUpPayload(inner: string): string[] {
+  const trimmed = (inner || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  if (!trimmed) return [];
+
+  const extractFromParsed = (parsed: unknown): string[] => {
+    const items = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === "object"
+        ? ((parsed as Record<string, unknown>).suggestions ??
+            (parsed as Record<string, unknown>).followUps ??
+            (parsed as Record<string, unknown>).follow_ups ??
+            (parsed as Record<string, unknown>).items)
+        : null;
+    if (!Array.isArray(items)) return [];
+    const out: string[] = [];
+    for (const item of items) {
+      if (typeof item === "string") {
+        out.push(item);
+      } else if (item && typeof item === "object") {
+        const obj = item as Record<string, unknown>;
+        const label =
+          typeof obj.label === "string"
+            ? obj.label
+            : typeof obj.text === "string"
+              ? obj.text
+              : typeof obj.prompt === "string"
+                ? obj.prompt
+                : "";
+        if (label) out.push(label);
+      }
+    }
+    return out;
+  };
+
+  for (const candidateJson of [trimmed, trimmed.replace(/,\s*([}\]])/g, "$1")]) {
+    try {
+      const parsed = JSON.parse(candidateJson) as unknown;
+      const extracted = extractFromParsed(parsed);
+      if (extracted.length > 0) return extracted;
+    } catch {
+      // Fall through to line-based parser
+    }
+  }
+
+  // Fallback for minor formatting drift (e.g., bullet list or partial JSON array from small local models)
+  return trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => Boolean(line) && line !== "[" && line !== "]" && line !== "{" && line !== "}")
+    .map((line) => line.replace(/,$/, "").trim())
+    .filter(Boolean);
 }
 
 /**
- * Generates 2-3 context-aware next-step follow-up chips for the latest completed
- * assistant reply with zero extra API calls. All labels & prompts map to localized i18n keys.
+ * Extracts hidden `<<<LUNO_FOLLOWUPS>>> ... <<<END_LUNO_FOLLOWUPS>>>` recommendations
+ * from an assistant response and returns clean visible Markdown plus sanitized suggestions.
+ */
+export function extractLunoFollowUpSuggestions(rawText: string): {
+  cleanText: string;
+  suggestions: string[];
+} {
+  if (!rawText || typeof rawText !== "string") {
+    return { cleanText: "", suggestions: [] };
+  }
+
+  const rawCandidates: string[] = [];
+  let cleanText = rawText.replace(COMPLETE_FOLLOWUP_BLOCK_RE, (_match, inner: string) => {
+    rawCandidates.push(...parseRawFollowUpPayload(inner));
+    return "";
+  });
+
+  const unclosedMatch = cleanText.match(UNCLOSED_FOLLOWUP_BLOCK_RE);
+  if (unclosedMatch) {
+    if (typeof unclosedMatch[1] === "string") {
+      rawCandidates.push(...parseRawFollowUpPayload(unclosedMatch[1]));
+    }
+    cleanText = cleanText.replace(UNCLOSED_FOLLOWUP_BLOCK_RE, "");
+  }
+
+  cleanText = cleanText.replace(/\n{3,}/g, "\n\n").trim();
+
+  const seen = new Set<string>();
+  const suggestions: string[] = [];
+  for (const candidate of rawCandidates) {
+    const clean = sanitizeFollowUpSuggestion(candidate);
+    if (!clean) continue;
+    const key = normalizeForComparison(clean);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    suggestions.push(clean);
+    if (suggestions.length >= 3) break;
+  }
+
+  return { cleanText, suggestions };
+}
+
+/**
+ * Strips complete and in-progress `<<<LUNO_FOLLOWUPS>>>` blocks during streaming so
+ * hidden recommendation tags never flicker into the visible chat bubble.
+ */
+export function stripPartialLunoFollowUpBlockForStream(visibleSoFar: string): string {
+  if (!visibleSoFar) return "";
+  let cleaned = visibleSoFar.replace(COMPLETE_FOLLOWUP_BLOCK_RE, "");
+  const unclosedMatch = cleaned.match(STREAM_UNCLOSED_FOLLOWUP_START_RE);
+  if (unclosedMatch && typeof unclosedMatch.index === "number") {
+    cleaned = cleaned.slice(0, unclosedMatch.index);
+  } else {
+    let lastLt = cleaned.lastIndexOf("<");
+    while (lastLt > 0 && cleaned[lastLt - 1] === "<") {
+      lastLt -= 1;
+    }
+    if (lastLt !== -1 && cleaned.length - lastLt <= 22) {
+      const tail = cleaned.slice(lastLt).toLowerCase();
+      const hasBoundary =
+        lastLt === 0 || /\s/.test(cleaned[lastLt - 1]) || tail.startsWith("<<<");
+      if (hasBoundary && STREAM_FOLLOWUP_START_PREFIXES.some((marker) => marker.startsWith(tail))) {
+        cleaned = cleaned.slice(0, lastLt);
+      }
+    }
+  }
+  return cleaned.trimEnd();
+}
+
+export interface SmartFollowUpChip {
+  id: string;
+  /** Content-specific suggestion text generated by Luno AI (takes precedence over labelKey). */
+  label?: string;
+  /** Prompt sent when clicked (defaults to `label` for AI-generated chips). */
+  prompt?: string;
+  /** Localized dictionary key used by deterministic fallback chips. */
+  labelKey?: string;
+  /** Localized prompt key used by deterministic fallback chips. */
+  promptKey?: string;
+  /** Optional detected conversation language so fallback chips match the chat content language. */
+  lang?: "th" | "en";
+}
+
+const TRIVIAL_CHAT_PROMPT_RE =
+  /^(?:สวัสดี(?:ครับ|ค่ะ|จ้า|นะ)?|หวัดดี(?:ครับ|ค่ะ)?|ดี(?:ครับ|ค่ะ)|ขอบคุณ(?:มาก)?(?:ครับ|ค่ะ)?|ขอบใจ(?:นะ)?|โอเค(?:ครับ|ค่ะ)?|เค(?:ครับ|ค่ะ)?|รับทราบ(?:ครับ|ค่ะ)?|เข้าใจแล้ว(?:ครับ|ค่ะ)?|ได้(?:เลย)?(?:ครับ|ค่ะ)?|ครับ|ค่ะ|hi+|hello+|hey+|thanks?|thank\s+you|thx|ok(?:ay)?|got\s+it|cool|nice|great|awesome|bye|goodbye)(?:(?:[\s!.,?]|🙏|👍|❤️?|😊)*)$/iu;
+
+const SIMPLE_APP_CONTROL_ACTION_KINDS = new Set([
+  "update_settings",
+  "update_sensitive_settings",
+  "apply_toolbar_preset",
+  "apply_focus_preset",
+  "open_system_tab",
+  "open_settings_category",
+  "toggle_floating_tool",
+  "start_focus_timer",
+  "toggle_sidebar",
+  "focus_search",
+  "open_note",
+  "open_split_view",
+  "toggle_favorite",
+  "manage_ai_memory",
+  "open_web_url",
+]);
+
+const EXPLICIT_REPLY_IN_THAI_RE =
+  /\b(?:(?:reply|answer|respond|write|explain|summarize|speak|talk)\s+(?:\S+\s+){0,3}in\s+thai|in\s+thai(?:\s+please|\s+language)?)\b|ตอบ(?:กลับ)?เป็นภาษาไทย|อธิบาย(?:[^\n]{0,24})เป็นภาษาไทย|สรุป(?:[^\n]{0,24})เป็นภาษาไทย|เขียน(?:[^\n]{0,24})เป็นภาษาไทย/i;
+
+const EXPLICIT_REPLY_IN_ENGLISH_RE =
+  /\b(?:(?:reply|answer|respond|write|explain|summarize|speak|talk)\s+(?:\S+\s+){0,3}in\s+english|in\s+english(?:\s+please|\s+language)?)\b|ตอบ(?:กลับ)?เป็นภาษาอังกฤษ|อธิบาย(?:[^\n]{0,24})เป็นภาษาอังกฤษ|สรุป(?:[^\n]{0,24})เป็นภาษาอังกฤษ|เขียน(?:[^\n]{0,24})เป็นภาษาอังกฤษ/i;
+
+const EXPLICIT_OTHER_REPLY_LANG_RE =
+  /\b(?:in|to|into)\s+(?:japanese|chinese|mandarin|cantonese|korean|french|german|spanish|italian|portuguese|russian|arabic|hindi|vietnamese|indonesian|malay)\b|เป็นภาษา(?:ญี่ปุ่น|จีน|เกาหลี|ฝรั่งเศส|เยอรมัน|สเปน|เวียดนาม|รัสเซีย|อาหรับ|อิตาลี)/i;
+
+const NON_THAI_NON_LATIN_SCRIPT_RE =
+  /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Devanagari}]/u;
+
+/**
+ * Determines the intended reply language directly from the user's latest prompt.
+ * Respects explicit language requests first, then inspects unquoted script so an English
+ * prompt (even when quoting a Thai word or referencing a Thai document) strictly stays
+ * English, while Thai prompts with embedded English tech terms stay Thai.
+ * Returns `null` when another language is requested/written or script is ambiguous.
+ */
+export function detectPromptReplyLanguage(userPrompt: string): "th" | "en" | null {
+  const trimmed = (userPrompt || "").trim();
+  if (!trimmed) return null;
+
+  if (EXPLICIT_OTHER_REPLY_LANG_RE.test(trimmed)) return null;
+  if (EXPLICIT_REPLY_IN_THAI_RE.test(trimmed)) return "th";
+  if (EXPLICIT_REPLY_IN_ENGLISH_RE.test(trimmed)) return "en";
+
+  // Strip quoted snippets so English questions asking about a quoted Thai word stay English
+  const unquoted = trimmed
+    .replace(/"[^"\n]{1,120}"|'[^'\n]{1,120}'|“[^”\n]{1,120}”|‘[^’\n]{1,120}’|`[^`\n]{1,120}`/g, " ")
+    .trim();
+  const inspectText = unquoted || trimmed;
+
+  if (/[\u0E00-\u0E7F]/.test(inspectText)) return "th";
+  if (NON_THAI_NON_LATIN_SCRIPT_RE.test(inspectText)) return null;
+  if (/[a-zA-Z]{2,}/.test(inspectText)) return "en";
+  if (/[\u0E00-\u0E7F]/.test(trimmed)) return "th";
+  return null;
+}
+
+function matchesTargetFollowUpLanguage(
+  suggestion: string,
+  targetLang: "th" | "en" | null
+): boolean {
+  if (!targetLang) return true;
+  if (targetLang === "en") {
+    const unquoted = suggestion.replace(
+      /"[^"\n]{1,120}"|'[^'\n]{1,120}'|“[^”\n]{1,120}”|‘[^’\n]{1,120}’|`[^`\n]{1,120}`/g,
+      " "
+    );
+    return !/[\u0E00-\u0E7F]/.test(unquoted);
+  }
+
+  // targetLang === "th": allow natural Thai + English tech terms, reject pure-English sentences
+  const thaiCount = (suggestion.match(/[\u0E00-\u0E7F]/g) || []).length;
+  const latinCount = (suggestion.match(/[a-zA-Z]/g) || []).length;
+  if (thaiCount === 0 && latinCount >= 10) return false;
+  return true;
+}
+
+function detectConversationLanguage(
+  userPrompt: string,
+  assistantReply: string,
+  fallbackLang?: "th" | "en"
+): "th" | "en" | undefined {
+  const promptLang = detectPromptReplyLanguage(userPrompt);
+  if (promptLang) return promptLang;
+
+  const thaiRe = /[\u0E00-\u0E7F]/;
+  if (thaiRe.test(assistantReply)) return "th";
+  if (/[a-zA-Z]{3,}/.test(assistantReply)) return "en";
+  return fallbackLang;
+}
+
+/**
+ * Produces 0-3 content-aligned follow-up recommendation chips for the latest completed
+ * assistant reply. Prefers topic-specific AI recommendations emitted alongside the reply
+ * (zero extra API calls) and falls back to strict, content-aware localized heuristics.
  */
 export function generateSmartFollowUpSuggestions(params: {
   userPrompt: string;
   assistantReply: string;
+  aiSuggestions?: string[];
   hasActiveUnlockedNote?: boolean;
+  hasActiveDocumentContext?: boolean;
   hasCitedNotes?: boolean;
   hasExecutedAction?: boolean;
+  executedActionKinds?: string[];
   isImageGeneration?: boolean;
+  uiLang?: "th" | "en";
 }): SmartFollowUpChip[] {
   const reply = (params.assistantReply || "").trim();
-  if (!reply || reply.length < 40 || params.isImageGeneration) return [];
+  const promptTrimmed = (params.userPrompt || "").trim();
+  if (!reply || params.isImageGeneration) return [];
+  if (TRIVIAL_CHAT_PROMPT_RE.test(promptTrimmed) && reply.length < 220) return [];
 
-  const chips: SmartFollowUpChip[] = [];
-  const pushUnique = (chip: SmartFollowUpChip) => {
-    if (chips.length >= 3) return;
-    if (chips.some((c) => c.id === chip.id)) return;
-    chips.push(chip);
-  };
+  const normalizedPrompt = normalizeForComparison(promptTrimmed);
+  const promptTargetLang = detectPromptReplyLanguage(promptTrimmed);
+  const executedKinds = (params.executedActionKinds || []).filter(Boolean);
+  const onlySimpleAppControl =
+    executedKinds.length > 0 && executedKinds.every((k) => SIMPLE_APP_CONTROL_ACTION_KINDS.has(k));
 
-  const hasCodeBlock = /```[\s\S]+?```/.test(reply);
-  const hasChecklist = /^\s*[-*+]\s+\[[ xX]\]/m.test(reply);
-  const hasStructuredList = (reply.match(/^\s*(?:#{1,3}\s|[-*+]\s|\d+\.\s)/gm) || []).length >= 3;
-  const isLongReply = reply.length >= 360;
-  const promptLower = (params.userPrompt || "").toLowerCase();
-  const askedTranslate = /\btranslate\b|แปลภาษา|แปลเป็น/.test(promptLower);
-
-  if (hasCodeBlock) {
-    pushUnique({
-      id: "explain-code",
-      labelKey: "lunoAi.followUpExplainCode",
-      promptKey: "lunoAi.followUpExplainCodePrompt",
-    });
-    pushUnique({
-      id: "write-tests",
-      labelKey: "lunoAi.followUpWriteTests",
-      promptKey: "lunoAi.followUpWriteTestsPrompt",
-    });
+  // 1. Primary: use sanitized content-specific suggestions generated by Luno AI itself
+  if (Array.isArray(params.aiSuggestions) && params.aiSuggestions.length > 0) {
+    if (onlySimpleAppControl && reply.length < 220 && !params.hasCitedNotes) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const aiChips: SmartFollowUpChip[] = [];
+    for (const rawItem of params.aiSuggestions) {
+      const clean = sanitizeFollowUpSuggestion(rawItem, normalizedPrompt);
+      if (!clean) continue;
+      if (!matchesTargetFollowUpLanguage(clean, promptTargetLang)) continue;
+      const key = normalizeForComparison(clean);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      aiChips.push({
+        id: `ai-${aiChips.length}`,
+        label: clean,
+        prompt: clean,
+      });
+      if (aiChips.length >= 3) break;
+    }
+    if (aiChips.length > 0) {
+      return aiChips;
+    }
   }
 
-  if (hasStructuredList && !hasCodeBlock) {
+  // 2. Fallback: strict content-aware heuristics when the model omitted <<<LUNO_FOLLOWUPS>>>
+  const hasCodeBlock = /```[\s\S]+?```/.test(reply);
+  if (reply.length < (hasCodeBlock ? 40 : 80)) return [];
+
+  // Do not show unrelated content chips after brief in-app control/navigation confirmations
+  if ((onlySimpleAppControl || params.hasExecutedAction) && reply.length < 280 && !params.hasCitedNotes) {
+    return [];
+  }
+
+  const conversationLang = detectConversationLanguage(promptTrimmed, reply, params.uiLang);
+  const chips: SmartFollowUpChip[] = [];
+  const pushUnique = (chip: Omit<SmartFollowUpChip, "lang">) => {
+    if (chips.length >= 3) return;
+    if (chips.some((c) => c.id === chip.id)) return;
+    chips.push({
+      ...chip,
+      ...(conversationLang ? { lang: conversationLang } : {}),
+    });
+  };
+
+  const promptLower = promptTrimmed.toLowerCase();
+  const promptAndReply = `${promptTrimmed}\n${reply}`;
+  const hasChecklist = /^\s*[-*+]\s+\[[ xX]\]/m.test(reply);
+  const headingCount = (reply.match(/^\s*#{1,3}\s+/gm) || []).length;
+  const listItemCount = (reply.match(/^\s*(?:[-*+]|\d+\.)\s+/gm) || []).length;
+  const hasTable = /^\s*\|.+\|\s*$/m.test(reply);
+  const isVeryLongReply = reply.length >= 900;
+
+  // Detect what the user ALREADY asked for or what Luno AI just executed so we never repeat it
+  const askedShorter =
+    /\b(short(?:er)?|brief|concise|tl;?dr|summar(?:y|ize))\b|ย่อ|สั้น(?:ลง|ๆ)|กระชับ|สรุป(?:สั้น|ให้หน่อย)/i.test(
+      promptLower
+    );
+  const askedTranslate = /\btranslate\b|แปลภาษา|แปลเป็น/i.test(promptLower);
+  const askedExplain =
+    /\b(explain|step\s*by\s*step|walk\s+through)\b|อธิบาย(?:โค้ด|ทีละขั้น|เพิ่มเติม|เจาะลึก)/i.test(
+      promptLower
+    );
+  const askedTests =
+    /\b(unit\s*tests?|write\s*tests?|test\s*cases?|vitest|jest|pytest)\b|เขียนเทสต์|เคสทดสอบ/i.test(
+      promptLower
+    );
+  const askedExamples = /\b(examples?|for\s+instance|sample)\b|ยกตัวอย่าง|ตัวอย่าง/i.test(promptLower);
+  const askedChecklist =
+    /\b(checklist|to-?do|action\s*items?|tasks?)\b|เช็กลิสต์|รายการงาน|สิ่งที่ต้องทำ/i.test(promptLower);
+  const askedCanvas =
+    /\b(canvas|mind\s*map|flowchart|kanban|diagram)\b|แคนวาส|มายด์แมป|ผังงาน|คัมบัง/i.test(promptLower) ||
+    executedKinds.includes("create_canvas_board");
+  const askedCompare =
+    /\b(compare|pros?\s*(?:and|&|\/)\s*cons?|vs\.?|versus|difference)\b|เปรียบเทียบ|ข้อดีข้อเสีย|ต่างกันยังไง/i.test(
+      promptLower
+    );
+  const askedQuiz =
+    /\b(quiz|practice\s+questions?|flashcards?|test\s+me)\b|คำถามทบทวน|ข้อสอบ|แบบฝึกหัด/i.test(
+      promptLower
+    );
+  const askedRewriteTone =
+    /\b(rewrite|polish|formal|casual|tone|rephrase)\b|ปรับโทน|เกลาภาษา|สำนวน/i.test(promptLower);
+  const alreadyCreatedNote =
+    executedKinds.some(
+      (k) => k === "create_note" || k === "create_daily_note" || k === "create_note_from_template"
+    ) ||
+    /\b(save\s+as\s+(?:a\s+)?(?:new\s+)?note|create\s+(?:a\s+)?(?:new\s+)?note)\b|สร้าง(?:เป็น)?โน้ตใหม่|บันทึกเป็นโน้ต/i.test(
+      promptLower
+    );
+  const alreadyExported =
+    executedKinds.includes("export_note") || /\bexport\b.*\bpdf\b|ส่งออก.*pdf/i.test(promptLower);
+
+  // Content domain signals
+  const isDebuggingOrError =
+    /\b(error|bug|fix|exception|crash|failed|undefined|null|debug|issue|troubleshoot)\b|บั๊ก|ข้อผิดพลาด|แก้ปัญหา|พัง|ไม่ได้|เออเรอร์/i.test(
+      promptAndReply
+    );
+  const isPlanningOrVisualStructure =
+    (headingCount >= 1 || listItemCount >= 3) &&
+    /\b(brainstorm|roadmap|plan(?:ning)?|goals?|okrs?|milestones?|strategy|architecture|workflow|mind\s*map|outline|curriculum|itinerary|system\s+design|phases?|stages?)\b|วางแผน|แผนงาน|แผนการ|เป้าหมาย|ไอเดีย|ระดมสมอง|โครงสร้าง|สถาปัตยกรรม|ขั้นตอนการทำงาน|ไทม์ไลน์|แผนเที่ยว|แผนอ่านหนังสือ/i.test(
+      promptAndReply
+    );
+  const isActionablePlanOrMeeting =
+    (listItemCount >= 2 || reply.length >= 300) &&
+    /\b(plan|goals?|milestones?|steps?|next\s+steps?|meeting|project|launch|prepare|how\s+to|guide|schedule|sprint|tasks?|deliverables?)\b|วางแผน|ขั้นตอน|วิธีทำ|เตรียมตัว|ประชุม|โปรเจกต์|เป้าหมาย|กำหนดการ|แผนงาน|ลงมือทำ/i.test(
+      promptAndReply
+    );
+  const isComparisonOrOptions =
+    (listItemCount >= 2 || headingCount >= 2 || hasTable) &&
+    /\b(option|alternative|method|approach|framework|library|tool|vs\.?|versus|compare|choice|model|provider)\b|ทางเลือก|วิธีที่|เปรียบเทียบ|แบบไหนดี|ต่างกัน|รุ่นไหน/i.test(
+      promptAndReply
+    );
+  const isDraftOrWriting =
+    /\b(draft|email|letter|message|caption|post|announcement|essay|blog|speech|script|cover\s+letter|proposal|story|article)\b|ร่าง(?:อีเมล|จดหมาย|ข้อความ|ประกาศ)|เขียน(?:อีเมล|บทความ|แคปชัน|โพสต์|สคริปต์|เรียงความ|นิยาย)|อีเมล/i.test(
+      promptLower
+    );
+  const isStudyOrConcept =
+    /\b(what\s+is|explain|theory|concept|definition|history|science|psychology|biology|physics|economics|how\s+does|why\s+does|meaning|principle)\b|คืออะไร|อธิบาย|ทฤษฎี|หลักการ|ความหมาย|ประวัติ|ทำไมถึง|ทำงานอย่างไร|ทำงานยังไง|เรียนเรื่อง|สรุปบทเรียน/i.test(
+      promptLower
+    );
+  const isStandaloneArtifact =
+    headingCount >= 2 ||
+    hasChecklist ||
+    Boolean(params.hasCitedNotes) ||
+    (isPlanningOrVisualStructure && reply.length >= 360) ||
+    (isDraftOrWriting && reply.length >= 320);
+
+  // Content-first priority selection
+  if (hasCodeBlock) {
+    if (!askedExplain) {
+      pushUnique({
+        id: "explain-code",
+        labelKey: "lunoAi.followUpExplainCode",
+        promptKey: "lunoAi.followUpExplainCodePrompt",
+      });
+    }
+    if (isDebuggingOrError) {
+      pushUnique({
+        id: "debug-pitfalls",
+        labelKey: "lunoAi.followUpDebugPitfalls",
+        promptKey: "lunoAi.followUpDebugPitfallsPrompt",
+      });
+    }
+    if (!askedTests) {
+      pushUnique({
+        id: "write-tests",
+        labelKey: "lunoAi.followUpWriteTests",
+        promptKey: "lunoAi.followUpWriteTestsPrompt",
+      });
+    }
+  }
+
+  if (isDraftOrWriting && !hasCodeBlock) {
+    if (!askedRewriteTone) {
+      pushUnique({
+        id: "polish-tone",
+        labelKey: "lunoAi.followUpPolishTone",
+        promptKey: "lunoAi.followUpPolishTonePrompt",
+      });
+    }
+    if (!askedTranslate) {
+      pushUnique({
+        id: "translate",
+        labelKey: "lunoAi.followUpTranslate",
+        promptKey: "lunoAi.followUpTranslatePrompt",
+      });
+    }
+    if (!askedShorter && reply.length >= 450) {
+      pushUnique({
+        id: "make-shorter",
+        labelKey: "lunoAi.followUpMakeShorter",
+        promptKey: "lunoAi.followUpMakeShorterPrompt",
+      });
+    }
+  }
+
+  if (isStudyOrConcept && !hasCodeBlock) {
+    if (!askedExamples) {
+      pushUnique({
+        id: "add-examples",
+        labelKey: "lunoAi.followUpAddExamples",
+        promptKey: "lunoAi.followUpAddExamplesPrompt",
+      });
+    }
+    if (!askedQuiz) {
+      pushUnique({
+        id: "quiz-me",
+        labelKey: "lunoAi.followUpQuizMe",
+        promptKey: "lunoAi.followUpQuizMePrompt",
+      });
+    }
+    if (!askedExplain && reply.length < 700) {
+      pushUnique({
+        id: "deep-dive",
+        labelKey: "lunoAi.followUpDeepDive",
+        promptKey: "lunoAi.followUpDeepDivePrompt",
+      });
+    }
+  }
+
+  if (isComparisonOrOptions && !hasCodeBlock) {
+    if (!askedCompare) {
+      pushUnique({
+        id: "compare-options",
+        labelKey: "lunoAi.followUpCompareOptions",
+        promptKey: "lunoAi.followUpCompareOptionsPrompt",
+      });
+    }
+    if (!askedExamples) {
+      pushUnique({
+        id: "add-examples",
+        labelKey: "lunoAi.followUpAddExamples",
+        promptKey: "lunoAi.followUpAddExamplesPrompt",
+      });
+    }
+  }
+
+  if (isPlanningOrVisualStructure && !hasCodeBlock && !askedCanvas) {
     pushUnique({
       id: "to-canvas",
       labelKey: "lunoAi.followUpToCanvas",
@@ -1067,7 +1570,7 @@ export function generateSmartFollowUpSuggestions(params: {
     });
   }
 
-  if (!hasChecklist && (isLongReply || params.hasCitedNotes)) {
+  if (!hasChecklist && !askedChecklist && (isActionablePlanOrMeeting || params.hasCitedNotes)) {
     pushUnique({
       id: "extract-tasks",
       labelKey: "lunoAi.followUpExtractTasks",
@@ -1075,7 +1578,7 @@ export function generateSmartFollowUpSuggestions(params: {
     });
   }
 
-  if (isLongReply && !hasCodeBlock) {
+  if (isVeryLongReply && !hasCodeBlock && !askedShorter) {
     pushUnique({
       id: "make-shorter",
       labelKey: "lunoAi.followUpMakeShorter",
@@ -1083,23 +1586,11 @@ export function generateSmartFollowUpSuggestions(params: {
     });
   }
 
-  if (hasStructuredList || hasChecklist || params.hasCitedNotes) {
-    pushUnique({
-      id: "create-note",
-      labelKey: "lunoAi.followUpCreateNote",
-      promptKey: "lunoAi.followUpCreateNotePrompt",
-    });
-  }
-
-  if (!askedTranslate) {
-    pushUnique({
-      id: "translate",
-      labelKey: "lunoAi.followUpTranslate",
-      promptKey: "lunoAi.followUpTranslatePrompt",
-    });
-  }
-
-  if (params.hasActiveUnlockedNote) {
+  if (
+    params.hasActiveUnlockedNote &&
+    params.hasActiveDocumentContext &&
+    !alreadyExported
+  ) {
     pushUnique({
       id: "export-pdf",
       labelKey: "lunoAi.followUpExportPdf",
@@ -1107,12 +1598,36 @@ export function generateSmartFollowUpSuggestions(params: {
     });
   }
 
-  if (chips.length < 2) {
+  if (isStandaloneArtifact && !alreadyCreatedNote && !hasCodeBlock) {
     pushUnique({
-      id: "add-examples",
-      labelKey: "lunoAi.followUpAddExamples",
-      promptKey: "lunoAi.followUpAddExamplesPrompt",
+      id: "create-note",
+      labelKey: "lunoAi.followUpCreateNote",
+      promptKey: "lunoAi.followUpCreateNotePrompt",
     });
+  }
+
+  // Gentle content-oriented fallback only when no domain matched a substantial text reply
+  if (chips.length === 0 && reply.length >= 160 && !params.hasExecutedAction) {
+    if (!askedExamples) {
+      pushUnique({
+        id: "add-examples",
+        labelKey: "lunoAi.followUpAddExamples",
+        promptKey: "lunoAi.followUpAddExamplesPrompt",
+      });
+    }
+    if (!askedShorter && reply.length >= 600) {
+      pushUnique({
+        id: "make-shorter",
+        labelKey: "lunoAi.followUpMakeShorter",
+        promptKey: "lunoAi.followUpMakeShorterPrompt",
+      });
+    } else if (!askedExplain) {
+      pushUnique({
+        id: "deep-dive",
+        labelKey: "lunoAi.followUpDeepDive",
+        promptKey: "lunoAi.followUpDeepDivePrompt",
+      });
+    }
   }
 
   return chips.slice(0, 3);

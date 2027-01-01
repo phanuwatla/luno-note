@@ -509,7 +509,7 @@ export default function IconPickerDialog({
                   title={t("iconPicker.noMatchingIcons")}
                 />
               ) : (
-              <div className="space-y-3">
+              <div key="emoji-grid" className="space-y-3 luno-section-enter">
                 {filteredEmojiCategories.map((cat, idx) => (
                   <div key={idx} className="space-y-1">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
@@ -559,7 +559,7 @@ export default function IconPickerDialog({
                   title={t("iconPicker.noMatchingIcons")}
                 />
               ) : (
-              <div className="space-y-3">
+              <div key={`vector-grid-${activeVectorPack.id}`} className="space-y-3 luno-section-enter">
                 {filteredVectorCategories.map((cat, idx) => (
                   <div key={idx} className="space-y-1">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">

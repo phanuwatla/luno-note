@@ -34,8 +34,12 @@ import "@fontsource/trirong/500.css";
 import "@fontsource/trirong/600.css";
 import "@fontsource/trirong/700.css";
 import "./styles/notoColorEmoji.css";
+import "katex/dist/katex.min.css";
 import App from "./App.tsx";
 import "./index.css";
+import { restoreCachedThemeHarmonyFromStorage } from "./lib/visualThemeToneRules";
+
+restoreCachedThemeHarmonyFromStorage();
 
 createRoot(document.getElementById("root")!).render(<App />);
 

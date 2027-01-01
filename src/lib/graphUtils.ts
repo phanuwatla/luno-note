@@ -1,6 +1,13 @@
 import type { Note } from "@/hooks/useNotes";
 import { isSystemOrWebTab } from "@/hooks/useTabs";
 import { isEncryptedNote } from "./noteCrypto";
+import {
+  isWorkspaceVisibleNote,
+  isCacheOrGeneratedWorkspaceFolderPath,
+  isCacheOrGeneratedWorkspaceFileName,
+} from "./workspaceVisibility";
+import { isAudioMedia, isVideoMedia } from "./webmClassifier";
+import { extractCanvasLinkedTargets } from "./canvas/canvasSchema";
 
 export type GraphNodeType = "note" | "image" | "video" | "audio" | "file";
 
@@ -38,8 +45,112 @@ export const VIDEO_EXTENSIONS_REGEX = /\.(mp4|webm|mkv|avi|mov|wmv|flv|m4v|3gp|o
 export const AUDIO_EXTENSIONS_REGEX = /\.(mp3|wav|ogg|m4a|aac|flac|wma|aiff|opus|mid|midi|weba)(?:[?#].*)?$/i;
 export const ATTACHMENT_EXTENSIONS_REGEX = /\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz)(?:[?#].*)?$/i;
 
-import { isAudioMedia, isVideoMedia } from "./webmClassifier";
-import { extractCanvasLinkedTargets } from "./canvas/canvasSchema";
+const KNOWN_EXT_BASENAME_RE = /\.(7z|3gp|[a-zA-Z][a-zA-Z0-9]{0,9})$/i;
+const WEB_HTML_EXTENSIONS = new Set([".html", ".htm"]);
+const WEB_CSS_EXTENSIONS = new Set([".css"]);
+const WEB_SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"]);
+const NON_DOCUMENT_FILE_TYPES = new Set(["image", "video", "audio", "binary"]);
+
+function safeDecodeUri(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function isExternalLinkUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  return /^(?:https?:\/\/|\/\/|mailto:|tel:|javascript:|vbscript:|file:|about:|luno-browser:)/i.test(trimmed);
+}
+
+function isInlineBlobOrDataUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  return /^(?:data:|blob:)/i.test(raw.trim());
+}
+
+/**
+ * Strips fenced code blocks, HTML `<pre>`/`<code>`, HTML comments (including page sticker metadata),
+ * and inline code spans so syntax examples and decorative metadata never create false graph links.
+ */
+export function stripNonContentMarkdown(content?: string): string {
+  if (!content || typeof content !== "string") return "";
+
+  // 1. Fenced code blocks (```...``` or ~~~...~~~)
+  let clean = content.replace(
+    /(^|\r?\n)([ \t]*)(`{3,}|~{3,})[^\r\n]*(?:\r?\n[\s\S]*?)?(?:\r?\n[ \t]*\3[ \t]*(?=\r?\n|$)|$)/g,
+    "$1"
+  );
+  // 2. HTML <pre> and <code> blocks
+  clean = clean.replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, " ");
+  clean = clean.replace(/<code\b[^>]*>[\s\S]*?<\/code>/gi, " ");
+  // 3. HTML comments (including <!--luno:stickers ...--> and commented-out links)
+  clean = clean.replace(/<!--[\s\S]*?-->/g, " ");
+  // 4. Inline code spans (`...`, ``...``)
+  clean = clean.replace(/(`+)[^\r\n]*?\1/g, " ");
+
+  return clean;
+}
+
+function stripJsComments(code: string): string {
+  return code.replace(
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+    (match, strLiteral) => (strLiteral ? strLiteral : " ")
+  );
+}
+
+/**
+ * Extracts a trailing file extension from a path/filename (e.g. ".pdf", ".md", ".canvas"),
+ * ignoring numeric dot labels such as "Version 1.2".
+ */
+export function extractKnownFileExtension(pathStr?: string): string | null {
+  if (!pathStr || typeof pathStr !== "string") return null;
+  const clean = pathStr.split(/[?#]/)[0].trim().replace(/\\/g, "/");
+  const base = clean.split("/").pop() || "";
+  if (!base || (base.startsWith(".") && base.indexOf(".", 1) === -1)) return null;
+  const match = KNOWN_EXT_BASENAME_RE.exec(base);
+  return match ? `.${match[1].toLowerCase()}` : null;
+}
+
+function normalizeFolderSegments(folderPath?: string): string[] {
+  if (!folderPath) return [];
+  return folderPath
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((seg) => seg && seg !== ".");
+}
+
+function resolvePathSegments(rawPath: string, baseSegments: string[]): string {
+  const result = [...baseSegments];
+  for (const seg of rawPath.replace(/\\/g, "/").split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (result.length > 0) result.pop();
+    } else {
+      result.push(seg);
+    }
+  }
+  return result.join("/");
+}
+
+/**
+ * Cleans a raw Markdown/HTML/wikilink target by removing angle brackets, optional trailing quoted
+ * titles, hash fragments (`#heading` / `#^block`), query parameters, and percent-encoding.
+ */
+function cleanLinkTarget(raw?: string): string {
+  if (!raw || typeof raw !== "string") return "";
+  let cleaned = raw.trim();
+  if (!cleaned) return "";
+  cleaned = cleaned.replace(/^<|>$/g, "").trim();
+  cleaned = cleaned.replace(/\s+["'][^"']*["']$/, "").trim();
+  if (!cleaned || cleaned.startsWith("#")) return "";
+  if (isExternalLinkUrl(cleaned) || isInlineBlobOrDataUrl(cleaned)) return "";
+  cleaned = cleaned.split("#")[0].split("?")[0].trim();
+  if (!cleaned) return "";
+  cleaned = safeDecodeUri(cleaned).replace(/\\/g, "/").trim();
+  return cleaned;
+}
 
 export function isImageSource(src?: string): boolean {
   if (!src || typeof src !== "string") return false;
@@ -76,6 +187,18 @@ export function isAttachmentFileSource(src?: string): boolean {
   return ATTACHMENT_EXTENSIONS_REGEX.test(trimmed);
 }
 
+function isMediaOrAttachmentTarget(src?: string): boolean {
+  if (!src) return false;
+  const clean = src.split(/[?#]/)[0].trim();
+  if (!clean) return false;
+  return (
+    isImageSource(clean) ||
+    isVideoSource(clean) ||
+    isAudioSource(clean) ||
+    isAttachmentFileSource(clean)
+  );
+}
+
 export function classifyMediaSource(
   src: string,
   fallbackType: GraphNodeType = "image"
@@ -107,54 +230,62 @@ export interface ExtractedMediaLink {
 }
 
 /**
- * Extracts all embedded / inserted media and attachment files from note content:
- * 1. Obsidian Embeds: ![[image.png]], ![[video.mp4|640]], ![[voice.mp3]], ![[doc.pdf]]
- * 2. Markdown Media: ![alt](path/to/media.png|mp4|mp3)
- * 3. HTML Images: <img src="..." alt="..." />
- * 4. HTML Video: <video src="..." ...></video> or <video><source src="..." /></video>
- * 5. HTML Audio: <audio src="..." ...></audio> or <audio><source src="..." /></audio>
- * 6. Wikilinks to media: [[video.mp4]], [[audio.mp3]], [[image.png]], [[doc.pdf]]
- * 7. Markdown links to media: [watch](video.mp4), [listen](audio.mp3), [view](doc.pdf)
+ * Extracts all local embedded / referenced media and attachment files from note content:
+ * 1. Wikilink embeds: ![[image.png]], ![[video.mp4|640]], ![[voice.mp3]], ![[doc.pdf]]
+ * 2. Markdown media: ![alt](path/to/media.png|mp4|mp3)
+ * 3. HTML images: <img src="..." alt="..." /> (excluding decorative data-sticker="true")
+ * 4. HTML video: <video src="..."></video> or <video><source src="..." /></video>
+ * 5. HTML audio: <audio src="..."></audio> or <audio><source src="..." /></audio>
+ * 6. Wikilinks to media/attachments: [[video.mp4]], [[audio.mp3]], [[image.png]], [[doc.pdf]]
+ * 7. Markdown links to media/attachments: [watch](video.mp4), [listen](audio.mp3), [view](doc.pdf)
+ *
+ * Excludes fenced/inline code, HTML comments, decorative stickers, external web URLs, and raw blob/data URLs.
  */
 export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
   if (!content || typeof content !== "string") return [];
 
+  const sanitizedContent = stripNonContentMarkdown(content);
   const results: ExtractedMediaLink[] = [];
   const seenSrc = new Set<string>();
 
   const addMedia = (rawSrc: string, alt?: string, explicitType?: GraphNodeType) => {
     let cleanSrc = rawSrc.trim();
     if (!cleanSrc) return;
-    cleanSrc = cleanSrc.replace(/^<|>$/g, "").split(/\s+["']/)[0].trim();
-    if (!cleanSrc) return;
+    cleanSrc = cleanSrc.replace(/^<|>$/g, "").replace(/\s+["'][^"']*["']$/, "").trim();
+    if (!cleanSrc || cleanSrc.startsWith("#")) return;
+    if (isExternalLinkUrl(cleanSrc) || isInlineBlobOrDataUrl(cleanSrc)) return;
 
-    const mediaType = explicitType || classifyMediaSource(cleanSrc);
-    const isQr = /\bqrcode\b/i.test(cleanSrc) || /\bdata-qr-code\b/i.test(alt || "");
+    const decodedForCheck = safeDecodeUri(cleanSrc.split(/[?#]/)[0].trim());
+    if (!decodedForCheck) return;
+
+    const mediaType = explicitType || classifyMediaSource(decodedForCheck);
+    const isQr = /\bqrcode\b/i.test(decodedForCheck) || /\bdata-qr-code\b/i.test(alt || "");
 
     const isValid =
-      isImageSource(cleanSrc) ||
-      isVideoSource(cleanSrc) ||
-      isAudioSource(cleanSrc) ||
-      isAttachmentFileSource(cleanSrc) ||
+      isImageSource(decodedForCheck) ||
+      isVideoSource(decodedForCheck) ||
+      isAudioSource(decodedForCheck) ||
+      isAttachmentFileSource(decodedForCheck) ||
       explicitType !== undefined ||
       isQr;
 
     if (!isValid) return;
 
-    if (!seenSrc.has(cleanSrc)) {
-      seenSrc.add(cleanSrc);
+    const dedupeKey = decodedForCheck.replace(/\\/g, "/").toLowerCase();
+    if (!seenSrc.has(dedupeKey)) {
+      seenSrc.add(dedupeKey);
       results.push({
-        src: cleanSrc,
+        src: decodedForCheck,
         alt: alt?.trim(),
         mediaType,
       });
     }
   };
 
-  // 1. Obsidian Embeds: ![[path]] or ![[path|alt_or_width]]
+  // 1. Wikilink embeds: ![[path]] or ![[path|alt_or_width]]
   const embedRegex = /!\[\[([^\]|\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
   let match: RegExpExecArray | null;
-  while ((match = embedRegex.exec(content)) !== null) {
+  while ((match = embedRegex.exec(sanitizedContent)) !== null) {
     const rawTarget = match[1]?.trim();
     const altOrWidth = match[2]?.trim();
     if (rawTarget) {
@@ -162,9 +293,9 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
     }
   }
 
-  // 2. Standard Markdown Images / Media: ![alt](url)
-  const mdImgRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-  while ((match = mdImgRegex.exec(content)) !== null) {
+  // 2. Standard Markdown images / media: ![alt](url)
+  const mdImgRegex = /!\[([^\]]*)\]\(([^)\r\n]+)\)/g;
+  while ((match = mdImgRegex.exec(sanitizedContent)) !== null) {
     const alt = match[1]?.trim();
     const rawUrlPart = match[2]?.trim();
     if (rawUrlPart) {
@@ -174,8 +305,11 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
 
   // 3. HTML img tags: <img src="..." alt="..." /> or <img data-relative-src="..." ... />
   const htmlImgRegex = /<img\b([^>]+)>/gi;
-  while ((match = htmlImgRegex.exec(content)) !== null) {
+  while ((match = htmlImgRegex.exec(sanitizedContent)) !== null) {
     const tagAttrs = match[1];
+    // Decorative inline stickers are not knowledge attachments
+    if (/\bdata-sticker=["']true["']/i.test(tagAttrs)) continue;
+
     const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tagAttrs);
     const relMatch = /\bdata-relative-src=["']([^"']+)["']/i.exec(tagAttrs);
     const altMatch = /\balt=["']([^"']*)["']/i.exec(tagAttrs);
@@ -183,8 +317,8 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
 
     const chosenSrc = relMatch?.[1]?.trim() || srcMatch?.[1]?.trim();
     if (chosenSrc) {
-      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").split(/\s+["']/)[0].trim();
-      if (cleanSrc && (isImageSource(cleanSrc) || isQr || !cleanSrc.startsWith("http"))) {
+      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").replace(/\s+["'][^"']*["']$/, "").trim();
+      if (cleanSrc && !isExternalLinkUrl(cleanSrc) && !isInlineBlobOrDataUrl(cleanSrc) && (isImageSource(cleanSrc) || isQr)) {
         addMedia(cleanSrc, altMatch?.[1]?.trim(), "image");
       }
     }
@@ -192,7 +326,7 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
 
   // 4. HTML video tags: <video ...> or <video ...><source src="..." ...></video>
   const htmlVideoRegex = /<video\b([^>]*)>([\s\S]*?)(?:<\/video>|$)/gi;
-  while ((match = htmlVideoRegex.exec(content)) !== null) {
+  while ((match = htmlVideoRegex.exec(sanitizedContent)) !== null) {
     const tagAttrs = match[1];
     const innerHtml = match[2] || "";
     const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tagAttrs);
@@ -208,8 +342,8 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
     }
 
     if (chosenSrc) {
-      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").split(/\s+["']/)[0].trim();
-      if (cleanSrc) {
+      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").replace(/\s+["'][^"']*["']$/, "").trim();
+      if (cleanSrc && !isExternalLinkUrl(cleanSrc) && !isInlineBlobOrDataUrl(cleanSrc)) {
         const isExplicitAudio = /\.(mp3|wav|ogg|m4a|aac|flac|wma|aiff|opus|mid|midi|weba)$/i.test(cleanSrc);
         const type = isExplicitAudio ? "audio" : "video";
         addMedia(cleanSrc, titleMatch?.[1]?.trim(), type);
@@ -219,7 +353,7 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
 
   // 5. HTML audio tags: <audio ...> or <audio ...><source src="..." ...></audio>
   const htmlAudioRegex = /<audio\b([^>]*)>([\s\S]*?)(?:<\/audio>|$)/gi;
-  while ((match = htmlAudioRegex.exec(content)) !== null) {
+  while ((match = htmlAudioRegex.exec(sanitizedContent)) !== null) {
     const tagAttrs = match[1];
     const innerHtml = match[2] || "";
     const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tagAttrs);
@@ -235,8 +369,8 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
     }
 
     if (chosenSrc) {
-      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").split(/\s+["']/)[0].trim();
-      if (cleanSrc) {
+      const cleanSrc = chosenSrc.replace(/^<|>$/g, "").replace(/\s+["'][^"']*["']$/, "").trim();
+      if (cleanSrc && !isExternalLinkUrl(cleanSrc) && !isInlineBlobOrDataUrl(cleanSrc)) {
         const isExplicitVideo = /\.(mp4|mkv|avi|mov|wmv|flv|m4v|3gp|ogv|m2ts|mts|mpg|mpeg)$/i.test(cleanSrc);
         const type = isExplicitVideo ? "video" : "audio";
         addMedia(cleanSrc, titleMatch?.[1]?.trim(), type);
@@ -246,25 +380,25 @@ export function extractNoteMediaLinks(content?: string): ExtractedMediaLink[] {
 
   // 6. Wikilinks to media/attachments: [[file.mp4]], [[song.mp3]], [[image.png]], [[doc.pdf]]
   const wikilinkRegex = /(?:^|[^!])\[\[([^\]|\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
-  while ((match = wikilinkRegex.exec(content)) !== null) {
+  while ((match = wikilinkRegex.exec(sanitizedContent)) !== null) {
     const rawTarget = match[1]?.trim();
     const alias = match[2]?.trim();
     if (rawTarget) {
-      const clean = rawTarget.split(/[?#]/)[0].trim();
-      if (isVideoSource(clean) || isAudioSource(clean) || isImageSource(clean) || isAttachmentFileSource(clean)) {
+      const clean = safeDecodeUri(rawTarget.split(/[?#]/)[0].trim());
+      if (isMediaOrAttachmentTarget(clean)) {
         addMedia(rawTarget, alias);
       }
     }
   }
 
   // 7. Markdown standard links to media/attachments: [text](file.mp4), [text](song.mp3), [text](doc.pdf)
-  const mdLinkRegex = /(?:^|[^!])\[([^\]]*)\]\(([^)]+)\)/g;
-  while ((match = mdLinkRegex.exec(content)) !== null) {
+  const mdLinkRegex = /(?:^|[^!])\[([^\]]*)\]\(([^)\r\n]+)\)/g;
+  while ((match = mdLinkRegex.exec(sanitizedContent)) !== null) {
     const alt = match[1]?.trim();
     const rawUrlPart = match[2]?.trim();
     if (rawUrlPart) {
-      const clean = rawUrlPart.split(/[?#]/)[0].trim();
-      if (isVideoSource(clean) || isAudioSource(clean) || isImageSource(clean) || isAttachmentFileSource(clean)) {
+      const clean = cleanLinkTarget(rawUrlPart);
+      if (clean && isMediaOrAttachmentTarget(clean)) {
         addMedia(rawUrlPart, alt);
       }
     }
@@ -283,134 +417,355 @@ export function extractNoteImageLinks(content?: string): ExtractedImageLink[] {
 }
 
 /**
- * Resolves a media link/source to a corresponding note in workspace notes (if present).
+ * Resolves a local media/attachment path to a corresponding workspace note (if present),
+ * prioritizing exact relative path resolution before falling back to same-folder or filename match.
  */
-export function resolveLinkedMediaNote(src: string, notes: Note[]): Note | null {
+export function resolveLinkedMediaNote(
+  src: string,
+  notes: Note[],
+  sourceFolderPath?: string
+): Note | null {
   if (!src || !notes || notes.length === 0) return null;
 
   // Direct ID match
   const directId = notes.find((n) => n.id === src);
   if (directId) return directId;
 
-  // Clean source
-  let clean = src.split(/[?#]/)[0].trim();
-  try {
-    clean = decodeURIComponent(clean);
-  } catch { /* ignore */ }
-  clean = clean.replace(/\\/g, "/");
-  while (clean.startsWith("./") || clean.startsWith("../")) {
-    clean = clean.replace(/^(\.\/|\.\.\/)+/, "");
-  }
-  const cleanLower = clean.toLowerCase();
-  const fileName = clean.split("/").pop()?.toLowerCase() || "";
+  const clean = safeDecodeUri(src.split(/[?#]/)[0].trim()).replace(/\\/g, "/");
+  if (!clean || isExternalLinkUrl(clean) || isInlineBlobOrDataUrl(clean)) return null;
 
-  return (
-    notes.find((n) => {
-      if (isSystemOrWebTab(n.id)) return false;
+  const attachMatch = clean.match(/^(?:\/|\.\.\/|\.\/)*(attachments?(?:\/[^/]+)*)\/([^/]+)$/i);
+  const canonicalAttachLower = attachMatch ? `${attachMatch[1]}/${attachMatch[2]}`.toLowerCase() : "";
+
+  const sourceSegments = normalizeFolderSegments(sourceFolderPath);
+  const sourceFolderLower = sourceSegments.join("/").toLowerCase();
+
+  const resolvedFromSource = clean.startsWith("/")
+    ? resolvePathSegments(clean.replace(/^\/+/, ""), [])
+    : resolvePathSegments(clean, sourceSegments);
+  const resolvedFromSourceLower = resolvedFromSource.toLowerCase();
+
+  let cleanRoot = clean.replace(/^\/+/, "");
+  while (cleanRoot.startsWith("./") || cleanRoot.startsWith("../")) {
+    cleanRoot = cleanRoot.replace(/^(\.\/|\.\.\/)+/, "");
+  }
+  const cleanRootLower = cleanRoot.toLowerCase();
+  const fileName = cleanRoot.split("/").pop()?.toLowerCase() || "";
+  const hasExplicitFolderPath = clean.includes("/") && !clean.startsWith("./");
+
+  const candidates = notes
+    .filter((n) => n && n.id && !isSystemOrWebTab(n.id))
+    .map((n) => {
       const nFileName = (n.fileName || "").toLowerCase();
       const nTitle = (n.title || "").toLowerCase();
-      const normFolder = (n.folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      const normFolder = normalizeFolderSegments(n.folderPath).join("/").toLowerCase();
       const nRelPath = n.fileName
-        ? (normFolder ? `${normFolder}/${n.fileName}` : n.fileName).toLowerCase()
+        ? (normFolder ? `${normFolder}/${nFileName}` : nFileName)
         : "";
+      return { note: n, nFileName, nTitle, normFolder, nRelPath };
+    });
 
-      if (nFileName && nFileName === fileName) return true;
-      if (nRelPath && (nRelPath === cleanLower || cleanLower.endsWith(`/${nRelPath}`))) return true;
-      if (nTitle && (nTitle === fileName || nTitle === cleanLower)) return true;
-      return false;
-    }) || null
+  // 0. If the path explicitly targets workspace attachments/ or attachment/, only bind to a note
+  // inside that attachment path — never hijack an unrelated workspace image/media with the same basename.
+  if (canonicalAttachLower) {
+    const exactAttach = candidates.find((c) => c.nRelPath && c.nRelPath === canonicalAttachLower);
+    return exactAttach ? exactAttach.note : null;
+  }
+
+  // 1. Exact relative path resolved from source folder
+  if (resolvedFromSourceLower) {
+    const exactSource = candidates.find((c) => c.nRelPath && c.nRelPath === resolvedFromSourceLower);
+    if (exactSource) return exactSource.note;
+  }
+
+  // 2. Exact root-relative path
+  if (cleanRootLower) {
+    const exactRoot = candidates.find((c) => c.nRelPath && c.nRelPath === cleanRootLower);
+    if (exactRoot) return exactRoot.note;
+  }
+
+  // 3. Same-folder filename match
+  if (sourceFolderLower && fileName) {
+    const sameFolder = candidates.find(
+      (c) => c.normFolder === sourceFolderLower && c.nFileName && c.nFileName === fileName
+    );
+    if (sameFolder) return sameFolder.note;
+  }
+
+  // 4. Suffix path match
+  if (cleanRootLower) {
+    const suffixMatch = candidates.find(
+      (c) => c.nRelPath && cleanRootLower.endsWith(`/${c.nRelPath}`)
+    );
+    if (suffixMatch) return suffixMatch.note;
+  }
+
+  // 5. Fallback filename or title match
+  // If an explicit folder path was given and not found, only fall back when the filename is unique in workspace.
+  const fileNameMatches = candidates.filter((c) => c.nFileName && c.nFileName === fileName);
+  if (hasExplicitFolderPath) {
+    return fileNameMatches.length === 1 ? fileNameMatches[0].note : null;
+  }
+  if (fileNameMatches.length > 0) {
+    return fileNameMatches[0].note;
+  }
+
+  const titleMatch = candidates.find(
+    (c) =>
+      NON_DOCUMENT_FILE_TYPES.has(c.note.fileType || "") &&
+      c.nTitle &&
+      (c.nTitle === fileName || c.nTitle === cleanRootLower)
   );
+  return titleMatch ? titleMatch.note : null;
 }
 
 /**
  * Resolves an image link/source to a corresponding note in workspace notes (if present).
  */
-export function resolveLinkedImageNote(src: string, notes: Note[]): Note | null {
-  return resolveLinkedMediaNote(src, notes);
+export function resolveLinkedImageNote(
+  src: string,
+  notes: Note[],
+  sourceFolderPath?: string
+): Note | null {
+  return resolveLinkedMediaNote(src, notes, sourceFolderPath);
 }
 
 /**
- * Extracts all raw link targets (wikilinks, markdown internal links, data-wikilinks) from note content.
+ * Extracts all raw internal document link targets from Markdown / Plain Text content:
+ * - Wikilinks: [[Target]], [[Target|Alias]], [[Target#Heading]]
+ * - Document embeds (transclusion): ![[Target]], ![[Board.canvas]]
+ * - HTML wikilinks / internal links: data-wikilink="...", href="wikilink:...", relative <a href="...">
+ * - Standard Markdown internal links: [label](target.md), [label](My%20Board.canvas), [label](../notes.txt)
+ *
+ * Excludes code blocks, inline code, HTML comments, external URLs, heading-only `#anchors`,
+ * and media/attachment targets (handled separately by `extractNoteMediaLinks`).
  */
 export function extractNoteLinks(content?: string): string[] {
   if (!content || typeof content !== "string") return [];
 
+  const sanitizedContent = stripNonContentMarkdown(content);
   const targets: string[] = [];
+  const seen = new Set<string>();
 
-  // 1. Wikilinks: [[Target]] or [[Target|Alias]] (ignoring ![[...]] embeds)
-  const wikilinkRegex = /(?:^|[^!])\[\[([^\]|\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
+  const pushTarget = (raw?: string) => {
+    const clean = cleanLinkTarget(raw);
+    if (!clean || isMediaOrAttachmentTarget(clean)) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push(clean);
+    }
+  };
+
+  // 1. Wikilinks and document embeds: [[Target]], [[Target|Alias]], ![[Note]], ![[Board.canvas]]
+  const wikilinkOrEmbedRegex = /!?\[\[([^\]|\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
   let match: RegExpExecArray | null;
-  while ((match = wikilinkRegex.exec(content)) !== null) {
-    const raw = match[1]?.trim();
-    if (raw && !isImageSource(raw)) targets.push(raw);
+  while ((match = wikilinkOrEmbedRegex.exec(sanitizedContent)) !== null) {
+    pushTarget(match[1]);
   }
 
   // 2. HTML data-wikilink or href="wikilink:..."
-  const dataWikiRegex = /data-wikilink=["']([^"']+)["']/g;
-  while ((match = dataWikiRegex.exec(content)) !== null) {
-    const raw = match[1]?.trim();
-    if (raw && !isImageSource(raw)) targets.push(raw);
+  const dataWikiRegex = /data-wikilink=["']([^"']+)["']/gi;
+  while ((match = dataWikiRegex.exec(sanitizedContent)) !== null) {
+    pushTarget(match[1]);
   }
 
-  const hrefWikiRegex = /href=["']wikilink:([^"']+)["']/g;
-  while ((match = hrefWikiRegex.exec(content)) !== null) {
-    const raw = match[1]?.trim();
-    if (raw && !isImageSource(raw)) targets.push(decodeURIComponent(raw));
+  const hrefWikiRegex = /href=["']wikilink:([^"']+)["']/gi;
+  while ((match = hrefWikiRegex.exec(sanitizedContent)) !== null) {
+    pushTarget(match[1]);
   }
 
-  // 3. Markdown standard internal links: [text](target.md) or [text](./target.md)
-  const mdLinkRegex = /(?:^|[^!])\[[^\]]+\]\(([^):#\s?]+\.(?:md|markdown))\)/g;
-  while ((match = mdLinkRegex.exec(content)) !== null) {
-    const raw = match[1]?.trim();
-    if (raw) {
-      // strip ./ or leading slashes
-      const clean = raw.replace(/^\.?\/+/, "");
-      targets.push(clean);
-    }
+  // 3. Relative HTML anchor links: <a href="./other.md"> (non-wikilink, non-external)
+  const htmlAnchorRegex = /<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi;
+  while ((match = htmlAnchorRegex.exec(sanitizedContent)) !== null) {
+    const rawHref = match[1]?.trim();
+    if (!rawHref || /^wikilink:/i.test(rawHref)) continue;
+    pushTarget(rawHref);
   }
 
-  return Array.from(new Set(targets));
+  // 4. Standard Markdown internal links: [text](target.md), [text](./note.txt), [text](../board.canvas)
+  const mdLinkRegex = /(?:^|[^!])\[[^\]]*\]\(([^)\r\n]+)\)/g;
+  while ((match = mdLinkRegex.exec(sanitizedContent)) !== null) {
+    pushTarget(match[1]);
+  }
+
+  return targets;
 }
 
 /**
- * Resolves a raw target string to an existing note ID.
+ * Resolves a raw document link target to an existing workspace document ID using deterministic priority:
+ * 1. Exact path resolved relative to `sourceFolderPath`
+ * 2. Exact workspace-relative path from root
+ * 3. Exact full filename match (preferring same folder)
+ * 4. Basename / title match (only when target does not specify an incompatible extension)
  */
-export function resolveLinkedNoteId(target: string, notes: Note[]): string | null {
+export function resolveLinkedNoteId(
+  target: string,
+  notes: Note[],
+  sourceFolderPath?: string
+): string | null {
   if (!target || !notes || notes.length === 0) return null;
 
-  const cleanTarget = target.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase();
-  const baseClean = cleanTarget.replace(/\.[^/.]+$/, "");
+  const cleaned = cleanLinkTarget(target);
+  if (!cleaned) return null;
 
-  const matched = notes.find((n) => {
-    if (isSystemOrWebTab(n.id) || n.fileType === "image" || n.fileType === "binary") return false;
+  const targetExt = extractKnownFileExtension(cleaned);
+  const sourceSegments = normalizeFolderSegments(sourceFolderPath);
+  const sourceFolderLower = sourceSegments.join("/").toLowerCase();
 
-    const nameWithoutExt = (n.fileName || n.title || "").replace(/\.[^/.]+$/, "").toLowerCase();
-    const fullFileName = (n.fileName || "").toLowerCase();
-    const title = (n.title || "").toLowerCase();
-    const normFolder = (n.folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-    const relPath = n.fileName ? (normFolder ? `${normFolder}/${n.fileName}` : n.fileName).toLowerCase() : "";
+  const resolvedFromSource = cleaned.startsWith("/")
+    ? resolvePathSegments(cleaned.replace(/^\/+/, ""), [])
+    : resolvePathSegments(cleaned, sourceSegments);
+  const resolvedFromSourceLower = resolvedFromSource.toLowerCase();
 
-    return (
-      nameWithoutExt === baseClean ||
-      fullFileName === cleanTarget ||
-      title === cleanTarget ||
-      relPath === cleanTarget ||
-      (normFolder && `${normFolder.toLowerCase()}/${nameWithoutExt}` === baseClean)
+  const rootClean = resolvePathSegments(cleaned.replace(/^\/+/, ""), []);
+  const rootCleanLower = rootClean.toLowerCase();
+
+  const fileNameOnly = rootCleanLower.split("/").pop() || "";
+  const baseOnly = targetExt ? fileNameOnly.slice(0, -targetExt.length) : fileNameOnly;
+
+  const candidates = notes
+    .filter(
+      (n) =>
+        n &&
+        n.id &&
+        !isSystemOrWebTab(n.id) &&
+        !NON_DOCUMENT_FILE_TYPES.has(n.fileType || "") &&
+        !(n as Note & { isFolder?: boolean }).isFolder
+    )
+    .map((n) => {
+      const fullFileName = (n.fileName || "").toLowerCase();
+      const noteExt = extractKnownFileExtension(fullFileName);
+      const nameWithoutExt = noteExt
+        ? fullFileName.slice(0, -noteExt.length)
+        : (n.fileName || n.title || "").toLowerCase();
+      const title = (n.title || "").toLowerCase();
+      const normFolder = normalizeFolderSegments(n.folderPath).join("/").toLowerCase();
+      const relPath = fullFileName ? (normFolder ? `${normFolder}/${fullFileName}` : fullFileName) : "";
+      const relPathWithoutExt = nameWithoutExt
+        ? normFolder
+          ? `${normFolder}/${nameWithoutExt}`
+          : nameWithoutExt
+        : "";
+      return {
+        note: n,
+        fullFileName,
+        noteExt,
+        nameWithoutExt,
+        title,
+        normFolder,
+        relPath,
+        relPathWithoutExt,
+      };
+    });
+
+  // Extension guard: if the target explicitly specifies an extension (e.g. ".pdf" or ".txt"),
+  // never cross-match a document with a different extension (e.g. ".md").
+  const isExtCompatible = (noteExt: string | null): boolean => {
+    if (!targetExt) return true;
+    return noteExt === targetExt;
+  };
+
+  // Tier 1: Exact path resolved from source folder
+  if (resolvedFromSourceLower) {
+    const exactSourceWithExt = candidates.find(
+      (c) => isExtCompatible(c.noteExt) && c.relPath && c.relPath === resolvedFromSourceLower
     );
-  });
+    if (exactSourceWithExt) return exactSourceWithExt.note.id;
 
-  return matched ? matched.id : null;
+    if (!targetExt) {
+      const exactSourceNoExt = candidates.find(
+        (c) => c.relPathWithoutExt && c.relPathWithoutExt === resolvedFromSourceLower
+      );
+      if (exactSourceNoExt) return exactSourceNoExt.note.id;
+    }
+  }
+
+  // Tier 2: Exact workspace-relative path from root
+  if (rootCleanLower) {
+    const exactRootWithExt = candidates.find(
+      (c) => isExtCompatible(c.noteExt) && c.relPath && c.relPath === rootCleanLower
+    );
+    if (exactRootWithExt) return exactRootWithExt.note.id;
+
+    if (!targetExt) {
+      const exactRootNoExt = candidates.find(
+        (c) => c.relPathWithoutExt && c.relPathWithoutExt === rootCleanLower
+      );
+      if (exactRootNoExt) return exactRootNoExt.note.id;
+    }
+  }
+
+  // If the link explicitly contained a directory path (e.g. a moved file like "Chapter 2/Note.md"),
+  // fall back ONLY when there is a single unambiguous workspace document with that exact filename.
+  const hasExplicitPath = cleaned.includes("/");
+  if (hasExplicitPath) {
+    if (fileNameOnly) {
+      const uniqueFullMatches = candidates.filter(
+        (c) => isExtCompatible(c.noteExt) && c.fullFileName === fileNameOnly
+      );
+      if (uniqueFullMatches.length === 1) {
+        return uniqueFullMatches[0].note.id;
+      }
+    }
+    if (!targetExt && baseOnly) {
+      const uniqueBaseMatches = candidates.filter((c) => c.nameWithoutExt === baseOnly);
+      if (uniqueBaseMatches.length === 1) {
+        return uniqueBaseMatches[0].note.id;
+      }
+    }
+    return null;
+  }
+
+  // Tier 3: Full filename match (prefer same folder)
+  if (fileNameOnly) {
+    const sameFolderFull = sourceFolderLower
+      ? candidates.find(
+          (c) =>
+            isExtCompatible(c.noteExt) &&
+            c.normFolder === sourceFolderLower &&
+            c.fullFileName === fileNameOnly
+        )
+      : undefined;
+    if (sameFolderFull) return sameFolderFull.note.id;
+
+    const anyFull = candidates.find(
+      (c) => isExtCompatible(c.noteExt) && c.fullFileName === fileNameOnly
+    );
+    if (anyFull) return anyFull.note.id;
+  }
+
+  // Tier 4: Basename / title match (strictly when target had no explicit file extension)
+  if (!targetExt) {
+    if (sourceFolderLower) {
+      const sameFolderBase = candidates.find(
+        (c) =>
+          c.normFolder === sourceFolderLower &&
+          (c.nameWithoutExt === baseOnly || c.title === rootCleanLower)
+      );
+      if (sameFolderBase) return sameFolderBase.note.id;
+    }
+
+    const anyBase = candidates.find(
+      (c) => c.nameWithoutExt === baseOnly || c.title === rootCleanLower
+    );
+    if (anyBase) return anyBase.note.id;
+  }
+
+  return null;
+}
+
+function isGraphVisibleDocumentNote(n: Note): boolean {
+  if (!n || !n.id) return false;
+  if (!isWorkspaceVisibleNote(n)) return false;
+  if (isCacheOrGeneratedWorkspaceFolderPath(n.folderPath)) return false;
+  if (isCacheOrGeneratedWorkspaceFileName(n.fileName)) return false;
+  if ((n as Note & { isFolder?: boolean }).isFolder) return false;
+  return true;
 }
 
 export function isMarkdownFile(n: Note): boolean {
-  if (!n || !n.id) return false;
-  if (
-    isSystemOrWebTab(n.id) ||
-    n.fileType === "image" ||
-    n.fileType === "binary" ||
-    n.id.startsWith("web:") ||
-    Boolean((n as Note & { isFolder?: boolean }).isFolder)
-  ) {
+  if (!isGraphVisibleDocumentNote(n) || NON_DOCUMENT_FILE_TYPES.has(n.fileType || "")) {
     return false;
   }
   const fileName = (n.fileName || "").toLowerCase();
@@ -421,14 +776,7 @@ export function isMarkdownFile(n: Note): boolean {
 }
 
 export function isCanvasGraphFile(n: Note): boolean {
-  if (!n || !n.id) return false;
-  if (
-    isSystemOrWebTab(n.id) ||
-    n.fileType === "image" ||
-    n.fileType === "binary" ||
-    n.id.startsWith("web:") ||
-    Boolean((n as Note & { isFolder?: boolean }).isFolder)
-  ) {
+  if (!isGraphVisibleDocumentNote(n) || NON_DOCUMENT_FILE_TYPES.has(n.fileType || "")) {
     return false;
   }
   if (n.contentFormat === "canvas") return true;
@@ -436,22 +784,425 @@ export function isCanvasGraphFile(n: Note): boolean {
   return fileName.endsWith(".canvas");
 }
 
+export function isPlainTextGraphFile(n: Note): boolean {
+  if (!isGraphVisibleDocumentNote(n) || NON_DOCUMENT_FILE_TYPES.has(n.fileType || "")) {
+    return false;
+  }
+  const fileName = (n.fileName || "").toLowerCase();
+  if (fileName) {
+    return fileName.endsWith(".txt");
+  }
+  return n.contentFormat === "plain" && !!n.title && n.title !== "Untitled";
+}
+
 /**
- * Builds the complete graph data (nodes and edges) from the list of workspace notes,
- * including markdown notes, infinite canvases, and inserted media nodes (images, videos, audio, attachments).
+ * Primary workspace documents that always appear as graph nodes (even when unlinked):
+ * Markdown (.md/.markdown), Infinite Canvas (.canvas), and Plain Text (.txt).
+ */
+export function isPrimaryGraphDocument(n: Note): boolean {
+  return isMarkdownFile(n) || isCanvasGraphFile(n) || isPlainTextGraphFile(n);
+}
+
+/**
+ * Authored non-primary text/code workspace documents (e.g. .html, .css, .js, .ts, .json)
+ * that join the graph automatically whenever they participate in a real explicit link.
+ */
+export function isConnectedOnlyWorkspaceDocument(n: Note): boolean {
+  if (!isGraphVisibleDocumentNote(n) || NON_DOCUMENT_FILE_TYPES.has(n.fileType || "")) {
+    return false;
+  }
+  if (isPrimaryGraphDocument(n)) return false;
+  if (!n.fileName) return false;
+  const ext = extractKnownFileExtension(n.fileName);
+  if (ext && isMediaOrAttachmentTarget(`file${ext}`)) return false;
+  return true;
+}
+
+function getWebCodeKind(note: Note): "html" | "css" | "script" | null {
+  const ext = extractKnownFileExtension(note.fileName);
+  if (note.contentFormat === "html" || (ext && WEB_HTML_EXTENSIONS.has(ext))) return "html";
+  if (note.contentFormat === "css" || (ext && WEB_CSS_EXTENSIONS.has(ext))) return "css";
+  if (
+    note.contentFormat === "javascript" ||
+    note.contentFormat === "js" ||
+    (ext && WEB_SCRIPT_EXTENSIONS.has(ext))
+  ) {
+    return "script";
+  }
+  return null;
+}
+
+function extractCssReferences(
+  cssText: string,
+  addDoc: (raw?: string) => void,
+  addMedia: (raw?: string, alt?: string, explicitType?: GraphNodeType) => void
+) {
+  if (!cssText) return;
+  const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, " ");
+
+  const importRegex = /@import\s+(?:url\(\s*['"]?([^'"()]+)['"]?\s*\)|['"]([^'"]+)['"])/gi;
+  let match: RegExpExecArray | null;
+  while ((match = importRegex.exec(stripped)) !== null) {
+    const raw = (match[1] || match[2] || "").trim();
+    if (raw) addDoc(raw);
+  }
+
+  const urlRegex = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+  while ((match = urlRegex.exec(stripped)) !== null) {
+    const raw = (match[2] || "").trim();
+    if (raw) {
+      const clean = cleanLinkTarget(raw);
+      if (clean && isMediaOrAttachmentTarget(clean)) {
+        addMedia(clean);
+      }
+    }
+  }
+}
+
+function extractScriptReferences(
+  codeText: string,
+  addDoc: (raw?: string) => void,
+  addMedia: (raw?: string, alt?: string, explicitType?: GraphNodeType) => void
+) {
+  if (!codeText) return;
+  const stripped = stripJsComments(codeText);
+
+  const pushRelativeModule = (raw?: string) => {
+    const clean = cleanLinkTarget(raw);
+    if (!clean || !(clean.startsWith("./") || clean.startsWith("../"))) return;
+    if (isMediaOrAttachmentTarget(clean)) {
+      addMedia(clean);
+    } else {
+      addDoc(clean);
+    }
+  };
+
+  const staticImportExportRegex =
+    /\b(?:import|export)\s+(?:[^"'`\r\n;]*?\s+from\s+)?["'](\.\.?\/[^"'\r\n]+)["']/g;
+  let match: RegExpExecArray | null;
+  while ((match = staticImportExportRegex.exec(stripped)) !== null) {
+    pushRelativeModule(match[1]);
+  }
+
+  const dynamicImportOrRequireRegex =
+    /\b(?:import|require)\s*\(\s*["'](\.\.?\/[^"'\r\n]+)["']\s*\)/g;
+  while ((match = dynamicImportOrRequireRegex.exec(stripped)) !== null) {
+    pushRelativeModule(match[1]);
+  }
+}
+
+function extractHtmlReferences(
+  htmlText: string,
+  addDoc: (raw?: string) => void,
+  addMedia: (raw?: string, alt?: string, explicitType?: GraphNodeType) => void
+) {
+  if (!htmlText) return;
+  const stripped = htmlText.replace(/<!--[\s\S]*?-->/g, " ");
+
+  // 1. Inline <style> blocks
+  const styleBlockRegex = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = styleBlockRegex.exec(stripped)) !== null) {
+    extractCssReferences(match[1] || "", addDoc, addMedia);
+  }
+
+  // 2. <script> tags (external src OR inline script imports)
+  const scriptBlockRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  while ((match = scriptBlockRegex.exec(stripped)) !== null) {
+    const attrs = match[1] || "";
+    const body = match[2] || "";
+    const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(attrs);
+    if (srcMatch?.[1]) {
+      addDoc(srcMatch[1]);
+    } else if (body.trim()) {
+      extractScriptReferences(body, addDoc, addMedia);
+    }
+  }
+
+  // Strip inline <style> and <script> blocks before scanning HTML tags so code strings never create false links
+  const htmlMarkupOnly = stripped
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ");
+
+  // 3. <link href="..."> (stylesheets & local icons/assets)
+  const linkTagRegex = /<link\b([^>]+)>/gi;
+  while ((match = linkTagRegex.exec(htmlMarkupOnly)) !== null) {
+    const attrs = match[1] || "";
+    const hrefMatch = /\bhref=["']([^"']+)["']/i.exec(attrs);
+    if (!hrefMatch?.[1]) continue;
+    const clean = cleanLinkTarget(hrefMatch[1]);
+    if (!clean) continue;
+    if (isMediaOrAttachmentTarget(clean)) {
+      addMedia(clean);
+    } else {
+      addDoc(clean);
+    }
+  }
+
+  // 4. <a href="..."> and <iframe src="...">
+  const anchorTagRegex = /<a\b([^>]+)>/gi;
+  while ((match = anchorTagRegex.exec(htmlMarkupOnly)) !== null) {
+    const hrefMatch = /\bhref=["']([^"']+)["']/i.exec(match[1] || "");
+    if (!hrefMatch?.[1]) continue;
+    const clean = cleanLinkTarget(hrefMatch[1]);
+    if (!clean) continue;
+    if (isMediaOrAttachmentTarget(clean)) {
+      addMedia(clean);
+    } else {
+      addDoc(clean);
+    }
+  }
+
+  const iframeTagRegex = /<iframe\b([^>]+)>/gi;
+  while ((match = iframeTagRegex.exec(htmlMarkupOnly)) !== null) {
+    const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(match[1] || "");
+    if (srcMatch?.[1]) addDoc(srcMatch[1]);
+  }
+
+  // 5. Local <img>, <video>, <audio>, <source> tags
+  for (const media of extractNoteMediaLinks(htmlMarkupOnly)) {
+    addMedia(media.src, media.alt, media.mediaType);
+  }
+}
+
+interface OutgoingNoteReferences {
+  docTargets: string[];
+  mediaLinks: ExtractedMediaLink[];
+}
+
+function extractOutgoingReferencesForNote(
+  note: Note,
+  allLinkableDocs: Note[]
+): OutgoingNoteReferences {
+  const isLocked = Boolean((note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content));
+  if (isLocked || !note.content) {
+    return { docTargets: [], mediaLinks: [] };
+  }
+
+  // 1. Infinite Canvas (.canvas)
+  if (isCanvasGraphFile(note)) {
+    const canvasTargets = extractCanvasLinkedTargets(note.content);
+    const docTargets: string[] = [...canvasTargets.wikilinks];
+    const mediaLinks: ExtractedMediaLink[] = [...canvasTargets.media];
+    const seenMedia = new Set(mediaLinks.map((m) => m.src.toLowerCase()));
+
+    for (const filePath of canvasTargets.files) {
+      if (isExternalLinkUrl(filePath) || isInlineBlobOrDataUrl(filePath)) continue;
+      if (resolveLinkedNoteId(filePath, allLinkableDocs, note.folderPath)) {
+        docTargets.push(filePath);
+      } else {
+        const clean = cleanLinkTarget(filePath);
+        if (clean && isMediaOrAttachmentTarget(clean) && !seenMedia.has(clean.toLowerCase())) {
+          seenMedia.add(clean.toLowerCase());
+          mediaLinks.push({
+            src: clean,
+            mediaType: classifyMediaSource(clean, "file"),
+          });
+        }
+      }
+    }
+
+    return { docTargets, mediaLinks };
+  }
+
+  // 2. Web & Code files (.html, .css, .js/.mjs/.cjs/.ts/.tsx/.jsx)
+  const webCodeKind = getWebCodeKind(note);
+  if (webCodeKind) {
+    const docTargets: string[] = [];
+    const seenDocs = new Set<string>();
+    const mediaLinks: ExtractedMediaLink[] = [];
+    const seenMedia = new Set<string>();
+
+    const addDoc = (raw?: string) => {
+      const clean = cleanLinkTarget(raw);
+      if (!clean || isMediaOrAttachmentTarget(clean)) return;
+      const key = clean.toLowerCase();
+      if (!seenDocs.has(key)) {
+        seenDocs.add(key);
+        docTargets.push(clean);
+      }
+    };
+
+    const addMedia = (raw?: string, alt?: string, explicitType?: GraphNodeType) => {
+      const clean = cleanLinkTarget(raw);
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seenMedia.has(key)) {
+        seenMedia.add(key);
+        mediaLinks.push({
+          src: clean,
+          alt: alt?.trim(),
+          mediaType: explicitType || classifyMediaSource(clean, "file"),
+        });
+      }
+    };
+
+    if (webCodeKind === "html") {
+      extractHtmlReferences(note.content, addDoc, addMedia);
+    } else if (webCodeKind === "css") {
+      extractCssReferences(note.content, addDoc, addMedia);
+    } else {
+      extractScriptReferences(note.content, addDoc, addMedia);
+    }
+
+    return { docTargets, mediaLinks };
+  }
+
+  // 3. Markdown (.md/.markdown) and Plain Text (.txt)
+  if (isMarkdownFile(note) || isPlainTextGraphFile(note)) {
+    return {
+      docTargets: extractNoteLinks(note.content),
+      mediaLinks: extractNoteMediaLinks(note.content),
+    };
+  }
+
+  return { docTargets: [], mediaLinks: [] };
+}
+
+function canonicalizeMediaPath(
+  rawSrc: string,
+  sourceFolderPath?: string
+): { canonicalPath: string; deducedFolderPath?: string; baseName: string } {
+  const clean = safeDecodeUri(rawSrc.split(/[?#]/)[0].trim()).replace(/\\/g, "/");
+  if (!clean) {
+    return { canonicalPath: "", deducedFolderPath: undefined, baseName: "" };
+  }
+
+  // Workspace attachment folders (attachments/... or attachment/...) are canonical workspace-root paths
+  const attachMatch = clean.match(/^(?:\/|\.\.\/|\.\/)*(attachments?(?:\/[^/]+)*)\/([^/]+)$/i);
+  if (attachMatch) {
+    const folder = attachMatch[1];
+    const baseName = attachMatch[2];
+    return {
+      canonicalPath: `${folder}/${baseName}`,
+      deducedFolderPath: folder,
+      baseName,
+    };
+  }
+
+  const sourceSegments = normalizeFolderSegments(sourceFolderPath);
+
+  if (clean.startsWith("/")) {
+    const canonicalPath = resolvePathSegments(clean.replace(/^\/+/, ""), []);
+    const parts = canonicalPath.split("/").filter(Boolean);
+    const baseName = parts.pop() || clean;
+    return {
+      canonicalPath,
+      deducedFolderPath: parts.length > 0 ? parts.join("/") : undefined,
+      baseName,
+    };
+  }
+
+  if (clean.startsWith("./") || clean.startsWith("../")) {
+    const canonicalPath = resolvePathSegments(clean, sourceSegments);
+    const parts = canonicalPath.split("/").filter(Boolean);
+    const baseName = parts.pop() || clean;
+    return {
+      canonicalPath,
+      deducedFolderPath: parts.length > 0 ? parts.join("/") : undefined,
+      baseName,
+    };
+  }
+
+  if (clean.includes("/")) {
+    const canonicalPath = resolvePathSegments(clean, sourceSegments);
+    const parts = canonicalPath.split("/").filter(Boolean);
+    const baseName = parts.pop() || clean;
+    return {
+      canonicalPath,
+      deducedFolderPath: parts.length > 0 ? parts.join("/") : undefined,
+      baseName,
+    };
+  }
+
+  // Bare filename (e.g. "shared-asset.png"): keep canonical key path-independent so multiple notes share one node
+  return {
+    canonicalPath: clean,
+    deducedFolderPath: sourceSegments.length > 0 ? sourceSegments.join("/") : undefined,
+    baseName: clean,
+  };
+}
+
+/**
+ * Returns all visible unlocked workspace notes that explicitly reference or embed `targetNote`.
+ * Uses the exact same link extraction and resolution rules as Relations Graph (`buildNoteGraph`)
+ * so the Right Panel Backlinks list and Relations Graph always stay 100% consistent.
+ */
+export function getBacklinksForNote(
+  targetNote: Note | null | undefined,
+  notes: Note[]
+): Note[] {
+  if (!targetNote || !targetNote.id || !notes || notes.length === 0) return [];
+
+  const visibleNotes = notes.filter(
+    (n) => n && n.id && isWorkspaceVisibleNote(n) && !(n as Note & { isFolder?: boolean }).isFolder
+  );
+  const allLinkableDocs = visibleNotes.filter(
+    (n) => isPrimaryGraphDocument(n) || isConnectedOnlyWorkspaceDocument(n)
+  );
+  const targetIsDocument =
+    !NON_DOCUMENT_FILE_TYPES.has(targetNote.fileType || "") &&
+    (isPrimaryGraphDocument(targetNote) || isConnectedOnlyWorkspaceDocument(targetNote));
+
+  const results: Note[] = [];
+
+  for (const other of allLinkableDocs) {
+    if (other.id === targetNote.id) continue;
+    const isLocked = Boolean((other.isLocked && !other.isDecrypted) || isEncryptedNote(other.content));
+    if (isLocked) continue;
+
+    const { docTargets, mediaLinks } = extractOutgoingReferencesForNote(other, allLinkableDocs);
+
+    let linked = false;
+    if (targetIsDocument) {
+      linked = docTargets.some(
+        (rawTarget) => resolveLinkedNoteId(rawTarget, allLinkableDocs, other.folderPath) === targetNote.id
+      );
+    }
+
+    if (!linked && mediaLinks.length > 0) {
+      linked = mediaLinks.some((media) => {
+        const resolved = resolveLinkedMediaNote(media.src, notes, other.folderPath);
+        return resolved?.id === targetNote.id;
+      });
+    }
+
+    if (linked) {
+      results.push(other);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Builds the complete relationship graph (nodes and edges) from workspace notes:
+ * - Primary documents (Markdown, Canvas, Plain Text) always appear as nodes.
+ * - Authored web/code documents (.html, .css, .js, etc.) appear automatically when connected.
+ * - Referenced local media and attachment files (images, video, audio, PDF/office/archives)
+ *   appear as resource nodes connected to every referencing document.
+ * - Decorative stickers, external web URLs, hidden/system files, and locked note interiors are excluded.
  */
 export function buildNoteGraph(notes: Note[]): NoteGraphData {
-  const eligibleNotes = notes.filter((n) => isMarkdownFile(n) || isCanvasGraphFile(n));
+  const visibleNotes = (notes || []).filter(
+    (n) => n && n.id && isWorkspaceVisibleNote(n) && !(n as Note & { isFolder?: boolean }).isFolder
+  );
+
+  const primaryDocs = visibleNotes.filter((n) => isPrimaryGraphDocument(n));
+  const connectedOnlyDocs = visibleNotes.filter((n) => isConnectedOnlyWorkspaceDocument(n));
+  const allLinkableDocs = [...primaryDocs, ...connectedOnlyDocs];
+  const docById = new Map<string, Note>(allLinkableDocs.map((n) => [n.id, n]));
 
   const nodeMap = new Map<string, GraphNode>();
   const mediaNodesMap = new Map<string, GraphNode>();
 
-  // 1. Add eligible markdown and canvas notes
-  eligibleNotes.forEach((n) => {
+  const ensureDocumentNode = (n: Note): GraphNode => {
+    const existing = nodeMap.get(n.id);
+    if (existing) return existing;
+
     const title = n.title || n.fileName || "Untitled";
     const label = (n.fileName || n.title || "Untitled").replace(/\.[^/.]+$/, "");
-
-    nodeMap.set(n.id, {
+    const created: GraphNode = {
       id: n.id,
       title,
       label,
@@ -465,64 +1216,76 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
       vy: 0,
       isFavorite: n.isFavorite,
       nodeType: "note",
-    });
+    };
+    nodeMap.set(n.id, created);
+    return created;
+  };
+
+  // 1. Always seed primary workspace documents (Markdown, Canvas, Plain Text)
+  primaryDocs.forEach((n) => {
+    ensureDocumentNode(n);
   });
 
   const edges: GraphEdge[] = [];
   const edgeSet = new Set<string>();
 
-  // 2. Link notes and canvases to referenced workspace notes
-  eligibleNotes.forEach((note) => {
+  // 2. Extract explicit references across all linkable documents (skipping locked content)
+  allLinkableDocs.forEach((note) => {
     const isNoteLocked = Boolean((note.isLocked && !note.isDecrypted) || isEncryptedNote(note.content));
     if (isNoteLocked) return;
-    const canvasTargets = isCanvasGraphFile(note)
-      ? extractCanvasLinkedTargets(note.content)
-      : null;
-    const rawTargets = canvasTargets
-      ? [...canvasTargets.wikilinks, ...canvasTargets.files]
-      : extractNoteLinks(note.content);
-    rawTargets.forEach((target) => {
-      const targetId = resolveLinkedNoteId(target, eligibleNotes);
-      if (targetId && targetId !== note.id && nodeMap.has(targetId)) {
-        // Unique undirected edge key to avoid duplicate lines
-        const edgeKey = [note.id, targetId].sort().join("<->");
-        if (!edgeSet.has(edgeKey)) {
-          edgeSet.add(edgeKey);
-          edges.push({
-            id: edgeKey,
-            source: note.id,
-            target: targetId,
-          });
 
-          const sourceNode = nodeMap.get(note.id);
-          const targetNode = nodeMap.get(targetId);
-          if (sourceNode && targetNode) {
+    const { docTargets, mediaLinks } = extractOutgoingReferencesForNote(note, allLinkableDocs);
+
+    // 2a. Document-to-Document explicit edges
+    docTargets.forEach((target) => {
+      const targetId = resolveLinkedNoteId(target, allLinkableDocs, note.folderPath);
+      if (!targetId || targetId === note.id) return;
+      const targetDoc = docById.get(targetId);
+      if (!targetDoc) return;
+
+      const sourceNode = ensureDocumentNode(note);
+      const targetNode = ensureDocumentNode(targetDoc);
+
+      const edgeKey = [note.id, targetId].sort().join("<->");
+      if (!edgeSet.has(edgeKey)) {
+        edgeSet.add(edgeKey);
+        edges.push({
+          id: edgeKey,
+          source: note.id,
+          target: targetId,
+        });
+
+        sourceNode.degree += 1;
+        sourceNode.connectionIds.add(targetId);
+        targetNode.degree += 1;
+        targetNode.connectionIds.add(note.id);
+      }
+    });
+
+    // 2b. Document-to-Local-Resource edges (images, videos, audio, PDF/attachments)
+    mediaLinks.forEach((media) => {
+      if (isExternalLinkUrl(media.src) || isInlineBlobOrDataUrl(media.src)) return;
+
+      const resolved = resolveLinkedMediaNote(media.src, notes, note.folderPath);
+
+      // Absolute invariant: never duplicate a document node inside mediaNodesMap
+      if (resolved && (nodeMap.has(resolved.id) || docById.has(resolved.id))) {
+        if (resolved.id !== note.id) {
+          const sourceNode = ensureDocumentNode(note);
+          const targetDoc = docById.get(resolved.id) || resolved;
+          const targetNode = ensureDocumentNode(targetDoc);
+          const edgeKey = [note.id, resolved.id].sort().join("<->");
+          if (!edgeSet.has(edgeKey)) {
+            edgeSet.add(edgeKey);
+            edges.push({ id: edgeKey, source: note.id, target: resolved.id });
             sourceNode.degree += 1;
-            sourceNode.connectionIds.add(targetId);
+            sourceNode.connectionIds.add(resolved.id);
             targetNode.degree += 1;
             targetNode.connectionIds.add(note.id);
           }
         }
+        return;
       }
-    });
-
-    // 3. Extract and link inserted media from this note (images, videos, audio, files)
-    const mediaLinks = canvasTargets
-      ? canvasTargets.files
-          .filter((filePath) => !resolveLinkedNoteId(filePath, eligibleNotes))
-          .map((filePath) => ({
-            src: filePath,
-            mediaType: isImageSource(filePath)
-              ? ("image" as const)
-              : isAudioMedia(filePath)
-              ? ("audio" as const)
-              : isVideoMedia(filePath)
-              ? ("video" as const)
-              : ("file" as const),
-          }))
-      : extractNoteMediaLinks(note.content);
-    mediaLinks.forEach((media) => {
-      const resolved = resolveLinkedMediaNote(media.src, notes);
 
       let resolvedMediaType = media.mediaType;
       if (resolved) {
@@ -546,44 +1309,12 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
           ? "aud"
           : "file";
 
-      const mediaId = resolved ? resolved.id : `${typePrefix}:${media.src}`;
+      const { canonicalPath, deducedFolderPath: canonicalFolder, baseName: canonicalBase } =
+        canonicalizeMediaPath(media.src, note.folderPath);
+      if (!resolved && !canonicalPath) return;
 
-      let baseName = "";
-      if (resolved?.fileName) {
-        baseName = resolved.fileName;
-      } else if (/^(data:|blob:)/i.test(media.src)) {
-        const defaultExt =
-          resolvedMediaType === "audio"
-            ? "webm"
-            : resolvedMediaType === "video"
-            ? "mp4"
-            : resolvedMediaType === "file"
-            ? "bin"
-            : "png";
-        baseName =
-          media.alt && !media.alt.toLowerCase().startsWith("data:")
-            ? /\.[a-zA-Z0-9]+$/i.test(media.alt)
-              ? media.alt
-              : `${media.alt.toLowerCase().replace(/\s+/g, "_")}.${defaultExt}`
-            : resolvedMediaType === "audio"
-            ? "voice_note.webm"
-            : resolvedMediaType === "video"
-            ? "video.mp4"
-            : resolvedMediaType === "file"
-            ? "attachment.bin"
-            : "qrcode.png";
-      } else {
-        const urlClean = media.src.split(/[?#]/)[0];
-        const defaultFallback =
-          resolvedMediaType === "audio"
-            ? "audio.mp3"
-            : resolvedMediaType === "video"
-            ? "video.mp4"
-            : resolvedMediaType === "file"
-            ? "attachment.bin"
-            : "image.png";
-        baseName = urlClean.split("/").pop() || media.alt || defaultFallback;
-      }
+      const mediaId = resolved ? resolved.id : `${typePrefix}:${canonicalPath.toLowerCase()}`;
+      const baseName = resolved?.fileName || canonicalBase || media.alt || "attachment";
 
       const mediaTitle = resolved
         ? resolved.title || resolved.fileName || baseName
@@ -591,38 +1322,12 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
         ? media.alt
         : baseName;
       const mediaLabel = baseName || mediaTitle;
+      const deducedFolderPath = resolved?.folderPath ?? canonicalFolder;
 
-      let deducedFolderPath = resolved?.folderPath;
-      if (!deducedFolderPath) {
-        let cleanSrc = media.src.split(/[?#]/)[0].trim();
-        try {
-          cleanSrc = decodeURIComponent(cleanSrc);
-        } catch { /* ignore */ }
-        cleanSrc = cleanSrc.replace(/\\/g, "/");
-
-        if (!/^(https?:|data:|blob:)/i.test(cleanSrc)) {
-          cleanSrc = cleanSrc.replace(/^\/+/, "");
-          const attachMatch = cleanSrc.match(/(?:^|\.\.\/|\.\/)*(attachments?(?:\/[^/]+)*)\/[^/]+$/i);
-          if (attachMatch) {
-            deducedFolderPath = attachMatch[1];
-          } else {
-            const parts = (note.folderPath || "").replace(/\\/g, "/").split("/").filter(Boolean);
-            const srcParts = cleanSrc.split("/").filter(Boolean);
-            srcParts.pop();
-            for (const seg of srcParts) {
-              if (seg === "..") {
-                parts.pop();
-              } else if (seg !== ".") {
-                parts.push(seg);
-              }
-            }
-            deducedFolderPath = parts.length > 0 ? parts.join("/") : undefined;
-          }
-        }
-      }
+      const sourceNode = ensureDocumentNode(note);
 
       if (!mediaNodesMap.has(mediaId)) {
-        const nodeSrc = resolved ? resolved.content || resolved.fileName : media.src;
+        const nodeSrc = resolved ? resolved.content || resolved.fileName : canonicalPath;
         mediaNodesMap.set(mediaId, {
           id: mediaId,
           title: mediaTitle,
@@ -642,7 +1347,6 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
         });
       }
 
-      // Edge between markdown note and media node
       const edgeKey = [note.id, mediaId].sort().join("<->");
       if (!edgeSet.has(edgeKey)) {
         edgeSet.add(edgeKey);
@@ -652,9 +1356,8 @@ export function buildNoteGraph(notes: Note[]): NoteGraphData {
           target: mediaId,
         });
 
-        const sourceNode = nodeMap.get(note.id);
         const mediaNode = mediaNodesMap.get(mediaId);
-        if (sourceNode && mediaNode) {
+        if (mediaNode) {
           sourceNode.degree += 1;
           sourceNode.connectionIds.add(mediaId);
           mediaNode.degree += 1;
@@ -875,4 +1578,3 @@ export function getNodeBaseRadius(degree: number): number {
   // Scaled smoothly using square root so high-degree nodes grow elegantly without overwhelming the canvas (increased by 20%)
   return Math.min(9.0, 3.12 + Math.sqrt(degree) * 1.14);
 }
-

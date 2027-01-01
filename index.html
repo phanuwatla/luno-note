@@ -4,6 +4,127 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Luno Note</title>
+    <style id="luno-boot-style">
+      :where(html, body, #root) {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: var(--luno-boot-bg, #ffffff);
+        color: var(--luno-boot-fg, #1b222d);
+      }
+      @media (prefers-color-scheme: dark) {
+        :where(html:not([data-luno-boot-scheme="light"]), html:not([data-luno-boot-scheme="light"]) body, html:not([data-luno-boot-scheme="light"]) #root) {
+          background-color: var(--luno-boot-bg, #16181d);
+          color: var(--luno-boot-fg, #e8eaee);
+        }
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var docEl = document.documentElement;
+          var prefersDark =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var boot = null;
+          var settings = null;
+          try {
+            var rawBoot = localStorage.getItem("luno-boot-theme");
+            if (rawBoot) boot = JSON.parse(rawBoot);
+          } catch (e) {}
+          try {
+            var rawSettings = localStorage.getItem("notes-app-settings");
+            if (rawSettings) settings = JSON.parse(rawSettings);
+          } catch (e) {}
+
+          var scheme =
+            (settings && (settings.colorScheme === "dark" || settings.colorScheme === "light" || settings.colorScheme === "system")
+              ? settings.colorScheme
+              : boot && (boot.colorScheme === "dark" || boot.colorScheme === "light" || boot.colorScheme === "system")
+              ? boot.colorScheme
+              : "system");
+          var isDark = scheme === "dark" ? true : scheme === "light" ? false : prefersDark;
+          var style = (settings && settings.appearanceStyle) || (boot && boot.style) || "default";
+          var styleTone = (settings && settings.appearanceStyleTone) || "match-accent";
+          var theme = (settings && settings.theme) || (boot && boot.theme) || "emerald";
+          var fontFamily = (settings && settings.fontFamily) || (boot && boot.fontFamily) || "inter";
+          var editorFontFamily = (settings && settings.editorFontFamily) || fontFamily;
+          var lang = (settings && (settings.language === "th" || settings.language === "en")) ? settings.language : "en";
+          var animEnabled =
+            settings && typeof settings.enableAnimations === "boolean"
+              ? settings.enableAnimations
+              : boot && typeof boot.animationsEnabled === "boolean"
+              ? boot.animationsEnabled
+              : true;
+
+          var hexRe = /^#[0-9a-fA-F]{6}$/;
+          var bg = null;
+          if (boot) {
+            if (isDark) {
+              if (hexRe.test(boot.darkBg || "")) bg = boot.darkBg;
+              else if (boot.isDark && hexRe.test(boot.bg || "")) bg = boot.bg;
+            } else {
+              if (hexRe.test(boot.lightBg || "")) bg = boot.lightBg;
+              else if (!boot.isDark && hexRe.test(boot.bg || "")) bg = boot.bg;
+            }
+          }
+          if (!bg) {
+            if (isDark) {
+              if (style === "midnight") bg = "#000000";
+              else if (style === "nord") bg = "#2e3440";
+              else if (style === "catppuccin") bg = "#1e1e2e";
+              else if (style === "solarized") bg = "#002b36";
+              else if (style === "eink") bg = "#121212";
+              else bg = "#16181d";
+            } else {
+              if (style === "paper") bg = "#f8f5ef";
+              else if (style === "solarized") bg = "#fdf6e3";
+              else if (style === "eink") bg = "#f7f7f5";
+              else bg = "#ffffff";
+            }
+          }
+          var fg =
+            boot && boot.isDark === isDark && hexRe.test(boot.fg || "")
+              ? boot.fg
+              : isDark
+              ? "#e8eaee"
+              : "#1b222d";
+          var primary =
+            boot && hexRe.test(boot.primary || "")
+              ? boot.primary
+              : isDark
+              ? "#2ab7a9"
+              : "#26a295";
+
+          docEl.classList.toggle("dark", isDark);
+          docEl.setAttribute("data-luno-boot-scheme", isDark ? "dark" : "light");
+          docEl.setAttribute("data-app-style", style);
+          docEl.setAttribute("data-app-style-tone", styleTone);
+          docEl.setAttribute("data-app-theme", theme);
+          docEl.setAttribute("data-app-font", fontFamily);
+          docEl.setAttribute("data-editor-font", editorFontFamily);
+          docEl.setAttribute("lang", lang);
+          docEl.setAttribute("data-animations", animEnabled ? "true" : "false");
+          if (!animEnabled) docEl.classList.add("reduce-motion");
+          docEl.style.colorScheme = isDark ? "dark" : "light";
+          docEl.style.setProperty("--luno-boot-bg", bg);
+          docEl.style.setProperty("--luno-boot-fg", fg);
+          docEl.style.setProperty("--luno-boot-primary", primary);
+
+          if (boot && boot.cssVars && typeof boot.cssVars === "object" && boot.isDark === isDark) {
+            var varKeys = Object.keys(boot.cssVars);
+            for (var i = 0; i < varKeys.length; i++) {
+              var k = varKeys[i];
+              var v = boot.cssVars[k];
+              if (k.indexOf("--") === 0 && typeof v === "string" && v) {
+                docEl.style.setProperty(k, v);
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="icon" type="image/png" href="./luno-logo-square.png" />
     <link rel="shortcut icon" href="./icon.ico" />
@@ -18,12 +139,71 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@Luno" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@400;500;600;700&family=Charm:wght@400;700&family=Chonburi&family=Fira+Code:wght@400;500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@400;500&family=K2D:wght@400;500;600;700&family=Kanit:wght@400;500;600;700&family=Krona+One&family=Mali:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Pixelify+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Pridi:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Sriracha&family=Trirong:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      id="luno-google-fonts"
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Chonburi&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@400;500&family=Kanit:wght@400;500;600;700&family=Krona+One&family=Mali:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Sriracha&display=swap"
+    />
+    <script>
+      (function () {
+        var link = document.getElementById("luno-google-fonts");
+        if (!link) return;
+        var activate = function () {
+          if (link.rel !== "stylesheet") link.rel = "stylesheet";
+        };
+        link.addEventListener("load", activate, { once: true });
+        if (link.sheet) activate();
+      })();
+    </script>
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Chonburi&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Itim&family=JetBrains+Mono:wght@400;500&family=Kanit:wght@400;500;600;700&family=Krona+One&family=Mali:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Sriracha&display=swap"
+      />
+    </noscript>
   </head>
 
   <body>
+    <script>
+      (function () {
+        try {
+          var rawSettings = localStorage.getItem("notes-app-settings");
+          var rawHarmony = localStorage.getItem("luno-boot-theme-harmony");
+          if (!rawSettings || !rawHarmony) return;
+          var settings = JSON.parse(rawSettings);
+          var cached = JSON.parse(rawHarmony);
+          if (!cached || cached.v !== 2 || typeof cached.css !== "string" || !cached.css) return;
+          var style = (settings && settings.appearanceStyle) || "default";
+          var tone = (settings && settings.appearanceStyleTone) || "match-accent";
+          var accent = (settings && settings.theme) || "emerald";
+          if (style === "default" || style === "midnight" || style === "eink" || tone === "default") return;
+          var customKey = "";
+          if (tone === "match-accent" && accent === "custom") {
+            var rawHex = String((settings && settings.customAccentColor) || "#26a295").trim();
+            if (/^#[0-9a-fA-F]{6}$/.test(rawHex)) customKey = rawHex.toLowerCase();
+            else if (/^#[0-9a-fA-F]{3}$/.test(rawHex)) customKey = ("#" + rawHex[1] + rawHex[1] + rawHex[2] + rawHex[2] + rawHex[3] + rawHex[3]).toLowerCase();
+            else customKey = "#26a295";
+          }
+          var expectedKey = style + "|" + tone + "|" + accent + "|" + customKey;
+          if (cached.key !== expectedKey) return;
+          var head = document.head || document.documentElement;
+          var styleEl = document.getElementById("luno-theme-accent-harmony");
+          if (!styleEl) {
+            styleEl = document.createElement("style");
+            styleEl.id = "luno-theme-accent-harmony";
+            styleEl.setAttribute("data-luno-theme-harmony", "true");
+          }
+          styleEl.textContent = cached.css;
+          head.appendChild(styleEl);
+          if (cached.harmonyAttr) {
+            document.documentElement.setAttribute("data-theme-harmony", cached.harmonyAttr);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>

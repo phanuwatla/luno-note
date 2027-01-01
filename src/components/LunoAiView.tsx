@@ -86,7 +86,17 @@ import { WandSparklesIcon as Wand2 } from "@/components/icons/WandSparklesIcon";
 import { PencilIcon as Pencil } from "@/components/icons/PencilIcon";
 import { renderLunoAiMarkdown } from "@/lib/lunoAiMarkdown";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
-import { copyToClipboard } from "@/lib/clipboardUtils";
+import {
+  copyToClipboard,
+  extractClipboardImagesFromPasteEvent,
+  inferImageMimeType,
+  isImageFileLike,
+  type ClipboardImagePayload,
+} from "@/lib/clipboardUtils";
+import {
+  TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT,
+  type TextContextPasteImageEventDetail,
+} from "@/lib/textContextMenuUtils";
 import { useMarkdownCodeCopyTooltip, MarkdownFloatingTooltip } from "@/components/shared/useMarkdownCodeCopyTooltip";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
@@ -97,6 +107,7 @@ import {
 } from "@/components/shared/WorkspaceFolderTree";
 import { MediaLightbox } from "@/components/shared/MediaLightbox";
 import { LunoAiActionCard } from "@/components/shared/LunoAiActionCard";
+import type { LunoAiAttachmentPreviewPayload } from "@/lib/systemTabs";
 import VideoPlayer from "@/components/editor/VideoPlayer";
 import { copyImageToClipboard, downloadMediaFile } from "@/components/editor/mediaContextMenuUtils";
 import { saveImageToIndexedDb, getImageFromIndexedDb, deleteImageFromIndexedDb } from "@/lib/imageStore";
@@ -107,6 +118,7 @@ import {
   blobToDataUrl,
 } from "@/lib/aiImageAttachment";
 import { useTranslation } from "@/hooks/useTranslation";
+import { translate } from "@/translation/translate";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useLunoAiBridge } from "@/hooks/useLunoAiBridge";
 import { formatRelativeDateTime } from "@/lib/dateTimeFormatter";
@@ -118,10 +130,21 @@ import {
   mapAiStatusEventToTranslation,
   type AiChatRuntimeContext,
   type AiGenerationStatusEvent,
+  type AttachedBinaryDocumentInput,
   type CitedNoteRef,
   type ImageAspectRatio,
   type ReferenceImageInput,
 } from "@/lib/geminiApi";
+import {
+  buildSmartAttachedFilesContext,
+  extractFileBufferForAi,
+  extractFileForAi,
+  extractTextContentForAi,
+  shouldCarryForwardSessionAttachments,
+  type ExtractedFileResult,
+} from "@/lib/aiFileExtractor";
+import { isNoteStrictlyLockedForAi } from "@/lib/lunoAiContext";
+import { getStoredFileHandle } from "@/lib/fileHandles";
 import type { ValidatedAiAction } from "@/lib/lunoAiActions";
 import {
   detectMemorySuggestion,
@@ -492,6 +515,7 @@ export interface MessageItem {
   isFallback?: boolean;
   attachedFileNames?: string[];
   attachedImagePreviews?: Array<{ name: string; dataUrl: string }>;
+  attachedAttachments?: LunoAiAttachmentPreviewPayload[];
   generatedImages?: GeneratedMessageImage[];
   isImageGeneration?: boolean;
   imageAspectRatio?: ImageAspectRatio;
@@ -557,6 +581,7 @@ interface LunoAiViewProps {
   onCreateNewNote?: (fileName: string, content: string, folderPath?: string) => void;
   onOpenSettings?: (category?: string) => void;
   onOpenWebTab?: (url: string) => void;
+  onPreviewAttachmentInSplit?: (payload: LunoAiAttachmentPreviewPayload) => void;
   isSidebar?: boolean;
   /** Whether this Luno AI view container is currently visible on screen (active tab or open sidebar section). */
   isVisible?: boolean;
@@ -580,6 +605,16 @@ function serializeSessionsForStorage(sessionsToSave: ChatSession[]): ChatSession
       const nextMsg: MessageItem = { ...msg };
       if (nextMsg.attachedImagePreviews) {
         delete nextMsg.attachedImagePreviews;
+      }
+      if (nextMsg.attachedAttachments) {
+        const persistedNoteRefs = nextMsg.attachedAttachments
+          .filter((item) => Boolean(item.noteId))
+          .map((item) => ({ name: item.name, noteId: item.noteId }));
+        if (persistedNoteRefs.length > 0) {
+          nextMsg.attachedAttachments = persistedNoteRefs;
+        } else {
+          delete nextMsg.attachedAttachments;
+        }
       }
       if (nextMsg.followUpChips) {
         delete nextMsg.followUpChips;
@@ -625,6 +660,175 @@ function serializeSessionsForStorage(sessionsToSave: ChatSession[]): ChatSession
 const CHAT_SESSIONS_STORAGE_KEY = "luno-ai-chat-sessions-v2";
 const LAST_ACTIVE_SESSION_STORAGE_KEY = "luno-ai-last-active-session-id";
 const HISTORY_PANEL_OPEN_STORAGE_KEY = "luno-ai-history-panel-open";
+const MAX_ATTACHED_IMAGES = 4;
+
+const GENERIC_PASTED_IMAGE_NAMES = new Set([
+  "image",
+  "image.png",
+  "image.jpg",
+  "image.jpeg",
+  "image.webp",
+  "image.gif",
+  "image.bmp",
+  "blob",
+]);
+
+const DIRECTLY_SUPPORTED_VISION_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+const VALID_IMAGE_DATA_URL_RE = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i;
+
+function getExtensionForImageMime(mimeType: string): string {
+  const lower = (mimeType || "").toLowerCase();
+  if (lower.includes("jpeg") || lower.includes("jpg")) return "jpg";
+  if (lower.includes("webp")) return "webp";
+  if (lower.includes("gif")) return "gif";
+  return "png";
+}
+
+function normalizeImageDataUrl(
+  rawDataUrl: string,
+  fallbackMime: string
+): { dataUrl: string; mimeType: string } | null {
+  if (!rawDataUrl || typeof rawDataUrl !== "string") return null;
+  let trimmed = rawDataUrl.trim();
+  const base64MarkerIdx = trimmed.indexOf(";base64,");
+  if (!trimmed.startsWith("data:") || base64MarkerIdx === -1) return null;
+
+  const currentMime = trimmed.slice(5, base64MarkerIdx).trim().toLowerCase();
+  let resolvedMime = currentMime;
+  if (!currentMime.startsWith("image/")) {
+    const safeFallback = fallbackMime.toLowerCase().startsWith("image/") ? fallbackMime.toLowerCase() : "image/png";
+    trimmed = `data:${safeFallback}${trimmed.slice(base64MarkerIdx)}`;
+    resolvedMime = safeFallback;
+  }
+
+  if (!VALID_IMAGE_DATA_URL_RE.test(trimmed)) return null;
+  return { dataUrl: trimmed, mimeType: resolvedMime };
+}
+
+function convertUnsupportedImageToPngIfNeeded(
+  dataUrl: string,
+  mimeType: string
+): Promise<{ dataUrl: string; mimeType: string; convertedToPng: boolean }> {
+  const lowerMime = (mimeType || "image/png").toLowerCase();
+  if (DIRECTLY_SUPPORTED_VISION_MIMES.has(lowerMime) || typeof document === "undefined") {
+    return Promise.resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+  }
+
+  let hasCanvasSupport = false;
+  try {
+    const testCanvas = document.createElement("canvas");
+    hasCanvasSupport = Boolean(testCanvas && testCanvas.getContext && testCanvas.getContext("2d"));
+  } catch {
+    hasCanvasSupport = false;
+  }
+
+  if (!hasCanvasSupport || typeof Image === "undefined") {
+    return Promise.resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const finishFallback = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+    };
+
+    const timer = setTimeout(finishFallback, 500);
+    img.onerror = finishFallback;
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const pngDataUrl = canvas.toDataURL("image/png");
+        if (VALID_IMAGE_DATA_URL_RE.test(pngDataUrl)) {
+          resolve({ dataUrl: pngDataUrl, mimeType: "image/png", convertedToPng: true });
+          return;
+        }
+      } catch {
+        // Fall through to original dataUrl
+      }
+      resolve({ dataUrl, mimeType: lowerMime, convertedToPng: false });
+    };
+    img.src = dataUrl;
+  });
+}
+
+function buildUniqueAttachedImageName(
+  existingNames: string[],
+  rawName: string | undefined,
+  mimeType: string,
+  formatUnnamed: (index: number) => string,
+  options?: { preferUnnamedForGeneric?: boolean; convertedToPng?: boolean }
+): string {
+  const existingLower = new Set(existingNames.map((n) => n.toLowerCase()));
+  const cleanRaw = (rawName || "").split(/[\\/]/).pop()?.trim() || "";
+  const defaultExt = options?.convertedToPng ? "png" : getExtensionForImageMime(mimeType);
+  const isGeneric =
+    !cleanRaw ||
+    (Boolean(options?.preferUnnamedForGeneric) &&
+      GENERIC_PASTED_IMAGE_NAMES.has(cleanRaw.toLowerCase()));
+
+  if (isGeneric) {
+    let idx = 1;
+    while (idx < 1000) {
+      const candidate = `${formatUnnamed(idx)}.${defaultExt}`;
+      if (!existingLower.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+      idx += 1;
+    }
+    return `${formatUnnamed(Date.now())}.${defaultExt}`;
+  }
+
+  const lastDot = cleanRaw.lastIndexOf(".");
+  const hasExt = lastDot > 0 && lastDot < cleanRaw.length - 1;
+  const stem = hasExt ? cleanRaw.slice(0, lastDot) : cleanRaw;
+  const ext = options?.convertedToPng
+    ? "png"
+    : hasExt
+      ? cleanRaw.slice(lastDot + 1)
+      : defaultExt;
+
+  const baseCandidate = `${stem}.${ext}`;
+  if (!existingLower.has(baseCandidate.toLowerCase())) {
+    return baseCandidate;
+  }
+
+  let counter = 2;
+  while (counter < 1000) {
+    const candidate = `${stem}-${counter}.${ext}`;
+    if (!existingLower.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+    counter += 1;
+  }
+  return `${stem}-${Date.now()}.${ext}`;
+}
 
 export { WorkspaceFolderTree, WorkspaceNoteIcon, WorkspaceFolderIcon };
 
@@ -813,6 +1017,7 @@ export default function LunoAiView({
   onCreateNewNote,
   onOpenSettings,
   onOpenWebTab,
+  onPreviewAttachmentInSplit,
   isSidebar = false,
   isVisible = true,
   onFocusAiView,
@@ -862,7 +1067,7 @@ export default function LunoAiView({
     src: string;
     alt: string;
     fileName: string;
-    message: MessageItem;
+    message?: MessageItem;
     mediaType?: "image" | "video";
   } | null>(null);
 
@@ -975,7 +1180,38 @@ export default function LunoAiView({
       });
     },
   });
-  const [attachedFiles, setAttachedFiles] = useState<{ name: string; content: string; dataUrl?: string }[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<
+    {
+      name: string;
+      content: string;
+      dataUrl?: string;
+      noteId?: string;
+      extracted?: ExtractedFileResult;
+    }[]
+  >([]);
+  const attachedFilesRef = useRef(attachedFiles);
+  attachedFilesRef.current = attachedFiles;
+  const pendingFileExtractionsRef = useRef<Set<Promise<void>>>(new Set());
+  const sessionAttachmentsCacheRef = useRef<
+    Map<
+      string,
+      {
+        messageId: string;
+        docs: ExtractedFileResult[];
+        images: ReferenceImageInput[];
+      }
+    >
+  >(new Map());
+  const messageAttachmentsCacheRef = useRef<
+    Map<
+      string,
+      {
+        docs: ExtractedFileResult[];
+        images: ReferenceImageInput[];
+      }
+    >
+  >(new Map());
+  const activePdfExtractCacheRef = useRef<Map<string, ExtractedFileResult>>(new Map());
   const [editingUserMsgId, setEditingUserMsgId] = useState<string | null>(null);
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [isHistoryRightPanelOpen, setIsHistoryRightPanelOpen] = useState<boolean>(() => {
@@ -1243,6 +1479,7 @@ export default function LunoAiView({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const mainAreaRef = useRef<HTMLDivElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
   const [isListening, setIsListening] = useState(false);
@@ -2495,8 +2732,14 @@ export default function LunoAiView({
     });
     dismissFreeTierImageNotice(sessionId);
     dismissPaidVideoNotice(sessionId);
+    sessionAttachmentsCacheRef.current.delete(sessionId);
 
     const targetSession = sessionsRef.current.find((s) => s.id === sessionId);
+    if (targetSession) {
+      for (const m of targetSession.messages || []) {
+        messageAttachmentsCacheRef.current.delete(m.id);
+      }
+    }
     if (targetSession && typeof indexedDB !== "undefined") {
       for (const m of targetSession.messages || []) {
         for (const img of m.generatedImages || []) {
@@ -2558,6 +2801,9 @@ export default function LunoAiView({
     setGeneratingBySession({});
     setFreeTierNoticeBySession({});
     setPaidVideoNoticeBySession({});
+    sessionAttachmentsCacheRef.current.clear();
+    messageAttachmentsCacheRef.current.clear();
+    activePdfExtractCacheRef.current.clear();
 
     if (typeof indexedDB !== "undefined") {
       for (const s of sessionsRef.current) {
@@ -2622,19 +2868,226 @@ export default function LunoAiView({
     );
   }, [isHistoryRightPanelOpen]);
 
+  const resolveWorkspaceNoteFullPath = async (note: Note): Promise<string | null> => {
+    const fileName = note.fileName || note.title;
+    if (!fileName || typeof window === "undefined") return null;
+    const electronAPI = window.electronAPI;
+    if (!electronAPI?.getSavedWorkspace) return null;
+    try {
+      const saved = await electronAPI.getSavedWorkspace();
+      const wsFolder = typeof saved === "string" ? saved : saved?.folderPath || saved?.path;
+      if (!wsFolder || typeof wsFolder !== "string") return null;
+      const relPath = note.folderPath ? `${note.folderPath}/${fileName}` : fileName;
+      return `${wsFolder.replace(/[\\/]+$/, "")}/${relPath}`.replace(/\\/g, "/");
+    } catch {
+      return null;
+    }
+  };
+
+  const readWorkspaceNoteBinaryBytes = async (note: Note): Promise<Uint8Array | null> => {
+    if (isNoteStrictlyLockedForAi(note)) return null;
+    const electronAPI = typeof window !== "undefined" ? window.electronAPI : undefined;
+    if (electronAPI?.readFileBuffer) {
+      const fullPath = await resolveWorkspaceNoteFullPath(note);
+      if (fullPath) {
+        try {
+          const buf = await electronAPI.readFileBuffer(fullPath);
+          if (buf instanceof Uint8Array) return buf;
+          if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+        } catch {
+          /* fall through to Web FS handle */
+        }
+      }
+    }
+    try {
+      const handle = await getStoredFileHandle(note.id);
+      if (handle) {
+        const file = await handle.getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      }
+    } catch {
+      /* ignore handle errors */
+    }
+    return null;
+  };
+
   const handleAttachWorkspaceNote = (note: Note) => {
+    if (isNoteStrictlyLockedForAi(note)) return;
     const fileName = note.fileName || note.title || "Untitled.md";
-    setAttachedFiles((prev) => {
-      if (prev.some((f) => f.name === fileName)) return prev;
-      return [...prev, { name: fileName, content: note.content || "" }];
-    });
     setIsWorkspacePickerOpen(false);
+
+    const isWorkspaceImage =
+      note.fileType === "image" ||
+      /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(fileName);
+
+    if (isWorkspaceImage) {
+      const task = (async () => {
+        try {
+          let dataUrl =
+            typeof note.content === "string" && note.content.startsWith("data:image/")
+              ? note.content
+              : "";
+          if (!dataUrl && window.electronAPI?.readImageDataUrl) {
+            const fullPath = await resolveWorkspaceNoteFullPath(note);
+            if (fullPath) {
+              dataUrl = (await window.electronAPI.readImageDataUrl(fullPath)) || "";
+            }
+          }
+          if (!dataUrl) {
+            const bytes = await readWorkspaceNoteBinaryBytes(note);
+            if (bytes && bytes.length > 0) {
+              const mime = inferImageMimeType(fileName);
+              const blob = new Blob([bytes.slice().buffer], { type: mime });
+              dataUrl = await blobToDataUrl(blob);
+            }
+          }
+          if (dataUrl) {
+            await attachNormalizedImagePayloads([{ dataUrl, fileName }], { fromPaste: false });
+          }
+        } catch (err) {
+          console.warn("Failed attaching workspace image:", fileName, err);
+        }
+      })();
+      pendingFileExtractionsRef.current.add(task);
+      void task.finally(() => pendingFileExtractionsRef.current.delete(task));
+      toast({
+        title: t("lunoAi.attachedTitle"),
+        description: t("lunoAi.attachedSuccess", {
+          name: getNoteDisplayName(note, settings?.showFileExtensions === true, fileName),
+        }),
+      });
+      return;
+    }
+
+    const isBinaryDocNote =
+      note.fileType === "binary" ||
+      (!note.content?.trim() &&
+        /\.(?:pdf|pptx|ppsx|potx|ppt|docx|dotx|docm|doc|xlsx|xlsm|xltx|xls|odp|odt|ods|epub|rtf|zip)$/i.test(
+          fileName
+        ));
+
+    if (isBinaryDocNote) {
+      const task = (async () => {
+        try {
+          const bytes = await readWorkspaceNoteBinaryBytes(note);
+          const extracted =
+            bytes && bytes.length > 0
+              ? await extractFileBufferForAi(bytes, fileName)
+              : extractTextContentForAi(note.content || "", fileName);
+          setAttachedFiles((prev) => {
+            if (prev.some((f) => (f.noteId && f.noteId === note.id) || f.name === fileName)) {
+              return prev;
+            }
+            const next = [
+              ...prev,
+              {
+                name: fileName,
+                content: extracted.previewContent,
+                noteId: note.id,
+                extracted,
+              },
+            ];
+            attachedFilesRef.current = next;
+            return next;
+          });
+        } catch (err) {
+          console.warn("Failed extracting workspace binary document:", fileName, err);
+          setAttachedFiles((prev) => {
+            if (prev.some((f) => (f.noteId && f.noteId === note.id) || f.name === fileName)) {
+              return prev;
+            }
+            const next = [...prev, { name: fileName, content: note.content || "", noteId: note.id }];
+            attachedFilesRef.current = next;
+            return next;
+          });
+        }
+      })();
+      pendingFileExtractionsRef.current.add(task);
+      void task.finally(() => pendingFileExtractionsRef.current.delete(task));
+    } else {
+      const extracted = extractTextContentForAi(note.content || "", fileName);
+      setAttachedFiles((prev) => {
+        if (prev.some((f) => (f.noteId && f.noteId === note.id) || f.name === fileName)) return prev;
+        const next = [
+          ...prev,
+          { name: fileName, content: note.content || "", noteId: note.id, extracted },
+        ];
+        attachedFilesRef.current = next;
+        return next;
+      });
+    }
+
     toast({
       title: t("lunoAi.attachedTitle"),
       description: t("lunoAi.attachedSuccess", {
         name: getNoteDisplayName(note, settings?.showFileExtensions === true, fileName),
       }),
     });
+  };
+
+  const handlePreviewAttachment = (payload: LunoAiAttachmentPreviewPayload) => {
+    const matchedNote = payload.noteId
+      ? notes.find((n) => n.id === payload.noteId)
+      : !payload.dataUrl && payload.content === undefined
+        ? notes.find((n) => (n.fileName || n.title) === payload.name)
+        : undefined;
+
+    const resolvedPayload: LunoAiAttachmentPreviewPayload = matchedNote
+      ? { name: payload.name, noteId: matchedNote.id }
+      : payload;
+
+    const hasPreviewableSource = Boolean(
+      resolvedPayload.noteId ||
+        (resolvedPayload.dataUrl && resolvedPayload.dataUrl.startsWith("data:image/")) ||
+        resolvedPayload.content !== undefined
+    );
+
+    if (!hasPreviewableSource) {
+      toast({
+        title: t("lunoAi.attachmentPreviewUnavailableTitle"),
+        description: t("lunoAi.attachmentPreviewUnavailableDesc"),
+      });
+      return;
+    }
+
+    if (onPreviewAttachmentInSplit) {
+      onPreviewAttachmentInSplit(resolvedPayload);
+      return;
+    }
+
+    if (resolvedPayload.noteId) {
+      lunoAiBridge.openNoteById(resolvedPayload.noteId);
+      return;
+    }
+
+    if (resolvedPayload.dataUrl) {
+      setLightboxImage({
+        src: resolvedPayload.dataUrl,
+        alt: resolvedPayload.name,
+        fileName: resolvedPayload.name,
+      });
+    }
+  };
+
+  const handlePreviewSentAttachment = (msg: MessageItem, name: string, index: number) => {
+    const storedByIndex = msg.attachedAttachments?.[index];
+    const storedAttachment =
+      storedByIndex && storedByIndex.name === name
+        ? storedByIndex
+        : msg.attachedAttachments?.find((item) => item.name === name);
+
+    if (storedAttachment) {
+      handlePreviewAttachment(storedAttachment);
+      return;
+    }
+
+    const matchedImage = msg.attachedImagePreviews?.find((img) => img.name === name);
+    if (matchedImage?.dataUrl) {
+      handlePreviewAttachment({ name: matchedImage.name, dataUrl: matchedImage.dataUrl });
+      return;
+    }
+
+    handlePreviewAttachment({ name });
   };
 
   useEffect(() => {
@@ -2658,23 +3111,8 @@ export default function LunoAiView({
   useEffect(() => {
     if (settings.aiProvider === "ollama") {
       void warmUpOllamaModel(settings.ollamaBaseUrl, settings.ollamaModel);
-      return;
     }
-    // Pre-warm DNS + TLS + HTTP/2 connection to Google Gemini API only when Gemini is configured
-    if (
-      settings.aiProvider === "gemini" &&
-      Boolean(settings.geminiApiKey?.trim()) &&
-      typeof document !== "undefined" &&
-      !document.head.querySelector('link[rel="preconnect"][data-luno-gemini-preconnect="true"]')
-    ) {
-      const link = document.createElement("link");
-      link.rel = "preconnect";
-      link.href = "https://generativelanguage.googleapis.com";
-      link.crossOrigin = "anonymous";
-      link.setAttribute("data-luno-gemini-preconnect", "true");
-      document.head.appendChild(link);
-    }
-  }, [settings.aiProvider, settings.geminiApiKey, settings.ollamaBaseUrl, settings.ollamaModel]);
+  }, [settings.aiProvider, settings.ollamaBaseUrl, settings.ollamaModel]);
 
   useEffect(() => {
     return () => {
@@ -3148,6 +3586,7 @@ export default function LunoAiView({
     promptText: string;
     attachedContext?: string;
     attachedImages?: ReferenceImageInput[];
+    attachedDocuments?: AttachedBinaryDocumentInput[];
     agentMode?: boolean;
     modelStyle?: "smart" | "fast" | "creative";
     fallbackErrorMessage: string;
@@ -3256,7 +3695,74 @@ export default function LunoAiView({
 
     try {
       const liveContext = lunoAiBridge.getLiveContextSnapshot();
-      const activeDocumentContext = lunoAiBridge.getActiveDocumentContext(params.promptText);
+      let activeDocumentContext = lunoAiBridge.getActiveDocumentContext(params.promptText);
+      const effectiveAttachedDocuments = params.attachedDocuments ? [...params.attachedDocuments] : [];
+      const effectiveAttachedImages = params.attachedImages ? [...params.attachedImages] : [];
+
+      // Enrich currently open unlocked PDF with real extracted page text (and native PDF for scanned files)
+      if (activeDocumentContext && activeDocumentContext.format === "pdf") {
+        const activePdfNote = notes.find((n) => n.id === activeDocumentContext?.noteId);
+        if (activePdfNote && !isNoteStrictlyLockedForAi(activePdfNote)) {
+          const cacheKey = `${activePdfNote.id}:${activePdfNote.updatedAt || 0}:${activePdfNote.fileSize || 0}`;
+          let extractedPdf = activePdfExtractCacheRef.current.get(cacheKey);
+          if (!extractedPdf) {
+            const pdfBytes = await readWorkspaceNoteBinaryBytes(activePdfNote);
+            if (pdfBytes && pdfBytes.length > 0) {
+              extractedPdf = await extractFileBufferForAi(
+                pdfBytes,
+                activePdfNote.fileName || activeDocumentContext.fileName
+              );
+              if (activePdfExtractCacheRef.current.size >= 8) {
+                const oldestKey = activePdfExtractCacheRef.current.keys().next().value;
+                if (oldestKey) activePdfExtractCacheRef.current.delete(oldestKey);
+              }
+              activePdfExtractCacheRef.current.set(cacheKey, extractedPdf);
+            }
+          }
+          if (extractedPdf) {
+            const providerId = settings.aiProvider === "ollama" ? "ollama" : "gemini";
+            const pdfContextSlice = buildSmartAttachedFilesContext(
+              [extractedPdf],
+              params.promptText,
+              {
+                provider: providerId,
+                maxTotalChars: providerId === "ollama" ? 4200 : 28000,
+              }
+            );
+            if (pdfContextSlice) {
+              activeDocumentContext = {
+                ...activeDocumentContext,
+                formattedBlock: `${activeDocumentContext.formattedBlock.replace("</luno_active_document>", "")}\nExtracted PDF Content:\n${pdfContextSlice}\n</luno_active_document>`,
+              };
+            }
+            if (
+              providerId === "gemini" &&
+              extractedPdf.nativeBinary &&
+              effectiveAttachedDocuments.length < 2
+            ) {
+              effectiveAttachedDocuments.push({
+                mimeType: extractedPdf.nativeBinary.mimeType,
+                data: extractedPdf.nativeBinary.data,
+                name: extractedPdf.nativeBinary.name,
+              });
+            } else if (
+              extractedPdf.supplementaryImages &&
+              extractedPdf.supplementaryImages.length > 0 &&
+              effectiveAttachedImages.length < MAX_ATTACHED_IMAGES
+            ) {
+              const room = MAX_ATTACHED_IMAGES - effectiveAttachedImages.length;
+              for (const img of extractedPdf.supplementaryImages.slice(0, room)) {
+                effectiveAttachedImages.push({
+                  dataUrl: img.dataUrl,
+                  mimeType: img.mimeType,
+                  name: img.name,
+                });
+              }
+            }
+          }
+        }
+      }
+
       const projectContext = lunoAiBridge.getFolderProjectContext();
       const actionsEnabled = settings.aiAppActionsEnabled !== false;
       const canGenerateInlineImage =
@@ -3274,8 +3780,11 @@ export default function LunoAiView({
         liveContext,
         activeDocumentContext,
         projectContext,
-        ...(params.attachedImages && params.attachedImages.length > 0
-          ? { attachedImages: params.attachedImages }
+        ...(effectiveAttachedImages.length > 0
+          ? { attachedImages: effectiveAttachedImages }
+          : {}),
+        ...(effectiveAttachedDocuments.length > 0
+          ? { attachedDocuments: effectiveAttachedDocuments }
           : {}),
         actionsEnabled,
         agentMode: effectiveAgentMode,
@@ -3341,6 +3850,7 @@ export default function LunoAiView({
         downgradeReason,
         proposedActions,
         citedNotes,
+        followUpSuggestions,
         generatedImages: inlineGeneratedImages,
         imageAspectRatio: inlineImageAspectRatio,
         imageModelUsed: inlineImageModelUsed,
@@ -3575,12 +4085,20 @@ export default function LunoAiView({
       const hasActiveUnlockedNote = Boolean(
         liveContext?.workspace.activeNote && !liveContext.workspace.activeNote.isLocked
       );
+      const executedActionKinds = (resolvedActions || [])
+        .filter((a) => a.status === "executed" || a.status === "pending_confirmation")
+        .map((a) => a.kind);
       const followUpChips = generateSmartFollowUpSuggestions({
         userPrompt: params.promptText,
         assistantReply: result,
+        aiSuggestions: followUpSuggestions,
         hasActiveUnlockedNote,
+        hasActiveDocumentContext: Boolean(activeDocumentContext),
         hasCitedNotes: Boolean(citedNotes && citedNotes.length > 0),
         hasExecutedAction: Boolean(resolvedActions && resolvedActions.length > 0),
+        executedActionKinds,
+        isImageGeneration: Boolean(inlineGeneratedImages && inlineGeneratedImages.length > 0),
+        uiLang: lang,
       });
       const enrichedMeta: Partial<MessageItem> = {
         ...(resolvedActions ? { actions: resolvedActions } : {}),
@@ -3822,13 +4340,18 @@ export default function LunoAiView({
       );
     }
 
+    const hasAttachedImage = attachedFiles.some((f) =>
+      Boolean(f.dataUrl && f.dataUrl.startsWith("data:image/"))
+    );
+    const canSend = Boolean(prompt.trim() || (hasAttachedImage && !isImageMode && !isVideoMode));
+
     return (
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
             aria-label={t("lunoAi.send")}
-            disabled={!prompt.trim() || isGenerating}
+            disabled={!canSend || isGenerating}
             onClick={() => void handleSendPrompt()}
             className={`${btnSize} rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-1 focus-visible:ring-ring`}
           >
@@ -3840,30 +4363,97 @@ export default function LunoAiView({
     );
   };
 
+  const buildAttachmentPayloadsForChat = (
+    docs: ExtractedFileResult[],
+    baseImages: ReferenceImageInput[],
+    promptText: string,
+    isFollowUpReference = false
+  ): {
+    attachedContext?: string;
+    attachedImages?: ReferenceImageInput[];
+    attachedDocuments?: AttachedBinaryDocumentInput[];
+  } => {
+    const providerId: "gemini" | "ollama" = settings.aiProvider === "ollama" ? "ollama" : "gemini";
+    const attachedContext =
+      docs.length > 0
+        ? buildSmartAttachedFilesContext(docs, promptText, {
+            provider: providerId,
+            isFollowUpReference,
+          })
+        : undefined;
+
+    const mergedImages: ReferenceImageInput[] = [...baseImages];
+    const nativeDocs: AttachedBinaryDocumentInput[] = [];
+
+    if (!isFollowUpReference) {
+      for (const doc of docs) {
+        if (providerId === "gemini" && doc.nativeBinary && nativeDocs.length < 2) {
+          nativeDocs.push({
+            mimeType: doc.nativeBinary.mimeType,
+            data: doc.nativeBinary.data,
+            name: doc.nativeBinary.name,
+          });
+          // Skip adding page images if Gemini already receives the full native scanned PDF
+          continue;
+        }
+        if (doc.supplementaryImages && doc.supplementaryImages.length > 0) {
+          for (const img of doc.supplementaryImages) {
+            if (mergedImages.length >= MAX_ATTACHED_IMAGES) break;
+            mergedImages.push({
+              dataUrl: img.dataUrl,
+              mimeType: img.mimeType,
+              name: img.name,
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      attachedContext,
+      ...(mergedImages.length > 0 ? { attachedImages: mergedImages } : {}),
+      ...(nativeDocs.length > 0 ? { attachedDocuments: nativeDocs } : {}),
+    };
+  };
+
   const handleSendPrompt = async (customPrompt?: string) => {
     if (isListening) {
       stopVoiceRecording();
     }
+    if (pendingFileExtractionsRef.current.size > 0) {
+      await Promise.allSettled(Array.from(pendingFileExtractionsRef.current));
+    }
     const rawText = customPrompt ?? (activePrefix ? `${activePrefix}${prompt}` : prompt);
-    const textToSend = rawText.trim();
-    if (!textToSend || isGenerating) return;
-
-    const currentAttachedFiles = [...attachedFiles];
+    const currentAttachedFiles = [...attachedFilesRef.current];
     const attachedFileNames = currentAttachedFiles.length > 0 ? currentAttachedFiles.map((f) => f.name) : undefined;
     const referenceImages = currentAttachedFiles
       .filter((f) => Boolean(f.dataUrl && f.dataUrl.startsWith("data:image/")))
       .map((f) => ({ dataUrl: f.dataUrl!, name: f.name }));
+    const trimmedRawText = rawText.trim();
+    const textToSend =
+      trimmedRawText ||
+      (referenceImages.length > 0 && !isImageMode && !isVideoMode
+        ? t("lunoAi.defaultImagePrompt")
+        : "");
+    if (!textToSend || isGenerating) return;
     const attachedImagePreviews =
       referenceImages.length > 0
         ? referenceImages.slice(0, 4).map((img) => ({ name: img.name, dataUrl: img.dataUrl }))
         : undefined;
+    const attachedAttachments: LunoAiAttachmentPreviewPayload[] | undefined =
+      currentAttachedFiles.length > 0
+        ? currentAttachedFiles.map((f) => ({
+            name: f.name,
+            ...(f.noteId ? { noteId: f.noteId } : {}),
+            ...(f.dataUrl ? { dataUrl: f.dataUrl } : { content: f.content }),
+          }))
+        : undefined;
     const nonImageFiles = currentAttachedFiles.filter(
       (f) => !(f.dataUrl && f.dataUrl.startsWith("data:image/"))
     );
-    const fileContexts =
-      nonImageFiles.length > 0
-        ? nonImageFiles.map((f) => `--- File: ${f.name} ---\n${f.content}`).join("\n\n")
-        : undefined;
+    const extractedDocsForTurn: ExtractedFileResult[] = nonImageFiles.map(
+      (f) => f.extracted ?? extractTextContentForAi(f.content || "", f.name)
+    );
 
     const editIdx = editingUserMsgId ? messages.findIndex((m) => m.id === editingUserMsgId) : -1;
     const historyBeforeSend = editIdx !== -1 ? messages.slice(0, editIdx) : [...messages];
@@ -3917,17 +4507,20 @@ export default function LunoAiView({
     let targetSessionId: string;
     let historyForApi: MessageItem[];
     let firstUserPromptForTitle: string;
+    let sentUserMsgId: string;
 
     if (editIdx !== -1) {
       // In-place Replace Mode: Truncate messages after editIdx, replace user prompt, generate new AI response
       historyForApi = historyBeforeSend;
+      sentUserMsgId = editingUserMsgId!;
       const updatedUserMessage: MessageItem = {
-        id: editingUserMsgId!,
+        id: sentUserMsgId,
         role: "user",
         content: textToSend,
         timestamp: Date.now(),
         attachedFileNames,
         ...(attachedImagePreviews ? { attachedImagePreviews } : {}),
+        ...(attachedAttachments ? { attachedAttachments } : {}),
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
         ...(runVideoMode
           ? {
@@ -3954,6 +4547,7 @@ export default function LunoAiView({
       // Normal Mode: Append new prompt at bottom
       historyForApi = [...messages];
       const userMsgId = Date.now().toString();
+      sentUserMsgId = userMsgId;
       const userMessage: MessageItem = {
         id: userMsgId,
         role: "user",
@@ -3961,6 +4555,7 @@ export default function LunoAiView({
         timestamp: Date.now(),
         attachedFileNames,
         ...(attachedImagePreviews ? { attachedImagePreviews } : {}),
+        ...(attachedAttachments ? { attachedAttachments } : {}),
         ...(runImageMode ? { isImageGeneration: true, imageAspectRatio: selectedAspect } : {}),
         ...(runVideoMode
           ? {
@@ -3985,6 +4580,7 @@ export default function LunoAiView({
     }
 
     if (!customPrompt) setPrompt("");
+    attachedFilesRef.current = [];
     setAttachedFiles([]);
     dismissFreeTierImageNotice(targetSessionId);
     dismissPaidVideoNotice(targetSessionId);
@@ -4088,13 +4684,60 @@ export default function LunoAiView({
           });
         }
       } else {
+        // Store extracted attachments in memory for follow-up Q&A and Regenerate support
+        if (extractedDocsForTurn.length > 0 || referenceImages.length > 0) {
+          if (messageAttachmentsCacheRef.current.size >= 25) {
+            const oldestKey = messageAttachmentsCacheRef.current.keys().next().value;
+            if (oldestKey) messageAttachmentsCacheRef.current.delete(oldestKey);
+          }
+          messageAttachmentsCacheRef.current.set(sentUserMsgId, {
+            docs: extractedDocsForTurn,
+            images: referenceImages,
+          });
+          if (extractedDocsForTurn.length > 0) {
+            sessionAttachmentsCacheRef.current.set(targetSessionId, {
+              messageId: sentUserMsgId,
+              docs: extractedDocsForTurn,
+              images: referenceImages,
+            });
+          }
+        }
+
+        // Carry forward recently attached documents on follow-up turns within the same session
+        let turnPayload = buildAttachmentPayloadsForChat(
+          extractedDocsForTurn,
+          referenceImages,
+          textToSend,
+          false
+        );
+
+        if (extractedDocsForTurn.length === 0) {
+          const cachedSessionAtt = sessionAttachmentsCacheRef.current.get(targetSessionId);
+          if (cachedSessionAtt && cachedSessionAtt.docs.length > 0) {
+            const anchorIdx = historyForApi.findIndex((m) => m.id === cachedSessionAtt.messageId);
+            if (anchorIdx !== -1) {
+              const userTurnsSince =
+                historyForApi.slice(anchorIdx + 1).filter((m) => m.role === "user").length + 1;
+              if (shouldCarryForwardSessionAttachments(textToSend, userTurnsSince)) {
+                turnPayload = buildAttachmentPayloadsForChat(
+                  cachedSessionAtt.docs,
+                  referenceImages,
+                  textToSend,
+                  true
+                );
+              }
+            }
+          }
+        }
+
         const chatPromise = executeStreamingChatTurn({
           targetSessionId,
           runId,
           historyForApi,
           promptText: textToSend,
-          attachedContext: fileContexts,
-          attachedImages: referenceImages.length > 0 ? referenceImages : undefined,
+          attachedContext: turnPayload.attachedContext,
+          attachedImages: turnPayload.attachedImages,
+          attachedDocuments: turnPayload.attachedDocuments,
           agentMode: runAgentMode,
           modelStyle: effectiveModelStyle,
           fallbackErrorMessage: "Failed to generate AI response",
@@ -4328,6 +4971,28 @@ export default function LunoAiView({
         }
         void maybeGenerateSessionTitle(targetSessionId, firstUserPromptForTitle, text);
       } else {
+        const cachedRegenAtt = messageAttachmentsCacheRef.current.get(targetUserMsg.id);
+        let regenDocs: ExtractedFileResult[] = cachedRegenAtt?.docs || [];
+        const regenImages: ReferenceImageInput[] =
+          cachedRegenAtt?.images ||
+          (targetUserMsg.attachedImagePreviews || []).map((img) => ({
+            dataUrl: img.dataUrl,
+            name: img.name,
+          }));
+
+        if (regenDocs.length === 0 && targetUserMsg.attachedAttachments && targetUserMsg.attachedAttachments.length > 0) {
+          regenDocs = targetUserMsg.attachedAttachments
+            .filter((att) => !(att.dataUrl && att.dataUrl.startsWith("data:image/")) && typeof att.content === "string")
+            .map((att) => extractTextContentForAi(att.content || "", att.name));
+        }
+
+        const regenPayload = buildAttachmentPayloadsForChat(
+          regenDocs,
+          regenImages,
+          targetUserMsg.content,
+          false
+        );
+
         const regenIntent = resolveLunoAiPromptIntent({
           prompt: targetUserMsg.content,
           explicitImageMode: false,
@@ -4337,6 +5002,8 @@ export default function LunoAiView({
           selectedAspectRatio: imageAspectRatio,
           selectedVideoAspectRatio: videoAspectRatio,
           selectedVideoDurationSeconds: videoDurationSeconds,
+          attachedImageCount: regenImages.length,
+          hasAttachedTextFiles: regenDocs.length > 0,
           history: buildImageHistoryItems(historyForApi),
           actionsEnabled: settings.aiAppActionsEnabled !== false,
         });
@@ -4345,6 +5012,9 @@ export default function LunoAiView({
           runId,
           historyForApi,
           promptText: targetUserMsg.content,
+          attachedContext: regenPayload.attachedContext,
+          attachedImages: regenPayload.attachedImages,
+          attachedDocuments: regenPayload.attachedDocuments,
           agentMode: regenIntent.runAgentMode,
           modelStyle: regenIntent.effectiveModelStyle,
           fallbackErrorMessage: "Failed to regenerate AI response",
@@ -4444,30 +5114,233 @@ export default function LunoAiView({
 
   // Markdown tooltip & copy handlers provided by useMarkdownCodeCopyTooltip
 
+  const focusActiveComposerInput = () => {
+    if (messages.length > 0) {
+      chatInputRef.current?.focus();
+    } else {
+      textareaRef.current?.focus();
+    }
+  };
+
+  const attachNormalizedImagePayloads = async (
+    rawPayloads: ClipboardImagePayload[],
+    options?: { fromPaste?: boolean }
+  ) => {
+    if (!rawPayloads || rawPayloads.length === 0) return;
+
+    const prepared: Array<{ dataUrl: string; mimeType: string; fileName?: string; convertedToPng: boolean }> = [];
+    for (const item of rawPayloads) {
+      const fallbackMime = item.mimeType || inferImageMimeType(item.fileName);
+      const normalized = normalizeImageDataUrl(item.dataUrl, fallbackMime);
+      if (!normalized) continue;
+      const converted = await convertUnsupportedImageToPngIfNeeded(normalized.dataUrl, normalized.mimeType);
+      prepared.push({
+        dataUrl: converted.dataUrl,
+        mimeType: converted.mimeType,
+        fileName: item.fileName,
+        convertedToPng: converted.convertedToPng,
+      });
+    }
+
+    if (prepared.length === 0) return;
+
+    const snapshotCount = attachedFilesRef.current.filter((f) =>
+      Boolean(f.dataUrl && f.dataUrl.startsWith("data:image/"))
+    ).length;
+    const hitLimit = snapshotCount + prepared.length > MAX_ATTACHED_IMAGES;
+
+    if (snapshotCount >= MAX_ATTACHED_IMAGES) {
+      toast({
+        title: t("lunoAi.imageAttachLimitTitle"),
+        description: t("lunoAi.imageAttachLimitDesc", { max: String(MAX_ATTACHED_IMAGES) }),
+      });
+      return;
+    }
+
+    setAttachedFiles((prev) => {
+      const currentImageCount = prev.filter((f) =>
+        Boolean(f.dataUrl && f.dataUrl.startsWith("data:image/"))
+      ).length;
+      const remainingSlots = Math.max(0, MAX_ATTACHED_IMAGES - currentImageCount);
+      if (remainingSlots <= 0) return prev;
+
+      const accepted = prepared.slice(0, remainingSlots);
+      const usedNames = prev.map((f) => f.name);
+      const additions: { name: string; content: string; dataUrl: string }[] = [];
+
+      for (const item of accepted) {
+        const resolvedName = buildUniqueAttachedImageName(
+          usedNames,
+          item.fileName,
+          item.mimeType,
+          (index) => t("lunoAi.pastedImageName", { index: String(index) }),
+          {
+            preferUnnamedForGeneric: Boolean(options?.fromPaste),
+            convertedToPng: item.convertedToPng,
+          }
+        );
+        usedNames.push(resolvedName);
+        additions.push({
+          name: resolvedName,
+          content: `[Attached Image: ${resolvedName}]`,
+          dataUrl: item.dataUrl,
+        });
+      }
+
+      if (additions.length === 0) return prev;
+      const next = [...prev, ...additions];
+      attachedFilesRef.current = next;
+      return next;
+    });
+
+    if (hitLimit) {
+      toast({
+        title: t("lunoAi.imageAttachLimitTitle"),
+        description: t("lunoAi.imageAttachLimitDesc", { max: String(MAX_ATTACHED_IMAGES) }),
+      });
+    }
+  };
+
+  const attachImageFiles = async (imageFiles: File[], options?: { fromPaste?: boolean }) => {
+    if (!imageFiles || imageFiles.length === 0) return;
+
+    const readPayloads = await Promise.all(
+      imageFiles.map(
+        (file) =>
+          new Promise<ClipboardImagePayload | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              const rawResult = typeof event.target?.result === "string" ? event.target.result : "";
+              if (!rawResult) {
+                resolve(null);
+                return;
+              }
+              resolve({
+                dataUrl: rawResult,
+                fileName: file.name,
+                mimeType: file.type || inferImageMimeType(file.name),
+              });
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+
+    const validPayloads = readPayloads.filter((p): p is ClipboardImagePayload => Boolean(p));
+    if (validPayloads.length > 0) {
+      await attachNormalizedImagePayloads(validPayloads, options);
+    }
+  };
+
   const handleProcessFiles = (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      if (file.type.startsWith("image/")) {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const dataUrl = event.target?.result as string;
-          setAttachedFiles((prev) => [
-            ...prev,
-            { name: file.name, content: `[Attached Image: ${file.name}]`, dataUrl },
-          ]);
-        };
-        reader.readAsDataURL(file);
+    const fileArray = Array.from(files);
+    const imageFiles: File[] = [];
+    const docFiles: File[] = [];
+
+    for (const file of fileArray) {
+      if (isImageFileLike(file)) {
+        imageFiles.push(file);
       } else {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const text = event.target?.result as string;
-          setAttachedFiles((prev) => [...prev, { name: file.name, content: text }]);
-        };
-        reader.readAsText(file);
+        docFiles.push(file);
       }
-    });
+    }
+
+    if (imageFiles.length > 0) {
+      void attachImageFiles(imageFiles, { fromPaste: false });
+    }
+
+    for (const file of docFiles) {
+      const task = (async () => {
+        try {
+          const extracted = await extractFileForAi(file);
+          setAttachedFiles((prev) => {
+            const next = [
+              ...prev,
+              {
+                name: file.name,
+                content: extracted.previewContent,
+                extracted,
+              },
+            ];
+            attachedFilesRef.current = next;
+            return next;
+          });
+        } catch (err) {
+          console.warn("Failed to extract uploaded file:", file.name, err);
+        }
+      })();
+      pendingFileExtractionsRef.current.add(task);
+      void task.finally(() => pendingFileExtractionsRef.current.delete(task));
+    }
   };
+
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented) return;
+
+    const extracted = extractClipboardImagesFromPasteEvent(e.clipboardData);
+
+    if (extracted.files.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      void attachImageFiles(extracted.files, { fromPaste: true });
+      focusActiveComposerInput();
+      return;
+    }
+
+    if (extracted.dataUrls.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      void attachNormalizedImagePayloads(extracted.dataUrls, { fromPaste: true });
+      focusActiveComposerInput();
+      return;
+    }
+
+    if (extracted.shouldCheckAsyncElectron && window.electronAPI?.readClipboardImage) {
+      e.preventDefault();
+      e.stopPropagation();
+      void (async () => {
+        try {
+          const clipImg = await window.electronAPI?.readClipboardImage?.();
+          if (clipImg?.hasImage && clipImg.dataUrl) {
+            await attachNormalizedImagePayloads(
+              [{ dataUrl: clipImg.dataUrl, fileName: clipImg.fileName }],
+              { fromPaste: true }
+            );
+            focusActiveComposerInput();
+          }
+        } catch (err) {
+          console.warn("Failed reading native clipboard image on Luno AI paste:", err);
+        }
+      })();
+    }
+  };
+
+  const handleContextPasteImageRef = useRef<(detail: TextContextPasteImageEventDetail) => void>(() => {});
+  handleContextPasteImageRef.current = (detail) => {
+    if (!detail?.dataUrl) return;
+    void attachNormalizedImagePayloads([detail], { fromPaste: true });
+    focusActiveComposerInput();
+  };
+
+  useEffect(() => {
+    const container = mainAreaRef.current;
+    if (!container) return;
+
+    const onContextMenuPasteImage = (event: Event) => {
+      const detail = (event as CustomEvent<TextContextPasteImageEventDetail>).detail;
+      if (!detail?.dataUrl) return;
+      event.preventDefault();
+      handleContextPasteImageRef.current(detail);
+    };
+
+    container.addEventListener(TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT, onContextMenuPasteImage);
+    return () => {
+      container.removeEventListener(TEXT_CONTEXT_MENU_PASTE_IMAGE_EVENT, onContextMenuPasteImage);
+    };
+  }, [isSidebar, isHistoryRightPanelOpen]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -4905,6 +5778,58 @@ export default function LunoAiView({
     );
   };
 
+  const renderComposerAttachedFiles = () => {
+    if (attachedFiles.length === 0) return null;
+    return (
+      <div data-luno-ai-composer-attachments="true" className="flex flex-wrap items-center gap-1.5 px-0.5 luno-bar-enter">
+        {attachedFiles.map((file, idx) => {
+          const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions === true);
+          return (
+            <div
+              key={idx}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border/80 bg-muted/60 hover:border-primary/40 text-xs font-medium text-foreground transition-all shadow-sm"
+            >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-luno-ai-attachment-preview-trigger="true"
+                    aria-label={t("lunoAi.previewAttachmentInSplit", { name: displayChipName })}
+                    onClick={() =>
+                      handlePreviewAttachment({
+                        name: file.name,
+                        ...(file.noteId ? { noteId: file.noteId } : {}),
+                        ...(file.dataUrl ? { dataUrl: file.dataUrl } : { content: file.content }),
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 min-w-0 text-left text-foreground hover:text-primary transition-colors cursor-pointer outline-none focus-visible:underline"
+                  >
+                    <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
+                    <span className="max-w-[180px] truncate text-xs font-medium">{displayChipName}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{t("lunoAi.previewAttachmentInSplit", { name: displayChipName })}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("common.delete")}
+                    onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                    className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded-md hover:bg-muted cursor-pointer ml-0.5"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{t("common.delete")}</TooltipContent>
+              </Tooltip>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderComposerToolbar = (compact = false) => {
     const btnHeight = compact ? "h-7" : "h-8";
     const iconBtnSize = compact ? "h-7 w-7" : "h-8 w-8";
@@ -5151,10 +6076,27 @@ export default function LunoAiView({
         </div>
       ) : (
         /* Main Chat Area */
-        <div data-luno-ai-main-area="true" className="@container relative flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+        <div
+          ref={mainAreaRef}
+          data-luno-ai-main-area="true"
+          onPaste={(e) => {
+            if (e.defaultPrevented) return;
+            const target = e.target as HTMLElement | null;
+            if (
+              target &&
+              (target.tagName === "INPUT" ||
+                target.tagName === "TEXTAREA" ||
+                target.isContentEditable)
+            ) {
+              return;
+            }
+            handleComposerPaste(e);
+          }}
+          className="@container relative flex-1 flex flex-col h-full min-w-0 overflow-hidden"
+        >
           {/* Top Header Bar (Only in full tab mode) */}
           {!isSidebar && (
-            <div data-luno-ai-header="true" className="w-full h-10 shrink-0 px-4 bg-background flex items-center justify-between z-10">
+            <div data-luno-ai-header="true" className="w-full h-10 shrink-0 px-4 bg-transparent flex items-center justify-between z-10">
               <div className="flex items-center gap-2 min-w-0">
                 {messages.length > 0 && (
                   <span className="text-[13px] font-bold text-foreground truncate">
@@ -5317,32 +6259,7 @@ export default function LunoAiView({
                       </Tooltip>
                     </div>
                   )}
-                  {attachedFiles.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                      {attachedFiles.map((file, idx) => {
-                        const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions === true);
-                        return (
-                        <Tooltip key={idx}>
-                          <TooltipTrigger asChild>
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-xs font-medium text-foreground transition-all shadow-sm">
-                              <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
-                              <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
-                              <button
-                                type="button"
-                                aria-label={t("common.delete")}
-                                onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded-md hover:bg-muted cursor-pointer ml-0.5"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </TooltipTrigger>
-                          <TooltipContent>{displayChipName}</TooltipContent>
-                        </Tooltip>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {renderComposerAttachedFiles()}
 
                   <div
                     data-luno-ai-composer="true"
@@ -5367,9 +6284,11 @@ export default function LunoAiView({
                       )}
                       <textarea
                         ref={textareaRef}
+                        data-luno-accept-image-paste="true"
                         rows={1}
                         value={prompt}
                         onChange={(e) => handleInputChange(e.target.value)}
+                        onPaste={handleComposerPaste}
                         onKeyDown={(e) => {
                           if (isSlashMenuOpen && filteredTools.length > 0) {
                             if (e.key === "ArrowDown") {
@@ -5538,21 +6457,34 @@ export default function LunoAiView({
                                   </div>
                                 );
                               }
+                              const imgDisplayName = formatDisplayFileName(
+                                img.name,
+                                settings?.showFileExtensions === true
+                              );
                               return (
                                 <Tooltip key={`${img.name}-${i}`}>
                                   <TooltipTrigger asChild>
                                     <button
                                       type="button"
-                                      aria-label={t("lunoAi.viewFullImage")}
-                                      onClick={() =>
-                                        setLightboxImage({
-                                          src: img.dataUrl,
-                                          alt: img.name,
-                                          fileName: img.name,
-                                          message: msg,
-                                        })
+                                      data-luno-ai-user-image-preview-trigger="true"
+                                      aria-label={
+                                        onPreviewAttachmentInSplit
+                                          ? t("lunoAi.previewAttachmentInSplit", { name: imgDisplayName })
+                                          : t("lunoAi.viewFullImage")
                                       }
-                                      className="relative h-16 w-16 rounded-xl overflow-hidden border border-border/80 bg-muted/50 shadow-sm hover:border-primary/60 transition-all cursor-zoom-in shrink-0"
+                                      onClick={() => {
+                                        if (onPreviewAttachmentInSplit) {
+                                          handlePreviewAttachment({ name: img.name, dataUrl: img.dataUrl });
+                                        } else {
+                                          setLightboxImage({
+                                            src: img.dataUrl,
+                                            alt: img.name,
+                                            fileName: img.name,
+                                            message: msg,
+                                          });
+                                        }
+                                      }}
+                                      className="relative h-16 w-16 rounded-xl overflow-hidden border border-border/80 bg-muted/50 shadow-sm hover:border-primary/60 transition-all cursor-pointer shrink-0"
                                     >
                                       <img
                                         src={img.dataUrl}
@@ -5564,7 +6496,11 @@ export default function LunoAiView({
                                       />
                                     </button>
                                   </TooltipTrigger>
-                                  <TooltipContent>{img.name}</TooltipContent>
+                                  <TooltipContent>
+                                    {onPreviewAttachmentInSplit
+                                      ? t("lunoAi.previewAttachmentInSplit", { name: imgDisplayName })
+                                      : imgDisplayName}
+                                  </TooltipContent>
                                 </Tooltip>
                               );
                             })}
@@ -5572,15 +6508,31 @@ export default function LunoAiView({
                         )}
                         {msg.attachedFileNames && msg.attachedFileNames.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5 justify-end">
-                            {msg.attachedFileNames.map((name, i) => (
-                              <div
-                                key={i}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-foreground font-medium text-xs shadow-sm"
-                              >
-                                <AttachedFileChipIcon fileName={name} notes={notes} />
-                                <span className="truncate max-w-[200px] text-xs font-medium text-foreground">{formatDisplayFileName(name, settings?.showFileExtensions === true)}</span>
-                              </div>
-                            ))}
+                            {msg.attachedFileNames.map((name, i) => {
+                              const displayChipName = formatDisplayFileName(
+                                name,
+                                settings?.showFileExtensions === true
+                              );
+                              return (
+                                <Tooltip key={i}>
+                                  <TooltipTrigger asChild>
+                                    <button
+                                      type="button"
+                                      data-luno-ai-sent-attachment-trigger="true"
+                                      aria-label={t("lunoAi.previewAttachmentInSplit", { name: displayChipName })}
+                                      onClick={() => handlePreviewSentAttachment(msg, name, i)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 hover:bg-muted/80 hover:border-primary/40 text-foreground hover:text-primary font-medium text-xs shadow-sm transition-all cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                    >
+                                      <AttachedFileChipIcon fileName={name} notes={notes} />
+                                      <span className="truncate max-w-[200px] text-xs font-medium">{displayChipName}</span>
+                                    </button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    {t("lunoAi.previewAttachmentInSplit", { name: displayChipName })}
+                                  </TooltipContent>
+                                </Tooltip>
+                              );
+                            })}
                           </div>
                         )}
 
@@ -5946,19 +6898,36 @@ export default function LunoAiView({
                           msg.followUpChips.length > 0 && (
                             <div
                               data-luno-ai-follow-ups="true"
-                              className="flex flex-wrap items-center gap-1.5 pt-1.5"
+                              className="flex flex-wrap items-center gap-1.5 pt-1.5 luno-bar-enter"
                             >
-                              {msg.followUpChips.map((chip) => (
-                                <button
-                                  key={chip.id}
-                                  type="button"
-                                  onClick={() => void handleSendPrompt(t(chip.promptKey))}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-border/70 bg-card hover:bg-muted/70 hover:border-primary/40 text-[11.5px] font-medium text-foreground/90 transition-all shadow-sm cursor-pointer"
-                                >
-                                  <Sparkles className="h-3 w-3 text-primary shrink-0" />
-                                  <span>{t(chip.labelKey)}</span>
-                                </button>
-                              ))}
+                              {msg.followUpChips.map((chip) => {
+                                const chipLabel = chip.label
+                                  ? chip.label
+                                  : chip.labelKey
+                                    ? chip.lang
+                                      ? translate(chip.lang, chip.labelKey)
+                                      : t(chip.labelKey)
+                                    : "";
+                                const chipPrompt = chip.prompt
+                                  ? chip.prompt
+                                  : chip.promptKey
+                                    ? chip.lang
+                                      ? translate(chip.lang, chip.promptKey)
+                                      : t(chip.promptKey)
+                                    : chipLabel;
+                                if (!chipLabel) return null;
+                                return (
+                                  <button
+                                    key={chip.id}
+                                    type="button"
+                                    onClick={() => void handleSendPrompt(chipPrompt)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-border/70 bg-card hover:bg-muted/70 hover:border-primary/40 text-[11.5px] font-medium text-foreground/90 transition-all shadow-sm cursor-pointer"
+                                  >
+                                    <Sparkles className="h-3 w-3 text-primary shrink-0" />
+                                    <span>{chipLabel}</span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           )}
 
@@ -6455,32 +7424,7 @@ export default function LunoAiView({
                   </Tooltip>
                 </div>
               )}
-              {attachedFiles.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                  {attachedFiles.map((file, idx) => {
-                    const displayChipName = formatDisplayFileName(file.name, settings?.showFileExtensions === true);
-                    return (
-                    <Tooltip key={idx}>
-                      <TooltipTrigger asChild>
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-muted/60 text-xs font-medium text-foreground transition-all shadow-sm">
-                          <AttachedFileChipIcon fileName={file.name} dataUrl={file.dataUrl} notes={notes} />
-                          <span className="max-w-[180px] truncate text-xs font-medium text-foreground">{displayChipName}</span>
-                          <button
-                            type="button"
-                            aria-label={t("common.delete")}
-                            onClick={() => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                            className="shrink-0 text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded-md hover:bg-muted cursor-pointer ml-0.5"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent>{displayChipName}</TooltipContent>
-                    </Tooltip>
-                    );
-                  })}
-                </div>
-              )}
+              {renderComposerAttachedFiles()}
 
               <div
                 data-luno-ai-composer="true"
@@ -6506,9 +7450,11 @@ export default function LunoAiView({
                   )}
                   <textarea
                     ref={chatInputRef}
+                    data-luno-accept-image-paste="true"
                     rows={1}
                     value={prompt}
                     onChange={(e) => handleInputChange(e.target.value)}
+                    onPaste={handleComposerPaste}
                     onKeyDown={(e) => {
                       if (isSlashMenuOpen && filteredTools.length > 0) {
                         if (e.key === "ArrowDown") {
@@ -6944,7 +7890,7 @@ export default function LunoAiView({
         topControls={
           lightboxImage && (
             <>
-              {(onInsertToSelectedNote || onInsertToActiveNote) && (
+              {lightboxImage.message && (onInsertToSelectedNote || onInsertToActiveNote) && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -6957,7 +7903,9 @@ export default function LunoAiView({
                       onClick={() => {
                         const targetMsg = lightboxImage.message;
                         setLightboxImage(null);
-                        handleOpenInsertModalForMessage(targetMsg);
+                        if (targetMsg) {
+                          handleOpenInsertModalForMessage(targetMsg);
+                        }
                       }}
                       className="p-2 rounded-xl bg-background/20 hover:bg-background/40 text-white border border-white/20 shadow-lg backdrop-blur-md transition-all hover:scale-105 active:scale-95 cursor-pointer"
                     >

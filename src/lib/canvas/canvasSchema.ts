@@ -22,7 +22,7 @@ import type {
   CanvasVerticalAlign,
   CanvasViewport,
 } from "./canvasTypes";
-import { extractNoteLinks } from "@/lib/graphUtils";
+import { extractNoteLinks, extractNoteMediaLinks, type ExtractedMediaLink } from "@/lib/graphUtils";
 
 const PRESET_COLOR_SET = new Set(["1", "2", "3", "4", "5", "6"]);
 const SAFE_CSS_COLOR_RE =
@@ -568,27 +568,30 @@ export function extractCanvasSearchableText(rawContent?: string | null): string 
 }
 
 /**
- * Extracts referenced workspace files and [[wikilinks]] from a `.canvas` document
+ * Extracts referenced workspace files, [[wikilinks]], and local media embeds from a `.canvas` document
  * so Relations Graph and Backlinks stay connected to canvas boards.
+ * Excludes decorative sticker nodes (`#sticker`) and external web URLs.
  */
 export function extractCanvasLinkedTargets(rawContent?: string | null): {
   files: string[];
   wikilinks: string[];
+  media: ExtractedMediaLink[];
 } {
   if (!rawContent || !rawContent.trim()) {
-    return { files: [], wikilinks: [] };
+    return { files: [], wikilinks: [], media: [] };
   }
   const { doc, parseError } = parseCanvasDocument(rawContent);
   if (parseError) {
-    return { files: [], wikilinks: [] };
+    return { files: [], wikilinks: [], media: [] };
   }
 
   const files = new Set<string>();
   const wikilinks = new Set<string>();
+  const mediaMap = new Map<string, ExtractedMediaLink>();
 
   for (const node of doc.nodes) {
     if (node.type === "file" && node.file) {
-      if (node.subpath === "#sticker" && /^https?:\/\//i.test(node.file)) {
+      if (isCanvasStickerNode(node) || /^https?:\/\//i.test(node.file)) {
         continue;
       }
       files.add(node.file);
@@ -596,12 +599,18 @@ export function extractCanvasLinkedTargets(rawContent?: string | null): {
       for (const target of extractNoteLinks(node.text)) {
         wikilinks.add(target);
       }
+      for (const item of extractNoteMediaLinks(node.text)) {
+        if (!mediaMap.has(item.src)) {
+          mediaMap.set(item.src, item);
+        }
+      }
     }
   }
 
   return {
     files: Array.from(files),
     wikilinks: Array.from(wikilinks),
+    media: Array.from(mediaMap.values()),
   };
 }
 

@@ -144,6 +144,12 @@ export const TIPS: TipItem[] = [
     en: "Type ``` plus a language name (e.g. ```ts) for syntax-highlighted code blocks with indent guides and 1-click copy.",
   },
   {
+    id: "editor-katex-math",
+    category: "editor",
+    th: "พิมพ์สูตรคณิตศาสตร์และสมการเคมีด้วย LaTeX ได้โดยตรงทั้งแบบแทรกบรรทัด ($E = mc^2$) และแบบบล็อก ($$...$$) รองรับ mhchem พร้อมคลิกแก้ไขสูตรได้ทันที",
+    en: "Write LaTeX math and mhchem chemistry formulas inline ($E = mc^2$) or as display blocks ($$...$$), with click-to-edit inputs, Live Preview expansion, and currency-safe parsing.",
+  },
+  {
     id: "editor-tables",
     category: "editor",
     th: "เลือกขนาดตารางได้จากตารางกริดหรือกำหนดเองสูงสุด 20 × 12 พร้อมแถบควบคุมลอยสำหรับสลับแถว คอลัมน์ จัดแนว และผสานเซลล์",
@@ -256,8 +262,8 @@ export const TIPS: TipItem[] = [
   {
     id: "workspace-relations-graph",
     category: "workspace",
-    th: "เปิดแท็บความสัมพันธ์ เพื่อสำรวจกราฟเชื่อมโยงโน้ตจาก [[wikilinks]] พร้อมตัวเลือกแสดงโหนดไฟล์สื่อในกราฟ",
-    en: "Open the Relations tab to explore an interactive knowledge graph of [[wikilinks]] and optionally display media nodes.",
+    th: "เปิดแท็บความสัมพันธ์เพื่อสำรวจกราฟเชื่อมโยงข้ามรูปแบบ ทั้งโน้ต แคนวาส โค้ดเว็บ และไฟล์สื่อ โดยข้อมูล Backlinks ด้านขวาจะตรงกัน 100%",
+    en: "Open the Relations tab to explore cross-format links across notes, Canvas boards, web code, and local media, synced 1:1 with the Right Panel Backlinks list.",
   },
   {
     id: "workspace-right-panel",
@@ -354,8 +360,8 @@ export const TIPS: TipItem[] = [
   {
     id: "template-starters",
     category: "templates",
-    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลต ทั้งเอกสารมาร์กดาวน์, ข้อความ, HTML และกระดาน Canvas สำเร็จรูป",
-    en: "Jumpstart work from the Templates tab, featuring Markdown, Plain Text, HTML pages, and starter Canvas boards.",
+    th: "เริ่มต้นงานไวขึ้นจากแท็บเทมเพลตพร้อมพรีวิวโครงร่างขนาดย่อตามธีมจริง กรองได้ 6 หมวดหมู่ ทั้งเอกสารมาร์กดาวน์ ข้อความ HTML และกระดาน Canvas",
+    en: "Jumpstart work from the Templates tab with live theme-aware miniature previews across 6 categories for Markdown, Plain Text, HTML pages, and starter Canvas boards.",
   },
   {
     id: "template-defaults",
@@ -458,8 +464,14 @@ export const TIPS: TipItem[] = [
   {
     id: "ai-vision-images",
     category: "ai",
-    th: "แนบรูปภาพในแชต Luno AI เพื่ออ่านข้อความ อธิบายแผนภาพ หรือสั่งแก้ไขภาพต่อเนื่องจากรูปที่สร้างก่อนหน้าได้ทันที",
-    en: "Attach images in Luno AI chat to extract text, analyze diagrams, or iteratively edit previously generated visuals in natural conversation.",
+    th: "วางภาพจากคลิปบอร์ดด้วย Ctrl + V ได้สูงสุด 4 ภาพ หรือแนบไฟล์เอกสาร Office, PDF และ EPUB ในแชต Luno AI แล้วคลิกป้ายไฟล์แนบเพื่อเปิดดูคู่กันใน Split View",
+    en: "Paste images directly with Ctrl + V (up to 4 per message) or attach Office, PDF, and EPUB documents in Luno AI chat, then click any attachment chip to preview it side-by-side in Split View.",
+  },
+  {
+    id: "ai-contextual-followups",
+    category: "ai",
+    th: "หลังจบคำตอบของ Luno AI สามารถคลิกปุ่มคำถามต่อยอดที่คัดสรรตามเนื้อหาและภาษาที่คุยอยู่ เพื่อเจาะลึก เปรียบเทียบ หรือสร้างคำถามทบทวนได้ทันที",
+    en: "After Luno AI replies, click content-aligned contextual follow-up chips matched to your chat language to dive deeper, compare options, or quiz yourself.",
   },
   {
     id: "ai-attach-notes-voice",

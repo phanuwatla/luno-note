@@ -4,7 +4,6 @@ import { Loader2 } from "@/components/shared/AppIcon";
 import { LunoLogoIcon } from "@/components/icons/LunoLogoIcon";
 import WindowControls from "@/components/WindowControls";
 import Sidebar from "@/components/Sidebar";
-import Editor, { clearNoteEditorHistory } from "@/components/Editor";
 import SplitResizer from "@/components/SplitResizer";
 import TabBar from "@/components/TabBar";
 import Breadcrumb from "@/components/Breadcrumb";
@@ -14,6 +13,7 @@ import { TEMPLATE_DEFINITIONS } from "@/lib/templateDefinitions";
 import HomeView from "@/components/HomeView";
 import type { GraphNode } from "@/lib/graphUtils";
 
+const Editor = lazy(() => import("@/components/Editor"));
 const SettingsTabView = lazy(() => import("@/components/SettingsTabView"));
 const HelpTabView = lazy(() => import("@/components/HelpTabView"));
 const WhatsNewView = lazy(() => import("@/components/WhatsNewView"));
@@ -22,15 +22,33 @@ const TrashView = lazy(() => import("@/components/TrashView"));
 const TemplatesView = lazy(() => import("@/components/TemplatesView"));
 const RelationsView = lazy(() => import("@/components/RelationsView").then((m) => ({ default: m.RelationsView })));
 const WebViewerView = lazy(() => import("@/components/WebViewerView"));
+import {
+  buildAiAttachmentPreviewNote,
+  buildAiAttachmentPreviewTabId,
+  isAttachmentPreviewTabId,
+  type AiAttachmentPreviewTabData,
+  type LunoAiAttachmentPreviewPayload,
+} from "@/lib/systemTabs";
 const FavoritesTabView = lazy(() => import("@/components/FavoritesTabView"));
 const TagsTabView = lazy(() => import("@/components/TagsTabView"));
-import { WorkspaceLauncher } from "@/components/WorkspaceLauncher";
+const WorkspaceLauncher = lazy(() =>
+  import("@/components/WorkspaceLauncher").then((m) => ({ default: m.WorkspaceLauncher }))
+);
+const PinLockModal = lazy(() =>
+  import("@/components/PinLockModal").then((m) => ({ default: m.PinLockModal }))
+);
+const DriveShareDialog = lazy(() =>
+  import("@/components/shared/DriveShareDialog").then((m) => ({ default: m.DriveShareDialog }))
+);
 import GlobalVideoPip from "@/components/editor/GlobalVideoPip";
 import { FloatingWidgetsHost } from "@/components/shared/FloatingWidgetsHost";
 import { PageLoader } from "@/components/shared/PageLoader";
 import { AgentCursorOverlay } from "@/components/shared/AgentCursorOverlay";
 import { lunoAgentRunner } from "@/lib/lunoAgentRunner";
-import { LunoAiBridgeProvider, type LunoAiBridgeHandlers } from "@/hooks/useLunoAiBridge";
+import {
+  LunoAiBridgeHandlersProvider,
+  type LunoAiBridgeHandlers,
+} from "@/hooks/lunoAiBridgeHandlersContext";
 import type { Note } from "@/hooks/useNotes";
 import { useNotes, extractBaseTitleFromFileName, isSystemGeneratedUntitledName } from "@/hooks/useNotes";
 import { useAppSettings, saveWorkspaceSettings, loadWorkspaceSettings, type AppSettings } from "@/hooks/useAppSettings";
@@ -91,7 +109,6 @@ import {
   type WorkspaceRecentFilesState,
 } from "@/lib/workspaceRecentFiles";
 import { getNoteWorkspaceRelativePath, isWorkspaceVisibleNote } from "@/lib/workspaceVisibility";
-import { DriveShareDialog } from "@/components/shared/DriveShareDialog";
 import { copyToClipboard } from "@/lib/clipboardUtils";
 import { syncEngine, type NotesSyncUpdateMeta } from "@/lib/googleDriveSync";
 import { marked } from "marked";
@@ -114,12 +131,12 @@ import {
   revokeDriveFolderShare,
 } from "@/lib/googleDriveApi";
 import { getWelcomeNoteContent, WELCOME_NOTE_FILENAME } from "@/lib/welcomeNote";
-import { PinLockModal, type PinLockModalMode } from "@/components/PinLockModal";
+import type { PinLockModalMode } from "@/components/PinLockModal";
 import { encryptNoteContent, decryptNoteContent, isEncryptedNote, getRemainingLockoutSeconds, clearPinLockout } from "@/lib/noteCrypto";
 import { clearNoteVersionHistory, renameNoteVersionHistory, saveVersionSnapshot } from "@/lib/versionHistoryStorage";
-import { getNoteTemplateContent, getNoteTemplateMetadata, getTemplateIcon, getDefaultTemplateForExtension, replaceFirstH1InMarkdown, type NoteTemplateType } from "@/lib/templates";
+import { getNoteTemplateMetadata, getTemplateIcon, getDefaultTemplateForExtension, replaceFirstH1InMarkdown, type NoteTemplateType } from "@/lib/templateMetadata";
 import { formatDateForFileName } from "@/lib/dateTimeFormatter";
-import { clearNoteEditorState, noteEditorStateMap } from "@/components/Editor";
+import { clearNoteEditorHistory, clearNoteEditorState, noteEditorStateMap } from "@/lib/editorSessionState";
 import { getExistingFileNamesInFolder, resolveUniqueFileNameAsync, resolveUniqueFolderNameAsync } from "@/lib/fileNameCollision";
 import { getNoteDisplayName } from "@/lib/fileIconUtils";
 import { getAutoFolderIconAndColor } from "@/lib/iconPacks";
@@ -167,7 +184,7 @@ import {
   getUnsavedPdfNoteIds,
   isPdfTabDirty,
   savePdfTabAnnotations,
-} from "@/components/PdfEditorView";
+} from "@/lib/pdfSessionState";
 
 type PendingPdfCloseAction =
   | { type: "tab"; id: string }
@@ -181,6 +198,55 @@ export default function Index() {
   const isTh = language === "th";
   const { settings, updateSetting, updateSettings, setFolderIcon, removeFolderIcon, moveFolderIcons, copyFolderIcons, removeFolderIconsTree, setFileIcon, removeFileIcon } = useAppSettings();
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true);
+  const hasNotifiedAppReadyRef = useRef(false);
+
+  const signalElectronAppReadyAfterPaint = useCallback((maxFontWaitMs: number) => {
+    if (hasNotifiedAppReadyRef.current) return;
+    const notify = window.electronAPI?.notifyAppReady;
+    if (typeof notify !== "function") {
+      hasNotifiedAppReadyRef.current = true;
+      return;
+    }
+
+    const waitForFonts =
+      typeof document !== "undefined" && document.fonts && document.fonts.ready
+        ? Promise.race([
+            document.fonts.ready.catch(() => undefined),
+            new Promise<void>((resolve) => window.setTimeout(resolve, maxFontWaitMs)),
+          ])
+        : Promise.resolve();
+
+    void waitForFonts.then(() => {
+      if (hasNotifiedAppReadyRef.current) return;
+      const fire = () => {
+        if (hasNotifiedAppReadyRef.current) return;
+        hasNotifiedAppReadyRef.current = true;
+        notify();
+      };
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(fire);
+        });
+      } else {
+        fire();
+      }
+    });
+  }, []);
+
+  // Reveal the Electron window in a single smooth frame once the fully-themed workspace paints
+  useEffect(() => {
+    if (!isWorkspaceLoading) {
+      signalElectronAppReadyAfterPaint(180);
+    }
+  }, [isWorkspaceLoading, signalElectronAppReadyAfterPaint]);
+
+  // If workspace loading takes longer (e.g. massive vault or cloud sync), reveal the fully-themed loader
+  useEffect(() => {
+    const fallbackTimer = window.setTimeout(() => {
+      signalElectronAppReadyAfterPaint(120);
+    }, 550);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [signalElectronAppReadyAfterPaint]);
   // ความกว้างฝั่งซ้าย (px) ถ้า split, ค่า default 50%
   const [splitLeftWidth, setSplitLeftWidth] = useState<number | null>(null);
   const { notes, createNote, bulkCreateNotes, replaceNotes, updateNote, deleteNote, renameTagGlobally, deleteTagGlobally } = useNotes();
@@ -465,6 +531,17 @@ export default function Index() {
     [webTabs, t]
   );
 
+  const [aiPreviewTabs, setAiPreviewTabs] = useState<Record<string, AiAttachmentPreviewTabData>>({});
+
+  const getAiPreviewTabNote = useCallback(
+    (id: string): Note | undefined => {
+      const preview = aiPreviewTabs[id];
+      if (!preview) return undefined;
+      return buildAiAttachmentPreviewNote(preview);
+    },
+    [aiPreviewTabs]
+  );
+
   const activeTabNote =
     activeTabId === "home" || activeTabId?.startsWith("home:")
       ? HOME_NOTE
@@ -488,6 +565,8 @@ export default function Index() {
       ? TAGS_NOTE
       : activeTabId?.startsWith("web:")
       ? getWebTabNote(activeTabId)
+      : isAttachmentPreviewTabId(activeTabId)
+      ? (getAiPreviewTabNote(activeTabId!) ?? null)
       : (notes.find((n) => n.id === activeTabId) ?? null);
 
   const [lastActiveNoteId, setLastActiveNoteId] = useState<string | null>(() => {
@@ -504,6 +583,9 @@ export default function Index() {
   }, [activeTabId, openTabIds, lastActiveNoteId]);
 
   const activeEditorNote = useMemo(() => {
+    if (isAttachmentPreviewTabId(activeTabId)) {
+      return getAiPreviewTabNote(activeTabId!) ?? null;
+    }
     if (isSystemOrWebTab(activeTabId || "")) {
       const validLast = lastActiveNoteId && openTabIds.includes(lastActiveNoteId) && !isSystemOrWebTab(lastActiveNoteId)
         ? notes.find((n) => n.id === lastActiveNoteId)
@@ -517,7 +599,7 @@ export default function Index() {
       return null;
     }
     return notes.find((n) => n.id === activeTabId) ?? null;
-  }, [activeTabId, lastActiveNoteId, openTabIds, notes]);
+  }, [activeTabId, lastActiveNoteId, openTabIds, notes, getAiPreviewTabNote]);
 
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -535,6 +617,48 @@ export default function Index() {
   const [splitTabId, rawSetSplitTabId] = useState<string | null>(null);
   splitTabIdsRef.current = splitTabIds;
   splitTabIdRef.current = splitTabId;
+
+  const isLunoAiPaneActive =
+    activeTabId === "luno-ai" ||
+    Boolean(activeTabId?.startsWith("luno-ai:")) ||
+    splitTabId === "luno-ai" ||
+    Boolean(splitTabId?.startsWith("luno-ai:"));
+
+  // Proactively warm up the active AI provider connection after startup paint (and when
+  // returning to Luno AI after an idle gap) so the first prompt never stalls on cold DNS/TLS/HTTP2.
+  useEffect(() => {
+    const provider = settings.aiProvider;
+    const geminiKey = settings.geminiApiKey?.trim() || "";
+    if (provider === "gemini" && !geminiKey) return;
+
+    const delayMs = isLunoAiPaneActive ? 80 : 450;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      if (provider === "ollama") {
+        void import("@/lib/ollamaApi")
+          .then(({ warmUpOllamaModel }) =>
+            warmUpOllamaModel(settings.ollamaBaseUrl, settings.ollamaModel)
+          )
+          .catch(() => {});
+      } else if (provider === "gemini" && geminiKey) {
+        void import("@/lib/geminiApi")
+          .then(({ warmUpGeminiConnection }) => warmUpGeminiConnection(geminiKey))
+          .catch(() => {});
+      }
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    settings.aiProvider,
+    settings.geminiApiKey,
+    settings.ollamaBaseUrl,
+    settings.ollamaModel,
+    isLunoAiPaneActive,
+  ]);
 
   const getCurrentTwoPaneState = useCallback(
     (): TwoPaneTabState => ({
@@ -652,6 +776,9 @@ export default function Index() {
   }, [splitTabId, splitTabIds, openTabIds, lastActiveSplitNoteId]);
 
   const splitEditorNote = useMemo(() => {
+    if (isAttachmentPreviewTabId(splitTabId)) {
+      return getAiPreviewTabNote(splitTabId!) ?? null;
+    }
     if (isSystemOrWebTab(splitTabId || "")) {
       const validLast =
         lastActiveSplitNoteId &&
@@ -670,7 +797,7 @@ export default function Index() {
       return null;
     }
     return notes.find((n) => n.id === splitTabId) ?? null;
-  }, [splitTabId, splitTabIds, lastActiveSplitNoteId, openTabIds, notes]);
+  }, [splitTabId, splitTabIds, lastActiveSplitNoteId, openTabIds, notes, getAiPreviewTabNote]);
 
   // Automatically close tabs that cannot be opened in compact (Activity Bar) layout when switched
   useEffect(() => {
@@ -706,6 +833,8 @@ export default function Index() {
       ? TAGS_NOTE
       : splitTabId?.startsWith("web:")
       ? getWebTabNote(splitTabId)
+      : isAttachmentPreviewTabId(splitTabId)
+      ? (getAiPreviewTabNote(splitTabId!) ?? null)
       : (notes.find((n) => n.id === splitTabId) ?? null);
 
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
@@ -1686,6 +1815,7 @@ export default function Index() {
 
   const handleUpdateNote = useCallback(
     async (id: string, patch: Partial<Note>) => {
+      if (isAttachmentPreviewTabId(id)) return;
       updateNote(id, patch);
       const currentNote = notesRef.current.find((n) => n.id === id);
       if (!currentNote) return;
@@ -3270,6 +3400,7 @@ export default function Index() {
     const rawTitle = extractBaseTitleFromFileName(desiredFileName);
     const initialTitle = isCodeOrPlain ? "" : (rawTitle || "Untitled");
     const effectiveTemplate = (options?.templateType || getDefaultTemplateForExtension(settings, desiredFileName)) as NoteTemplateType;
+    const { getNoteTemplateContent } = await import("@/lib/templates");
     const templateContent = getNoteTemplateContent(
       effectiveTemplate,
       settings.language,
@@ -3411,6 +3542,7 @@ export default function Index() {
       const rawFileTitle = extractBaseTitleFromFileName(fileName);
       const fileTitle = isCodeOrPlain ? "" : (rawFileTitle || "Untitled");
       const effectiveTemplate = (options?.templateType || getDefaultTemplateForExtension(settings, fileName)) as NoteTemplateType;
+      const { getNoteTemplateContent } = await import("@/lib/templates");
       const fileTemplateContent = getNoteTemplateContent(
         effectiveTemplate,
         settings.language,
@@ -5544,6 +5676,7 @@ export default function Index() {
       clearDeletedRelativePath(relPath);
 
       const effectiveTemplate = (options?.templateType || getDefaultTemplateForExtension(settings, fileName)) as NoteTemplateType;
+      const { getNoteTemplateContent } = await import("@/lib/templates");
       const templateContent = getNoteTemplateContent(
         effectiveTemplate,
         settings.language,
@@ -6043,8 +6176,24 @@ export default function Index() {
 
     async function restoreFolderConnection() {
       try {
-        await hydrateGoogleDriveAuthFromElectron();
-        if (!active) return;
+        // Hydrate Google Drive auth in the background so local workspace startup never waits on it
+        const driveAuthHydrationPromise = hydrateGoogleDriveAuthFromElectron();
+
+        // If the user's previous active tab was a note (not a system/web tab), warm the lazy Editor chunk in parallel
+        if (settings.reopenTabs) {
+          try {
+            const lastActiveTab = localStorage.getItem("notes-app-active-tab");
+            if (lastActiveTab && !isSystemOrWebTab(lastActiveTab)) {
+              void import("@/components/Editor");
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+
+        const usesCustomFont =
+          Boolean(settings.fontFamily?.startsWith("custom-")) ||
+          Boolean(settings.editorFontFamily?.startsWith("custom-"));
         const electronAPI = window.electronAPI;
 
         // 1. Electron Desktop Native Saved Workspace Load (Priority 1)
@@ -6058,14 +6207,19 @@ export default function Index() {
             setRootFolderName(folderName);
             setElectronWorkspacePath(saved.folderPath);
 
-            // Register into local workspace registry immediately
-            try {
-              await getLocalWorkspaceManifest(null, saved.folderPath, folderName);
-            } catch (manifestErr) {
-              console.warn("Could not get local workspace manifest:", manifestErr);
-            }
-
-            const tree = await electronAPI.readWorkspaceTree(saved.folderPath);
+            // Register manifest, scan workspace tree (often pre-warmed by main process), and load active custom fonts in parallel
+            const [, tree] = await Promise.all([
+              getLocalWorkspaceManifest(null, saved.folderPath, folderName).catch((manifestErr) => {
+                console.warn("Could not get local workspace manifest:", manifestErr);
+              }),
+              electronAPI.readWorkspaceTree(saved.folderPath),
+              usesCustomFont
+                ? Promise.race([
+                    loadCustomFonts().catch(() => undefined),
+                    new Promise<void>((resolve) => window.setTimeout(resolve, 180)),
+                  ])
+                : Promise.resolve(),
+            ]);
             if (!active) return;
             const entries = tree?.entries || [];
             const folderPaths = tree?.folderPaths || [];
@@ -6077,11 +6231,20 @@ export default function Index() {
             recordHandledWorkspaceStructure(nextNotes, folderPaths);
             restoreTabsFromSession(nextNotes, settings.reopenTabs, settings.onStartup, undefined, isFirstTimeOnVersionRef.current);
             isFirstTimeOnVersionRef.current = false;
-            void loadCustomFonts();
+
+            if (active) {
+              setIsWorkspaceLoading(false);
+            }
+
+            if (!usesCustomFont) {
+              void loadCustomFonts();
+            }
             void loadEditorBackgroundImage(true);
 
-            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            if (settings.storageMode === "gdrive") {
               void (async () => {
+                await driveAuthHydrationPromise;
+                if (!active || !isGoogleDriveConnected()) return;
                 const token = await getValidAccessToken();
                 if (token) {
                   void triggerSync(
@@ -6096,11 +6259,6 @@ export default function Index() {
                   );
                 }
               })();
-            }
-
-            await new Promise((resolve) => setTimeout(resolve, 200));
-            if (active) {
-              setIsWorkspaceLoading(false);
             }
             return;
           }
@@ -6137,10 +6295,11 @@ export default function Index() {
             await syncFolderFromDisk(storedDir);
             if (!active) return;
             setPendingReconnectDirHandle(null);
-            await new Promise((resolve) => setTimeout(resolve, 200));
 
-            if (settings.storageMode === "gdrive" && isGoogleDriveConnected()) {
+            if (settings.storageMode === "gdrive") {
               void (async () => {
+                await driveAuthHydrationPromise;
+                if (!active || !isGoogleDriveConnected()) return;
                 const token = await getValidAccessToken();
                 if (token) {
                   void triggerSync(
@@ -6166,6 +6325,8 @@ export default function Index() {
         }
 
         // 3. Fallback: Check if Cloud Workspace was active
+        await driveAuthHydrationPromise;
+        if (!active) return;
         const startupCloudFolderName = resolveStartupCloudWorkspaceName({
           storageMode: settings.storageMode,
           isGoogleDriveConnected: isGoogleDriveConnected(),
@@ -6531,9 +6692,10 @@ export default function Index() {
       if (id === "favorites" || id.startsWith("favorites:")) return { ...FAVORITES_NOTE, id };
       if (id === "tags" || id.startsWith("tags:")) return { ...TAGS_NOTE, id };
       if (id.startsWith("web:")) return getWebTabNote(id);
+      if (isAttachmentPreviewTabId(id)) return getAiPreviewTabNote(id);
       return notes.find((n) => n.id === id);
     },
-    [notes, HOME_NOTE, TRASH_NOTE, SETTINGS_NOTE, HELP_NOTE, WHATS_NEW_NOTE, LUNO_AI_NOTE, TEMPLATES_NOTE, RELATIONS_NOTE, FAVORITES_NOTE, TAGS_NOTE, getWebTabNote]
+    [notes, HOME_NOTE, TRASH_NOTE, SETTINGS_NOTE, HELP_NOTE, WHATS_NEW_NOTE, LUNO_AI_NOTE, TEMPLATES_NOTE, RELATIONS_NOTE, FAVORITES_NOTE, TAGS_NOTE, getWebTabNote, getAiPreviewTabNote]
   );
 
   const openTabNotes = useMemo(
@@ -6582,6 +6744,22 @@ export default function Index() {
     const nextIndex = (currentIndex + direction + openTabNotes.length) % openTabNotes.length;
     setActiveTabId(openTabNotes[nextIndex].id);
   }, [openTabNotes, activeTabId, setActiveTabId]);
+
+  // Deduplicate accidental cross-channel bounce if both DOM keydown and Electron IPC fire for one press
+  const lastFixLanguageTriggerRef = useRef<{ source: "keydown" | "ipc"; at: number }>({
+    source: "keydown",
+    at: 0,
+  });
+
+  const invokeInAppFixLanguage = useCallback((source: "keydown" | "ipc") => {
+    const now = Date.now();
+    const prev = lastFixLanguageTriggerRef.current;
+    if (prev.source !== source && now - prev.at < 80) {
+      return;
+    }
+    lastFixLanguageTriggerRef.current = { source, at: now };
+    triggerInAppFixLanguage();
+  }, []);
 
   // Global App-level Keyboard Shortcuts (customizable via settings.customShortcuts)
   useEffect(() => {
@@ -6848,7 +7026,8 @@ export default function Index() {
       if (isFixLanguageShortcutEvent(e, customShortcuts)) {
         e.preventDefault();
         e.stopPropagation();
-        triggerInAppFixLanguage();
+        if (e.repeat) return;
+        invokeInAppFixLanguage("keydown");
         return;
       }
 
@@ -6876,7 +7055,7 @@ export default function Index() {
 
     window.addEventListener("keydown", handleGlobalKeyDown, true);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown, true);
-  }, [createNoteInFolder, handleOpenFolder, activeTabId, closeTab, notes, setSidebarOpen, openTab, isMobile, sidebarOpen, cycleActiveTab, handleOpenHelp, handleOpenSettings, settings.appLayout, settings.customShortcuts]);
+  }, [createNoteInFolder, handleOpenFolder, activeTabId, closeTab, notes, setSidebarOpen, openTab, isMobile, sidebarOpen, cycleActiveTab, handleOpenHelp, handleOpenSettings, invokeInAppFixLanguage, settings.appLayout, settings.customShortcuts]);
 
   // Subscribe to Electron main-process global Fix Language triggers & feedback
   useEffect(() => {
@@ -6884,7 +7063,7 @@ export default function Index() {
     if (!electronAPI) return;
     const unsubTrigger = electronAPI.onTriggerFixLanguage?.(() => {
       if (isShortcutRecordingActive()) return;
-      triggerInAppFixLanguage();
+      invokeInAppFixLanguage("ipc");
     });
     const unsubFeedback = electronAPI.onFixLanguageFeedback?.((payload) => {
       if (payload?.status === "empty-selection") {
@@ -6895,7 +7074,7 @@ export default function Index() {
       unsubTrigger?.();
       unsubFeedback?.();
     };
-  }, []);
+  }, [invokeInAppFixLanguage]);
 
   // Sync OS-wide Fix Language setting, custom shortcut, background helper & localized labels with Electron main process
   useEffect(() => {
@@ -6996,6 +7175,14 @@ export default function Index() {
           return next;
         });
       }
+      if (isAttachmentPreviewTabId(id)) {
+        setAiPreviewTabs((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      }
     },
     [closeTab, notes, lastActiveNoteId, lastActiveSplitNoteId, openTabIds, removeTabFromSplitPane, applyTwoPaneState]
   );
@@ -7047,6 +7234,17 @@ export default function Index() {
           return next;
         });
       }
+      if (tabsToClose.some((id) => isAttachmentPreviewTabId(id))) {
+        setAiPreviewTabs((prev) => {
+          const next = { ...prev };
+          tabsToClose.forEach((id) => {
+            if (isAttachmentPreviewTabId(id) && !splitTabIdsRef.current.includes(id)) {
+              delete next[id];
+            }
+          });
+          return next;
+        });
+      }
     },
     [openTabIds, closeOtherTabs, lastActiveNoteId, lastActiveSplitNoteId, splitTabId]
   );
@@ -7083,6 +7281,7 @@ export default function Index() {
     setLastActiveSplitNoteId(null);
     closeAllTabs();
     setWebTabs({});
+    setAiPreviewTabs({});
   }, [openTabIds, closeAllTabs]);
 
   const handleCloseAllTabs = useCallback(() => {
@@ -7129,6 +7328,17 @@ export default function Index() {
           const next = { ...prev };
           tabsToClose.forEach((id) => {
             if (id.startsWith("web:")) delete next[id];
+          });
+          return next;
+        });
+      }
+      if (tabsToClose.some((id) => isAttachmentPreviewTabId(id))) {
+        setAiPreviewTabs((prev) => {
+          const next = { ...prev };
+          tabsToClose.forEach((id) => {
+            if (isAttachmentPreviewTabId(id) && !splitTabIdsRef.current.includes(id)) {
+              delete next[id];
+            }
           });
           return next;
         });
@@ -7425,6 +7635,14 @@ export default function Index() {
               return next;
             });
           }
+          if (isAttachmentPreviewTabId(id)) {
+            setAiPreviewTabs((prev) => {
+              if (!(id in prev)) return prev;
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+          }
         }
         const nextState = closeTabInSplitPane(getCurrentTwoPaneState(), id);
         applyTwoPaneState(nextState);
@@ -7456,6 +7674,15 @@ export default function Index() {
           return next;
         });
       }
+      if (toClose.some((id) => isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id))) {
+        setAiPreviewTabs((prev) => {
+          const next = { ...prev };
+          toClose.forEach((id) => {
+            if (isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id)) delete next[id];
+          });
+          return next;
+        });
+      }
       splitTabIdsRef.current = [keepId];
       splitTabIdRef.current = keepId;
       rawSetSplitTabIds([keepId]);
@@ -7482,6 +7709,15 @@ export default function Index() {
         const next = { ...prev };
         toClose.forEach((id) => {
           if (id.startsWith("web:") && !openTabIdsRef.current.includes(id)) delete next[id];
+        });
+        return next;
+      });
+    }
+    if (toClose.some((id) => isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id))) {
+      setAiPreviewTabs((prev) => {
+        const next = { ...prev };
+        toClose.forEach((id) => {
+          if (isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id)) delete next[id];
         });
         return next;
       });
@@ -7517,11 +7753,88 @@ export default function Index() {
         return next;
       });
     }
+    if (toClose.some((id) => isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id))) {
+      setAiPreviewTabs((prev) => {
+        const next = { ...prev };
+        toClose.forEach((id) => {
+          if (isAttachmentPreviewTabId(id) && !openTabIdsRef.current.includes(id)) delete next[id];
+        });
+        return next;
+      });
+    }
     splitTabIdsRef.current = [];
     splitTabIdRef.current = null;
     rawSetSplitTabIds([]);
     rawSetSplitTabId(null);
   }, []);
+
+  const handlePreviewAiAttachment = useCallback(
+    (
+      payload: LunoAiAttachmentPreviewPayload,
+      sourcePane: "main" | "right" | "sidebar" = "main"
+    ) => {
+      const openTargetTabInOppositeSplit = (targetId: string) => {
+        if (sourcePane === "right") {
+          if (splitTabIdsRef.current.includes(targetId) && splitTabIdsRef.current.length > 1) {
+            const nextState = moveTabBetweenPanes(getCurrentTwoPaneState(), {
+              tabId: targetId,
+              sourcePane: "right",
+              targetPane: "main",
+            });
+            applyTwoPaneState(nextState);
+          } else {
+            openTab(targetId);
+          }
+          return;
+        }
+
+        if (
+          sourcePane === "sidebar" &&
+          openTabIdsRef.current.length === 0 &&
+          splitTabIdsRef.current.length === 0
+        ) {
+          openTab(targetId);
+          return;
+        }
+
+        setSplitTabId(targetId);
+      };
+
+      const currentNotes = notesRef.current;
+      const matchedWorkspaceNote = payload.noteId
+        ? currentNotes.find((n) => n.id === payload.noteId)
+        : !payload.dataUrl && payload.content === undefined
+          ? currentNotes.find((n) => (n.fileName || n.title) === payload.name)
+          : undefined;
+
+      if (matchedWorkspaceNote) {
+        openTargetTabInOppositeSplit(matchedWorkspaceNote.id);
+        return;
+      }
+
+      const isImage = Boolean(payload.dataUrl && payload.dataUrl.startsWith("data:image/"));
+      if (!isImage && payload.content === undefined) {
+        return;
+      }
+
+      const previewTabId = buildAiAttachmentPreviewTabId(payload);
+      const previewEntry: AiAttachmentPreviewTabData = {
+        id: previewTabId,
+        name: payload.name,
+        kind: isImage ? "image" : "text",
+        ...(isImage ? { dataUrl: payload.dataUrl } : { content: payload.content }),
+        createdAt: Date.now(),
+      };
+
+      setAiPreviewTabs((prev) => ({
+        ...prev,
+        [previewTabId]: previewEntry,
+      }));
+
+      openTargetTabInOppositeSplit(previewTabId);
+    },
+    [applyTwoPaneState, getCurrentTwoPaneState, openTab, setSplitTabId]
+  );
 
   const handleCloseSplitPane = useCallback(() => {
     splitTabIdsRef.current.forEach((id) => {
@@ -8048,6 +8361,14 @@ export default function Index() {
   }, [emptyTrash, trashedNotes, openedRootDirHandle, t]);
 
   const handleDeleteNote = (id: string): boolean => {
+    if (isAttachmentPreviewTabId(id)) {
+      if (splitTabIdsRef.current.includes(id) || splitTabIdRef.current === id) {
+        handleCloseSplitTab(id);
+      } else {
+        handleCloseTab(id);
+      }
+      return true;
+    }
     const targetNote = notes.find((n) => n.id === id);
     if (!targetNote) return false;
 
@@ -8268,6 +8589,7 @@ export default function Index() {
       TEMPLATE_DEFINITIONS.find((t) => t.type === templateType);
     const templateIcon = explicitIcon || templateDef?.icon || getTemplateIcon(templateType, settings.iconPack) || meta?.icon;
     const templateColor = explicitColor || templateDef?.color || meta?.iconColor;
+    const { getNoteTemplateContent } = await import("@/lib/templates");
     const templateContent = getNoteTemplateContent(
       templateType,
       settings.language,
@@ -8395,7 +8717,7 @@ export default function Index() {
     const openTarget = (id: string) => (isRight ? setSplitTabId(id) : openTab(id));
     const isEditorVisible =
       (!isRight || Boolean(tabId)) &&
-      !isSystemOrWebTab(tabId || "") &&
+      (!isSystemOrWebTab(tabId || "") || isAttachmentPreviewTabId(tabId)) &&
       tabNote?.fileType !== "web-viewer";
 
     return (
@@ -8445,7 +8767,7 @@ export default function Index() {
               <RelationsView
                 notes={notes}
                 onSelectNote={isRight ? handleSelectNoteFromRelationsSplit : handleSelectNoteFromRelations}
-                activeNoteId={tabId}
+                activeNoteId={isRight ? lastActiveSplitNoteId : lastActiveNoteId}
                 isMobile={isMobile}
               />
             </Suspense>
@@ -8589,6 +8911,9 @@ export default function Index() {
                 }}
                 onOpenSettings={(cat) => handleOpenSettings((cat as SettingsCategory) || "ai")}
                 onOpenWebTab={handleOpenWebTab}
+                onPreviewAttachmentInSplit={(payload) =>
+                  handlePreviewAiAttachment(payload, isRight ? "right" : "main")
+                }
                 isVisible={isMatch("luno-ai")}
                 onFocusAiView={() => {
                   if (isRight) {
@@ -8664,47 +8989,51 @@ export default function Index() {
         )}
         <div
           className={
-            isSystemOrWebTab(tabId || "") || tabNote?.fileType === "web-viewer"
+            (isSystemOrWebTab(tabId || "") && !isAttachmentPreviewTabId(tabId)) || tabNote?.fileType === "web-viewer"
               ? "hidden"
               : "flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden luno-view-enter"
           }
         >
-          <Editor
-            key={`editor-pane-${pane}`}
-            note={editorNote}
-            notes={notes}
-            onUpdate={handleUpdateNote}
-            onDelete={handleDeleteNote}
-            onDeleteFile={deleteFileInFolder}
-            onCreate={handleCreateNote}
-            onCreateFolder={createFolderInFolder}
-            onOpenFolder={handleOpenFolder}
-            onRenameFile={renameFileInFolder}
-            onDuplicateFile={duplicateFileInFolder}
-            openedFolderName={openedFolderName}
-            onOpenSidebar={() => setSidebarOpen(true)}
-            isSidebarOpen={sidebarOpen}
-            editorFontSize={settings.editorFontSize}
-            isMobile={isMobile}
-            rootDirHandle={openedRootDirHandle}
-            onCloseSplit={isRight ? () => setSplitTabId(null) : undefined}
-            settingsOpen={settingsOpen}
-            onSettingsOpenChange={(open) => {
-              if (open) openTab("settings");
-              else closeTab("settings", notes.map((n) => n.id));
-            }}
-            rightPanelOpen={isRight ? undefined : rightPanelOpen}
-            onCloseRightPanel={isRight ? undefined : () => setRightPanelOpen(false)}
-            onSelectNote={openTarget}
-            onOpenNoteSplit={(targetId) => setSplitTabId(targetId)}
-            onOpenWebTab={handleOpenWebTab}
-            onOpenSettings={handleOpenSettings}
-            onUnlockNote={handleUnlockNote}
-            onRelockNote={handleRelockNote}
-            onGetActivePin={handleGetActivePin}
-            paneId={pane}
-            isVisible={isEditorVisible}
-          />
+          {(editorNote !== null || isEditorVisible) && (
+            <Suspense fallback={paneSuspenseFallback}>
+              <Editor
+                key={`editor-pane-${pane}`}
+                note={editorNote}
+                notes={notes}
+                onUpdate={handleUpdateNote}
+                onDelete={handleDeleteNote}
+                onDeleteFile={deleteFileInFolder}
+                onCreate={handleCreateNote}
+                onCreateFolder={createFolderInFolder}
+                onOpenFolder={handleOpenFolder}
+                onRenameFile={renameFileInFolder}
+                onDuplicateFile={duplicateFileInFolder}
+                openedFolderName={openedFolderName}
+                onOpenSidebar={() => setSidebarOpen(true)}
+                isSidebarOpen={sidebarOpen}
+                editorFontSize={settings.editorFontSize}
+                isMobile={isMobile}
+                rootDirHandle={openedRootDirHandle}
+                onCloseSplit={isRight ? () => setSplitTabId(null) : undefined}
+                settingsOpen={settingsOpen}
+                onSettingsOpenChange={(open) => {
+                  if (open) openTab("settings");
+                  else closeTab("settings", notes.map((n) => n.id));
+                }}
+                rightPanelOpen={isRight ? undefined : rightPanelOpen}
+                onCloseRightPanel={isRight ? undefined : () => setRightPanelOpen(false)}
+                onSelectNote={openTarget}
+                onOpenNoteSplit={(targetId) => setSplitTabId(targetId)}
+                onOpenWebTab={handleOpenWebTab}
+                onOpenSettings={handleOpenSettings}
+                onUnlockNote={handleUnlockNote}
+                onRelockNote={handleRelockNote}
+                onGetActivePin={handleGetActivePin}
+                paneId={pane}
+                isVisible={isEditorVisible}
+              />
+            </Suspense>
+          )}
         </div>
       </>
     );
@@ -8771,7 +9100,7 @@ export default function Index() {
   };
 
   return (
-    <LunoAiBridgeProvider handlers={lunoAiBridgeHandlers}>
+    <LunoAiBridgeHandlersProvider handlers={lunoAiBridgeHandlers}>
     <div className="flex h-full w-full max-h-full max-w-full overflow-hidden bg-background">
       {/* Overlay for mobile sidebar */}
       {isMobile && sidebarOpen && (
@@ -8824,6 +9153,7 @@ export default function Index() {
           isCloudWorkspace={isCloudWorkspace}
           isLoadingWorkspace={isWorkspaceLoading || (settings.storageMode === "gdrive" && syncStatus === "syncing")}
           onOpenWebTab={handleOpenWebTab}
+          onPreviewAiAttachment={(payload) => handlePreviewAiAttachment(payload, "sidebar")}
           trashCount={trashedNotes.length}
           onRestoreTrash={handleRestoreFromTrash}
           onDeleteTrashPermanently={handleDeletePermanently}
@@ -8873,7 +9203,7 @@ export default function Index() {
                   onMoveTabFromPane={handleMoveTabToMain}
                   showWindowControls={isSplitOpen ? false : undefined}
                 />
-                {activeTabNote && !isSystemOrWebTab(activeTabNote.id) && activeTabNote.fileType !== "web-viewer" && (
+                {activeTabNote && (!isSystemOrWebTab(activeTabNote.id) || isAttachmentPreviewTabId(activeTabNote.id)) && activeTabNote.fileType !== "web-viewer" && (
                   <Breadcrumb
                     note={activeTabNote}
                     rootFolderName={openedFolderName}
@@ -8890,15 +9220,17 @@ export default function Index() {
                 >
                   {!openedFolderName && !isSystemOrWebTab(activeTabId || "") ? (
                     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto luno-view-enter">
-                      <WorkspaceLauncher
-                        onOpenFolder={handleOpenFolder}
-                        onCreateWorkspace={handleCreateWorkspace}
-                        onConnectGoogleDrive={handleConnectGoogleDriveDirect}
-                        onOpenCloudWorkspace={handleOpenCloudWorkspace}
-                        onCreateCloudWorkspace={handleCreateCloudWorkspace}
-                        isCreating={isCreatingWorkspace}
-                        onOpenWebTab={handleOpenWebTab}
-                      />
+                      <Suspense fallback={paneSuspenseFallback}>
+                        <WorkspaceLauncher
+                          onOpenFolder={handleOpenFolder}
+                          onCreateWorkspace={handleCreateWorkspace}
+                          onConnectGoogleDrive={handleConnectGoogleDriveDirect}
+                          onOpenCloudWorkspace={handleOpenCloudWorkspace}
+                          onCreateCloudWorkspace={handleCreateCloudWorkspace}
+                          isCreating={isCreatingWorkspace}
+                          onOpenWebTab={handleOpenWebTab}
+                        />
+                      </Suspense>
                     </div>
                   ) : (
                     <>
@@ -8984,7 +9316,7 @@ export default function Index() {
                       onMoveTabFromPane={handleMoveTabToRight}
                       onCloseSplit={handleCloseSplitPane}
                     />
-                    {splitTabNote && !isSystemOrWebTab(splitTabNote.id) && splitTabNote.fileType !== "web-viewer" && (
+                    {splitTabNote && (!isSystemOrWebTab(splitTabNote.id) || isAttachmentPreviewTabId(splitTabNote.id)) && splitTabNote.fileType !== "web-viewer" && (
                       <Breadcrumb
                         note={splitTabNote}
                         rootFolderName={openedFolderName}
@@ -9052,15 +9384,19 @@ export default function Index() {
       </div>
 
       {/* 6-Digit PIN Set / Remove / Change Modal */}
-      <PinLockModal
-        open={pinModalOpen}
-        onOpenChange={setPinModalOpen}
-        note={pinModalTargetNote}
-        mode={pinModalMode}
-        onConfirmSetPin={handleConfirmSetPin}
-        onConfirmRemovePin={handleConfirmRemovePin}
-        onConfirmChangePin={handleConfirmChangePin}
-      />
+      {pinModalOpen && (
+        <Suspense fallback={null}>
+          <PinLockModal
+            open={pinModalOpen}
+            onOpenChange={setPinModalOpen}
+            note={pinModalTargetNote}
+            mode={pinModalMode}
+            onConfirmSetPin={handleConfirmSetPin}
+            onConfirmRemovePin={handleConfirmRemovePin}
+            onConfirmChangePin={handleConfirmChangePin}
+          />
+        </Suspense>
+      )}
 
       {/* Unsaved PDF Changes Confirmation Modal */}
       <AlertDialog
@@ -9132,29 +9468,33 @@ export default function Index() {
       <FloatingWidgetsHost rootDirHandle={openedRootDirHandle} />
 
       {/* Sidebar Folder / File Share Dialogs */}
-      <DriveShareDialog
-        targetKind={sidebarShareTarget?.kind ?? "folder"}
-        targetName={sidebarShareTarget?.displayName}
-        syncDialogOpen={sidebarShareSyncDialogOpen}
-        onSyncDialogOpenChange={setSidebarShareSyncDialogOpen}
-        successDialogOpen={sidebarShareSuccessDialogOpen}
-        onSuccessDialogOpenChange={setSidebarShareSuccessDialogOpen}
-        shareLink={sidebarShareLink}
-        copiedShareLink={copiedSidebarShareLink}
-        isSharingLoading={isSidebarSharingLoading}
-        isRevokingShare={isSidebarRevokingShare}
-        onConfirmSyncAndShare={handleConfirmSidebarSyncAndShare}
-        onCopyShareLink={() =>
-          handleCopySidebarShareLink(sidebarShareLink, { showToast: true, notifyFailure: true })
-        }
-        onRevokeShare={handleRevokeSidebarShare}
-        onOpenDriveLink={() => {
-          if (sidebarShareLink) {
-            handleOpenWebTab(sidebarShareLink, "Google Drive");
-          }
-        }}
-      />
+      {(sidebarShareSyncDialogOpen || sidebarShareSuccessDialogOpen) && (
+        <Suspense fallback={null}>
+          <DriveShareDialog
+            targetKind={sidebarShareTarget?.kind ?? "folder"}
+            targetName={sidebarShareTarget?.displayName}
+            syncDialogOpen={sidebarShareSyncDialogOpen}
+            onSyncDialogOpenChange={setSidebarShareSyncDialogOpen}
+            successDialogOpen={sidebarShareSuccessDialogOpen}
+            onSuccessDialogOpenChange={setSidebarShareSuccessDialogOpen}
+            shareLink={sidebarShareLink}
+            copiedShareLink={copiedSidebarShareLink}
+            isSharingLoading={isSidebarSharingLoading}
+            isRevokingShare={isSidebarRevokingShare}
+            onConfirmSyncAndShare={handleConfirmSidebarSyncAndShare}
+            onCopyShareLink={() =>
+              handleCopySidebarShareLink(sidebarShareLink, { showToast: true, notifyFailure: true })
+            }
+            onRevokeShare={handleRevokeSidebarShare}
+            onOpenDriveLink={() => {
+              if (sidebarShareLink) {
+                handleOpenWebTab(sidebarShareLink, "Google Drive");
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </div>
-    </LunoAiBridgeProvider>
+    </LunoAiBridgeHandlersProvider>
   );
 }

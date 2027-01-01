@@ -1008,17 +1008,24 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("@tabler/icons-react")) return "tabler-icons";
-            if (id.includes("@phosphor-icons/react")) return "phosphor-icons";
-            if (id.includes("@remixicon/react")) return "remix-icons";
-            if (id.includes("iconoir-react")) return "iconoir-icons";
-            if (id.includes("lucide-react")) return "lucide-icons";
-            if (id.includes("@tiptap") || id.includes("prosemirror")) return "tiptap";
-            if (id.includes("@radix-ui")) return "radix-ui";
-            if (id.includes("framer-motion")) return "framer-motion";
-            if (id.includes("lowlight") || id.includes("highlight.js")) return "highlight";
-            return "vendor";
+          const normalizedId = id.replace(/\\/g, "/");
+          if (normalizedId.includes("node_modules/")) {
+            if (
+              /node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)(\/|$)/.test(
+                normalizedId
+              )
+            ) {
+              return "react-vendor";
+            }
+            if (normalizedId.includes("@tabler/icons-react")) return "tabler-icons";
+            if (normalizedId.includes("@phosphor-icons/react")) return "phosphor-icons";
+            if (normalizedId.includes("@remixicon/react")) return "remix-icons";
+            if (normalizedId.includes("iconoir-react")) return "iconoir-icons";
+            if (normalizedId.includes("lucide-react")) return "lucide-icons";
+            if (normalizedId.includes("@tiptap") || normalizedId.includes("prosemirror")) return "tiptap";
+            if (normalizedId.includes("@radix-ui")) return "radix-ui";
+            if (normalizedId.includes("framer-motion")) return "framer-motion";
+            if (normalizedId.includes("lowlight") || normalizedId.includes("highlight.js")) return "highlight";
           }
         },
       },
